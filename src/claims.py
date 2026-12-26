@@ -788,7 +788,7 @@ def cmd_c3(args):
         dirs = [float(v) for v in args.edge_dirs.split(",")]
     else:
         z, _, _ = sample_grid(mosaic, *square, args.half_km, int(2 * args.half_km / 0.035))
-        dirs = edge_directions(z)
+        dirs = edge_directions(z, n_dirs=2)  # a square has two edge directions
     table = pd.read_csv(args.d2_table)
     pct = d2_percentile(args.d2_score, table[args.d2_col])
     frames = persistence(square, dirs, args.proj, mosaic.grid, args.half_km)
@@ -838,7 +838,7 @@ def main():
     p = sub.choices["c3"]
     p.add_argument("--square-lat", type=float, help="default: data/occator_square.csv")
     p.add_argument("--square-lon", type=float)
-    p.add_argument("--edge-dirs", help="degrees anticlockwise from east, comma separated; default from the DLR mosaic")
+    p.add_argument("--edge-dirs", help="degrees anticlockwise from east, comma separated; default: the two strongest in the DLR mosaic")
     p.add_argument("--half-km", type=float, default=2.0, help="half side of the box around the square")
     p.add_argument("--d2-score", type=float, required=True, help="D2 score of the square's tile")
     p.add_argument("--d2-table", type=Path, required=True, help="CSV with the D2 score of every global tile")
