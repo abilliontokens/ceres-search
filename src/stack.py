@@ -884,6 +884,10 @@ def run_colour(area: str, thresholds: dict | None) -> tuple[pd.DataFrame, dict]:
         if not {REF_FILTER, *COLOUR_FILTERS} <= have:
             print(cset, "skipped: filters present", sorted(have))
             continue
+        if thresholds is not None and cset not in thresholds:
+            # Haulani has no frames of this set (its download holds HAMO, LAMO and XMO1 only).
+            print(cset, "skipped: no Haulani threshold for this set")
+            continue
         factor = int(g["factor"].iloc[0])
         rows = g.to_dict("records")
         tasks = [(area, rows, (l0, l0 + BLOCK, s0, s0 + BLOCK))
