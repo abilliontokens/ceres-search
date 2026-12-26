@@ -12,6 +12,7 @@ glints,note,passing (1) point-like in the raw frame in >= 2 frames,,,9,items sta
 glints,note,passing (2) not a permanent bright spot (other frames within 2 sigma),,,4,items stay in the table; failures are tiered B or C
 glints,note,passing (3) detector positions >= 3 px apart,,,4,items stay in the table; failures are tiered B or C
 glints,note,passing (4) score above the Haulani bar,,,0,"bar 21.6 = strongest Haulani item passing (1)-(3); on Haulani itself this count is zero by construction, so the informative practice number is the count passing (1)-(3)"
+glints,note,"places passing (1)-(3), single-linkage merge within 1 km",,,2,"from 4 items; the merge is used only for the background count (tiers, bar and dossiers stay per item)"
 glints,tier,Tier A,111.0,,0,
 glints,tier,Tier B,111.0,,106,
 glints,tier,Tier C,111.0,,5,

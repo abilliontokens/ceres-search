@@ -47,9 +47,27 @@
    "B": 106,
    "C": 5
   },
-  "pass_1_3": 4,
+  "pass_1_3_items": 4,
+  "pass_1_3_places": 2,
+  "place_merge_km": 1.0,
   "searched_km2": 26548.1,
   "exposure_km2": 676219.7,
+  "places_1_3": [
+   {
+    "place": 0,
+    "lat": 4.01403,
+    "lon": 11.48413,
+    "items": 3,
+    "independent_pairs": 2
+   },
+   {
+    "place": 1,
+    "lat": 3.8906,
+    "lon": 11.1172,
+    "items": 1,
+    "independent_pairs": 1
+   }
+  ],
   "match": {
    "radius_km": 0.0,
    "radius_px": 0.0,
@@ -64,9 +82,49 @@
    "B": 2848,
    "C": 80
   },
-  "pass_1_3": 6,
+  "pass_1_3_items": 6,
+  "pass_1_3_places": 6,
+  "place_merge_km": 1.0,
   "searched_km2": 21917.8,
   "exposure_km2": 93749.3,
+  "places_1_3": [
+   {
+    "place": 0,
+    "lat": -0.9355,
+    "lon": 17.2122,
+    "items": 1
+   },
+   {
+    "place": 1,
+    "lat": 10.8617,
+    "lon": 17.993,
+    "items": 1
+   },
+   {
+    "place": 2,
+    "lat": 13.5477,
+    "lon": 15.107,
+    "items": 1
+   },
+   {
+    "place": 3,
+    "lat": -1.0586,
+    "lon": 3.0293,
+    "items": 1
+   },
+   {
+    "place": 4,
+    "lat": -1.2871,
+    "lon": 2.0,
+    "items": 1
+   },
+   {
+    "place": 5,
+    "lat": 0.373,
+    "lon": 7.8594,
+    "items": 1
+   }
+  ],
   "match": {
    "radius_km": 0.0,
    "radius_px": 0.0,

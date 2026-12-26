@@ -6,10 +6,15 @@
    "west_third": 1457,
    "east_two_thirds": 1471
   },
-  "pass_1_3": {
+  "pass_1_3_items": {
    "west_third": 2,
    "east_two_thirds": 4
   },
+  "pass_1_3_places": {
+   "west_third": 2,
+   "east_two_thirds": 4
+  },
+  "place_merge_km": 1.0,
   "west_third_as_background": {
    "observed": 4,
    "background_count": 2,
@@ -36,12 +41,17 @@
    "west_third": 22,
    "east_two_thirds": 89
   },
-  "pass_1_3": {
+  "pass_1_3_items": {
    "west_third": 0,
    "east_two_thirds": 4
   },
+  "pass_1_3_places": {
+   "west_third": 0,
+   "east_two_thirds": 2
+  },
+  "place_merge_km": 1.0,
   "west_third_as_background": {
-   "observed": 4,
+   "observed": 2,
    "background_count": 0,
    "expected_by_area": 0.0,
    "expected_by_exposure": 0.0,
@@ -52,10 +62,10 @@
   },
   "east_two_thirds_as_background": {
    "observed": 0,
-   "background_count": 4,
-   "expected_by_area": 2.0,
-   "expected_by_exposure": 2.0,
-   "expected_background": 2.0,
+   "background_count": 2,
+   "expected_by_area": 1.0,
+   "expected_by_exposure": 1.0,
+   "expected_background": 1.0,
    "expected_from": "the larger of area and exposure",
    "poisson_p_at_least": 1.0,
    "poisson_p_note": ""
