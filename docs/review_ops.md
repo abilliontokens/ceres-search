@@ -122,7 +122,7 @@ and the model reports it, or when the calls themselves break the one-sheet-at-a-
 that is what `image_notice`, `image_self_report` and `rule_breach` catch. The real guard is
 the batch size: at most 5 sheets, 5 images at a time, which is the size at which the dry
 run's clean reviewers (for example the claude-sonnet-5-6 runs) saw every image. The checker
-itself is tested against three trimmed dry-run session files in `tests/data/`: ReviewA7,
+itself is tested against three trimmed dry-run session files in `tests/fixtures/`: ReviewA7,
 which silently fell back from claude-opus-5-5 to muse-ember-1.1 (caught: `fallback`,
 `wrong_model`), ReviewA3, whose images were omitted (caught: `image_self_report`), and
 ReviewS3, a clean claude-sonnet-5-6 run (passes).

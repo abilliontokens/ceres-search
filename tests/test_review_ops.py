@@ -19,7 +19,7 @@ import review_ops as ops  # noqa: E402
 from sheets import merge_reviews  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-FIX = ROOT / "tests" / "data"
+FIX = ROOT / "tests" / "fixtures"
 REVIEWS = ROOT / "results" / "practice" / "reviews"
 RUBRIC = "C:/ET_Study/ceres-search/docs/review_rubric.md"
 
