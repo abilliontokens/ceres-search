@@ -613,6 +613,8 @@ VERDICT_TEMPLATE = """# Verdict for {cid}. Fill in after looking at this folder;
 lookalike_verdict:
 # artifact_verdict: 'artifact: <reason>' when single frames show a mosaic seam or image artifact, else none.
 artifact_verdict:
+# spectra.json is evidence only: it never raises a tier, and it supports a look-alike above only together
+# with a natural spectrum below 3.2 um (never the 3.95 um band alone).
 # Structures only. feature_px: line,samp of the feature in the mosaic tile when the automatic pick (checks.json) is wrong.
 feature_px:
 # size_px: long side of the feature in mosaic pixels. adjudicator_class: the adjudicator's rubric class.
@@ -1031,9 +1033,14 @@ class Dossier:
             rows.append(out)
         return pd.DataFrame(rows, columns=["product", "volume", "time", "distance_km", "T_b", "dT", "pixel_m"])
 
-    def spectra(self, folder: Path, lat: float, lon: float, radius_km: float = 1.0) -> dict | str:
+    def spectra(self, folder: Path, lat: float, lon: float, items: pd.DataFrame,
+                radius_km: float = 1.0) -> dict | str:
         """VIR spectrum of a 1 km spot against its surroundings (spectra.py), written to spectra.json.
-        Spectra itself refuses blind points unless this run is --open-main."""
+        Descriptive evidence only: it never changes a tier. It may support a natural explanation (Tier C)
+        only through a verdict.txt look-alike, and never through the 3.95 um band or anything beyond
+        3.2 um alone. Spectra itself refuses blind points unless this run is --open-main.
+        'Spectrally unusual': flagged cubes out of flag-tested cubes (XMO7 has no flag) with binomial
+        probability < 0.01 at the measured chance rate of 0.42% per cube."""
         cmd = f"spectra.py spot {lat:.5f} {lon:.5f} {radius_km:g}" + (" --open-main" if self.open_main else "")
         if self.spectra_left <= 0:
             return f"skipped (--max-spectra reached): {cmd}"
@@ -1045,8 +1052,30 @@ class Dossier:
         except (Exception, SystemExit) as e:  # a failed spectrum never changes a tier; the reason is recorded
             return f"spectra.py failed: {e}"
         (folder / "spectra.json").write_text(json.dumps(out, indent=1, default=str))
-        return {"radius_km": radius_km, "cubes_measured": out["cubes_measured"],
-                "cubes_flagged": out["cubes_flagged"], "by_phase": out["by_phase"]}
+        from scipy.stats import binom
+
+        cubes = out["cubes"]
+        tested = [c for c in cubes if c.get("flag") is not None]
+        n_flag = sum(bool(c["flag"]) for c in tested)
+        p = float(binom.sf(n_flag - 1, len(tested), 0.0042)) if tested else None
+        masked = max((c["masked_fraction_spot"] for c in cubes), default=None)
+        ifov = [c["pixel_m"]["ifov_m"] for c in cubes if c.get("pixel_m", {}).get("ifov_m")]
+        line = [c["pixel_m"]["line_step_m"] for c in cubes if c.get("pixel_m", {}).get("line_step_m")]
+        diam = None
+        if {"npix", "res_m"} <= set(items):
+            d = 2 * np.sqrt(pd.to_numeric(items["npix"], errors="coerce") / np.pi) * items["res_m"].astype(float)
+            diam = float(d.median()) if d.notna().any() else None
+        return {"radius_km": radius_km, "cubes_measured": out["cubes_measured"], "cubes_flagged": n_flag,
+                "cubes_with_flag_test": len(tested), "binomial_p_at_0.42pct_per_cube": p,
+                "spectrally_unusual": None if p is None else bool(p < 0.01),
+                "masked_fraction_spot_max": masked,
+                "masked_over_20pct_check_by_hand": None if masked is None else bool(masked > 0.20),
+                "vir_pixel_m_median": float(np.median(ifov)) if ifov else None,
+                "vir_line_step_m_max": max(line) if line else None,
+                "object_diameter_m_est": diam,
+                "object_under_one_vir_pixel_diluted": None if (diam is None or not ifov)
+                else bool(diam < float(np.median(ifov))),
+                "by_phase": out["by_phase"]}
 
     def write(self, stream: str, cid: str, lat: float, lon: float, items: pd.DataFrame) -> Path:
         folder = self.root / stream / cid
@@ -1061,7 +1090,7 @@ class Dossier:
             v.to_csv(folder / "vir_cubes.csv", index=False)
             info["vir"] = {"cubes": len(v), "with_dT": int(v["dT"].notna().sum()),
                            "dT_max": None if v["dT"].isna().all() else float(v["dT"].max())}
-            info["spectra"] = self.spectra(folder, lat, lon)
+            info["spectra"] = self.spectra(folder, lat, lon, items)
         (folder / "dossier.json").write_text(json.dumps(info, indent=1, default=str))
         if not (folder / "verdict.txt").exists():
             (folder / "verdict.txt").write_text(VERDICT_TEMPLATE.format(cid=cid))
