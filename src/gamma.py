@@ -274,15 +274,22 @@ def scan(phases: list[Phase], mus, betas, rng, step=STEP_DEG, shuffles=SHUFFLES)
 
 
 def split_halves(ph: Phase) -> list[Phase]:
-    """The phase in two halves by time. Background columns that are constant within a half (time hinges
-    beyond its end, settings it never used) are dropped, or the half's fit would be singular."""
+    """The phase in two halves by time. Background columns that carry nothing new within a half (time
+    hinges whose knot lies before or after it are linear or zero there, settings it never used) are dropped
+    by a pivoted QR, or the half's fit would be singular."""
+    from scipy.linalg import qr
+
     k = len(ph.y) // 2
     out = []
     for a in (slice(0, k), slice(k, None)):
-        mv = ph.moving[a]
+        fx, mv = ph.fixed[a], ph.moving[a]
+        X = np.hstack([fx, mv])
+        _, r, piv = qr(X / np.maximum(np.abs(X).max(axis=0), 1e-12), mode="economic", pivoting=True)
+        rank = int((np.abs(np.diag(r)) > 1e-9 * abs(r[0, 0])).sum())
+        keep = np.sort(piv[:rank])
+        keep_mv = keep[keep >= fx.shape[1]] - fx.shape[1]
         out.append(replace(ph, name=f"{ph.name}{'ab'[len(out)]}", y=ph.y[a], live=ph.live[a],
-                           moving=mv[:, mv.std(axis=0) > 0], fixed=ph.fixed[a], lat=ph.lat[a], lon=ph.lon[a],
-                           dist=ph.dist[a]))
+                           moving=mv[:, keep_mv], fixed=fx, lat=ph.lat[a], lon=ph.lon[a], dist=ph.dist[a]))
     return out
 
 
