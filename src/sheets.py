@@ -127,14 +127,14 @@ def build_practice(seed: int = 26) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- Ahuna-box second panel
 
-def frame_crops(area: str, rows: list[dict]) -> dict:
+def frame_crops(area: str, rows: list[dict], max_m_px: float = 40.0) -> dict:
     """tile_id -> (frame crop on the tile's grid window, (sun azimuth, elevation)) for the frame <= 40 m/px
-    covering >= 90% of the tile whose sun azimuth differs most from the mosaic's. Tiles without one are absent."""
+    (max_m_px) covering >= 90% of the tile whose sun azimuth differs most from the mosaic's. Tiles without one are absent."""
     from frames import index
 
     proj = DATA / "proj" / area
     frames = pd.read_csv(proj / "index.csv")
-    frames = frames[(frames["status"] == "ok") & (frames["filter"] == 1) & (frames["m_px"] <= 40)]
+    frames = frames[(frames["status"] == "ok") & (frames["filter"] == 1) & (frames["m_px"] <= max_m_px)]
     geom = index().drop_duplicates("product").set_index("product")
     best: dict[str, tuple[float, np.ndarray, tuple[float, float]]] = {}
     for f in frames.to_dict("records"):
