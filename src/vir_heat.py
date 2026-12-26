@@ -332,8 +332,8 @@ def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], 
     for phase in sorted({c["phase"] for c in cubes}):
         mine = [c for c in cubes if c["phase"] == phase]
         weight = np.array([c["use"].sum() for c in mine], float)
-        per_cube = np.array([recall(c, lo, hi) for c in mine])  # [cube, T_hot, fill]
-        r = np.average(per_cube, axis=0, weights=weight)
+        found_cube = np.array([recall(c, lo, hi) for c in mine])  # [cube, T_hot, fill]
+        r = np.average(found_cube, axis=0, weights=weight)
         area = float(np.median(np.concatenate(
             [c["res"][c["use"]] ** 2 / np.cos(np.radians(c["emi"][c["use"]])) for c in mine])))
         limits[phase] = {
@@ -344,7 +344,7 @@ def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], 
                                                if (r[i] >= q / 100).any() else None)
                                       for i, t in enumerate(HOT_K)} for q in (50, 90)},
             # every usable pixel holds one fake; the pixels of a cube share its fit, so cubes are the clusters
-            "limits": {str(t): {f"{f * area:.3g} m2": cluster_limit(per_cube[:, i, j] * weight, weight)
+            "limits": {str(t): {f"{f * area:.3g} m2": cluster_limit(found_cube[:, i, j] * weight, weight)
                                 for j, f in enumerate(FILL)} for i, t in enumerate(HOT_K)},
         }
     share = np.array([c["share"] for c in cubes], float)
