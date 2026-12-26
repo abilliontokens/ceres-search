@@ -2,59 +2,65 @@
 
 Usage (on the server, after isis_map.py has projected the area's frames):
     .venv/bin/python src/stack.py register-summary --area haulani
-    .venv/bin/python src/stack.py pairs --area haulani        # also --area ahuna (metadata only)
-    .venv/bin/python src/stack.py change --area haulani [--max-pairs-per-frame 3]
-    .venv/bin/python src/stack.py glint --area haulani
-    .venv/bin/python src/stack.py colour --area haulani
-    .venv/bin/python src/stack.py colour --area ahuna --open-main
+    .venv/bin/python src/stack.py pairs --area haulani        # --area ahuna is a metadata count
+    .venv/bin/python src/stack.py cache --area haulani        # once; reduced copies of every frame
+    .venv/bin/python src/stack.py change --area haulani
+    .venv/bin/python src/stack.py glint --area haulani        # includes the raw-frame check
+    .venv/bin/python src/stack.py colour --area haulani       # sets the thresholds used elsewhere
     .venv/bin/python src/stack.py cutout --area haulani --lat 7.1 --lon 9.9 --size-km 2 --out /tmp/c.png
     .venv/bin/python src/stack.py sensitivity --area haulani
+    add --open-main for ahuna / occator (blind until the freeze)
 
-Inputs are the isis_map.py npz files under data/proj/<area>/ plus its index.csv.
-Clear-filter (F1) frames are used for change and glints; colour uses F2-F8 divided by F3.
-Ahuna and Occator are closed until the freeze: every command except pairs needs --open-main there.
-All work is done in grid blocks so peak memory stays small.
+Each volume is reduced by block means to about one camera pixel (HAMO and XMO2 4, XMO6 2, LAMO and
+XMO1 1, grid pixel 32 m); sizes "px" below are these reduced pixels. Cache: data/stackcache/<area>/.
+Change and glints use the clear filter; colour uses F2-F8 divided by F3.
+Results: results/practice/stack_*_<area>.csv (main areas: results/main/).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import shutil
+import tempfile
+from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy import ndimage
 
-from diskguard import wait_for_memory
-from isis_map import BANDS, REGION, load
-from pds import DATA, read_map
+from diskguard import ensure_room, wait_for_memory
+from frames import index as geom_index, select_all
+from isis import IsisError, isis, shape_model
+from isis_map import REGION, block_mean, load
+from lights import background, source_at
+from pds import DATA, read_frame, read_map
 
-BLOCK = 512
-COLOUR_BLOCK = 256
+FACTOR = {"DWNCHFC2_1B": 4, "DWNC2FC2_1B": 4, "DWNC6FC2_1B": 2, "DWNC6FC1_1B": 2,
+          "DWNCLFC2_1B": 1, "DWNC1FC2_1B": 1, "DWNC7FC2_1B": 1, "DWNC7FC1_1B": 1}
+PLANES = ("dn", "incidence", "emission", "phase", "local_incidence", "local_emission")
+CACHE = DATA / "stackcache"
 MIN_DAYS = 30.0
 GEOM_TOL = 10.0          # degrees, incidence / emission / phase
-RESID_MAX = 0.5          # px, for change pairs
-LOCAL_INC_MAX = 80.0     # degrees; masked out of change
+RESID_MAX = 0.5          # grid px, for change pairs
+MAX_PAIRS = 3            # later frames kept per earlier frame (closest geometry)
+LOCAL_INC_MAX = 80.0     # degrees; masked out
 CHANGE_Z = 6.0
+CONFIRM_Z = 3.0          # mean z over the blob in a third frame, same sign
 GLINT_Z = 8.0
+GLINT_MAX_PX = 16        # a point source (FWHM <= 3 px) cannot cover more
 MIN_BLOB_PX = 4
 BETA_GRID = np.linspace(0.0, 0.04, 17)   # per degree of phase
-COLOUR_FILTERS = (2, 4, 5, 6, 7, 8)   # filter numbers as in the indexes; 3 (F3) is the reference
+BLOCK = 256              # reduced px
+COLOUR_FILTERS = (2, 4, 5, 6, 7, 8)
 REF_FILTER = 3
-VOLUME_SET = {"DWNC1FC2_1B": "XMO1", "DWNC2FC2_1B": "XMO2", "DWNC6FC2_1B": "XMO6",
-              "DWNC6FC1_1B": "XMO6", "DWNCHFC2_1B": "HAMO", "DWNCLFC2_1B": "LAMO"}
-COLOUR_SETS = ("XMO1", "XMO6", "HAMO")
+VOLUME_SET = {"DWNC1FC2_1B": "XMO1", "DWNC6FC2_1B": "XMO6", "DWNC6FC1_1B": "XMO6", "DWNCHFC2_1B": "HAMO"}
+WORKERS = 4
 
 
 # --- small helpers --------------------------------------------------------------------------------
-
-def mad_sigma(a: np.ndarray) -> float:
-    a = a[np.isfinite(a)]
-    if a.size < 8:
-        return np.nan
-    return float(1.4826 * np.median(np.abs(a - np.median(a))))
-
 
 def shadow_height(length_px: float, px_m: float, sun_elev_deg: float) -> float:
     """Height of a vertical object from its shadow length: h = L * s * tan(e)."""
@@ -71,56 +77,42 @@ def heights_consistent(heights: list[float], tol: float = 0.30) -> bool:
 
 
 def sun_azimuth_elev(lat: float, lon: float, sun_lat: float, sun_lon: float) -> tuple[float, float]:
-    """Azimuth (deg clockwise from north, toward the Sun) and elevation at a point."""
+    """Azimuth (degrees clockwise from north, towards the Sun) and elevation at a point."""
     a, b = math.radians(lat), math.radians(sun_lat)
-    d = math.radians(lon - sun_lon)
+    d = math.radians(sun_lon - lon)
     az = math.degrees(math.atan2(math.sin(d) * math.cos(b),
                                  math.cos(a) * math.sin(b) - math.sin(a) * math.cos(b) * math.cos(d))) % 360.0
-    # azimuth toward the Sun uses the sun-minus-point longitude difference; atan2 above with
-    # (lon - sun_lon) gives the azimuth of the point seen from the Sun, so flip by 180 deg.
-    az = (az + 180.0) % 360.0
     c = math.sin(a) * math.sin(b) + math.cos(a) * math.cos(b) * math.cos(d)
-    elev = 90.0 - math.degrees(math.acos(max(-1.0, min(1.0, c))))
-    return az, elev
+    return az, 90.0 - math.degrees(math.acos(max(-1.0, min(1.0, c))))
 
 
-def cosmic_ray_ok(patch: np.ndarray) -> bool:
-    """Gaussian-spread test on a raw-frame patch (at least 3x3, odd size, centre = peak).
-
-    Accepts when the central pixel holds at most 70% of the 3x3 sum and the moment-based
-    FWHM is 0.8-3.0 px. A single hot pixel fails both (fraction 1, FWHM near 0).
-    """
-    p = np.asarray(patch, float)
-    if p.shape[0] < 3 or p.shape[1] < 3 or not np.isfinite(p).all():
-        return False
-    cy, cx = p.shape[0] // 2, p.shape[1] // 2
-    bg = np.median(np.concatenate([p[0], p[-1], p[:, 0], p[:, -1]]))
-    w = np.clip(p - bg, 0, None)
-    s3 = w[cy - 1:cy + 2, cx - 1:cx + 2].sum()
-    if s3 <= 0 or w[cy, cx] / s3 > 0.70:
-        return False
-    yy, xx = np.mgrid[0:p.shape[0], 0:p.shape[1]]
-    tot = w.sum()
-    if tot <= 0:
-        return False
-    var_y = float((w * (yy - cy) ** 2).sum() / tot)
-    var_x = float((w * (xx - cx) ** 2).sum() / tot)
-    fwhm = 2.3548 * math.sqrt(max(var_x, var_y))
-    return 0.8 <= fwhm <= 3.0
+def nanmed(a: np.ndarray) -> np.ndarray:
+    """nanmedian along axis 0, by sorting (much faster than np.nanmedian on large stacks)."""
+    s = np.sort(a, axis=0)
+    n = np.isfinite(a).sum(0)
+    lo = np.take_along_axis(s, np.maximum((n - 1) // 2, 0)[None], 0)[0]
+    hi = np.take_along_axis(s, (n // 2)[None].clip(0, len(a) - 1), 0)[0]
+    return np.where(n > 0, 0.5 * (lo + hi), np.nan)
 
 
-def blobs(mask: np.ndarray, zmap: np.ndarray, line0: int, samp0: int, min_px: int = MIN_BLOB_PX) -> list[dict]:
-    lab, n = ndimage.label(mask)
+def blobs(mask: np.ndarray, z: np.ndarray, min_px: int = MIN_BLOB_PX) -> list[dict]:
+    lab, _ = ndimage.label(mask)
     out = []
-    for i in range(1, n + 1):
-        ys, xs = np.where(lab == i)
-        if ys.size < min_px:
+    for i, sl in enumerate(ndimage.find_objects(lab), 1):
+        m = lab[sl] == i
+        n = int(m.sum())
+        if n < min_px:
             continue
-        out.append({"line": float(ys.mean()) + line0, "samp": float(xs.mean()) + samp0,
-                    "npix": int(ys.size), "max_abs_z": float(np.nanmax(np.abs(zmap[ys, xs]))),
-                    "line_min": int(ys.min()) + line0, "line_max": int(ys.max()) + line0,
-                    "samp_min": int(xs.min()) + samp0, "samp_max": int(xs.max()) + samp0})
+        ys, xs = np.nonzero(m)
+        out.append({"line": float(ys.mean()) + sl[0].start, "samp": float(xs.mean()) + sl[1].start,
+                    "npix": n, "peak_z": float(z[sl][m][np.argmax(np.abs(z[sl][m]))])})
     return out
+
+
+def results_dir(area: str) -> Path:
+    d = DATA.parent / "results" / ("practice" if area in ("haulani", "ikapati") else "main")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 # --- frame access ---------------------------------------------------------------------------------
@@ -130,370 +122,556 @@ def grid_of(area: str):
 
 
 def index_of(area: str) -> pd.DataFrame:
+    """Projected frames of the area with their sun and spacecraft columns."""
     p = DATA / "proj" / area / "index.csv"
     if not p.exists():
         raise SystemExit(f"no projected frames for {area}: {p} missing (run isis_map.py first)")
     df = pd.read_csv(p, parse_dates=["time"])
     have = {q.stem for q in (DATA / "proj" / area).glob("*.npz")}
-    df = df[df["product"].isin(have)].reset_index(drop=True)
+    df = df[df["product"].isin(have)].drop_duplicates("product", keep="last")
+    geo = geom_index().drop_duplicates("product").set_index("product")[["sun_lat", "sun_lon"]]
+    df = df.join(geo, on="product").reset_index(drop=True)
+    df["factor"] = df["volume"].map(FACTOR)
+    df["filter"] = df["filter"].astype(int)
     return df
 
 
-def frame_block(area: str, product: str, l0: int, l1: int, s0: int, s1: int) -> dict | None:
-    """One projected frame cut to a grid block; NaN outside the frame footprint."""
+def reduce_one(task: tuple) -> dict:
+    area, product, f = task
+    wait_for_memory()
     d = load(area, product)
-    dn, fl0, fs0 = d["dn"], int(d["line0"]), int(d["samp0"])
-    out = {k: np.full((l1 - l0, s1 - s0), np.nan, np.float32) for k in BANDS}
-    a0, a1 = max(l0, fl0), min(l1, fl0 + dn.shape[0])
-    b0, b1 = max(s0, fs0), min(s1, fs0 + dn.shape[1])
-    if a0 >= a1 or b0 >= b1:
-        return None
-    ya, yb, xa, xb = a0 - fl0, a1 - fl0, b0 - fs0, b1 - fs0
-    for k in BANDS:
-        src = dn if k == "dn" else d[k]
-        out[k][a0 - l0:a1 - l0, b0 - s0:b1 - s0] = src[ya:yb, xa:xb]
+    l0, s0 = int(d["line0"]), int(d["samp0"])
+    pad_l, pad_s = l0 % f, s0 % f
+    h, w = d["dn"].shape
+    shape = (h + pad_l + (-(h + pad_l)) % f, w + pad_s + (-(w + pad_s)) % f)
+    planes = []
+    for k in PLANES:
+        a = np.full(shape, np.nan, np.float32)
+        a[pad_l:pad_l + h, pad_s:pad_s + w] = d.pop(k)
+        planes.append((block_mean(a, f) if f > 1 else a).astype(np.float16))
+    out = CACHE / area / f"{product}.npy"
+    tmp = out.with_suffix(".tmp.npy")
+    np.save(tmp, np.stack(planes))
+    tmp.replace(out)
+    return {"product": product, "cl0": (l0 - pad_l) // f, "cs0": (s0 - pad_s) // f,
+            "ch": planes[0].shape[0], "cw": planes[0].shape[1]}
+
+
+def cached_index(area: str) -> pd.DataFrame:
+    p = CACHE / area / "index.csv"
+    if not p.exists():
+        raise SystemExit(f"no cache for {area}: run stack.py cache first")
+    return index_of(area).merge(pd.read_csv(p), on="product")
+
+
+@lru_cache(maxsize=16)
+def _mmap(area: str, product: str) -> np.ndarray:
+    return np.load(CACHE / area / f"{product}.npy", mmap_mode="r")
+
+
+def window(area: str, r: dict, l0: int, l1: int, s0: int, s1: int) -> dict[str, np.ndarray]:
+    """One cached frame cut to a reduced-grid window; NaN outside the footprint."""
+    out = {k: np.full((l1 - l0, s1 - s0), np.nan, np.float32) for k in PLANES}
+    a0, a1 = max(l0, r["cl0"]), min(l1, r["cl0"] + r["ch"])
+    b0, b1 = max(s0, r["cs0"]), min(s1, r["cs0"] + r["cw"])
+    if a0 < a1 and b0 < b1:
+        m = _mmap(area, r["product"])
+        for i, k in enumerate(PLANES):
+            out[k][a0 - l0:a1 - l0, b0 - s0:b1 - s0] = m[i, a0 - r["cl0"]:a1 - r["cl0"], b0 - r["cs0"]:b1 - r["cs0"]]
     return out
 
 
-def blocks(shape: tuple[int, int], size: int):
-    for l0 in range(0, shape[0], size):
-        for s0 in range(0, shape[1], size):
-            yield l0, min(l0 + size, shape[0]), s0, min(s0 + size, shape[1])
+def overlap(a: dict, b: dict) -> tuple[int, int, int, int] | None:
+    l0, l1 = max(a["cl0"], b["cl0"]), min(a["cl0"] + a["ch"], b["cl0"] + b["ch"])
+    s0, s1 = max(a["cs0"], b["cs0"]), min(a["cs0"] + a["cw"], b["cs0"] + b["cw"])
+    return (l0, l1, s0, s1) if l1 - l0 >= 32 and s1 - s0 >= 32 else None
 
 
-def overlaps_block(row, l0, l1, s0, s1) -> bool:
-    return (row["line0"] < l1 and row["line0"] + row["h"] > l0
-            and row["samp0"] < s1 and row["samp0"] + row["w"] > s0)
+def overlaps_block(r: dict, l0: int, l1: int, s0: int, s1: int) -> bool:
+    return r["cl0"] < l1 and r["cl0"] + r["ch"] > l0 and r["cs0"] < s1 and r["cs0"] + r["cw"] > s0
 
 
 # --- change ---------------------------------------------------------------------------------------
 
+def geometry_close(a: dict, b: dict) -> bool:
+    return (max(abs(b[k] - a[k]) for k in ("inc", "emi", "pha")) <= GEOM_TOL
+            and max(a["m_px"], b["m_px"]) / min(a["m_px"], b["m_px"]) <= 1.3)
+
+
 def eligible_pairs(df: pd.DataFrame, max_per_frame: int | None = None) -> list[tuple[dict, dict]]:
-    """Clear-filter pairs >=30 days apart within the geometry limits; optional cap per earlier frame
-    (the cap keeps the closest-geometry later frames, which are the usable ones)."""
-    f = df[(df["filter"].astype(float) == 1) & (df["residual_px"] <= RESID_MAX)].sort_values("time")
+    """Clear-filter pairs >=30 days apart within the geometry limits, optionally only the
+    max_per_frame closest-geometry later frames for each earlier one."""
+    f = df[(df["filter"] == 1) & (df["residual_px"] <= RESID_MAX)].sort_values("time")
     rows = f.to_dict("records")
     pairs = []
     for i, a in enumerate(rows):
-        cand = []
-        for b in rows[i + 1:]:
-            if (b["time"] - a["time"]).days < MIN_DAYS:
-                continue
-            if max(abs(b[k] - a[k]) for k in ("inc", "emi", "pha")) > GEOM_TOL:
-                continue
-            if max(a["m_px"], b["m_px"]) / min(a["m_px"], b["m_px"]) > 1.3:
-                continue
-            cand.append((sum(abs(b[k] - a[k]) for k in ("inc", "emi", "pha")), b))
-        cand.sort(key=lambda t: t[0])
-        pairs += [(a, b) for _, b in (cand[:max_per_frame] if max_per_frame else cand)]
+        cand = [b for b in rows[i + 1:] if (b["time"] - a["time"]).days >= MIN_DAYS and geometry_close(a, b)]
+        cand.sort(key=lambda b: sum(abs(b[k] - a[k]) for k in ("inc", "emi", "pha")))
+        pairs += [(a, b) for b in cand[:max_per_frame]]
     return pairs
 
 
-def _poly2(inc, emi, pha):
-    u, v, w = inc / 90.0, emi / 90.0, pha / 90.0
+def _design(u, v, w):
+    u, v, w = u / 90.0, v / 90.0, w / 90.0
     return np.stack([np.ones_like(u), u, v, w, u * u, v * v, w * w, u * v, u * w, v * w])
 
 
-def change_map(a: dict, b: dict) -> tuple[np.ndarray, np.ndarray]:
-    """Log-ratio z-map of b normalised onto a (robust 2nd-order fit in the three angles)."""
+def change_map(a: dict, b: dict) -> np.ndarray:
+    """Log-ratio z-map of b against a, after removing a robust 2nd-order polynomial in the local
+    incidence, local emission and phase of both frames (as their differences and means)."""
     ok = (np.isfinite(a["dn"]) & np.isfinite(b["dn"]) & (a["dn"] > 0) & (b["dn"] > 0)
           & (a["local_incidence"] <= LOCAL_INC_MAX) & (b["local_incidence"] <= LOCAL_INC_MAX))
     z = np.full(a["dn"].shape, np.nan, np.float32)
-    if ok.sum() < 4096:
-        return z, ok
-    inc = 0.5 * (a["incidence"] + b["incidence"]); emi = 0.5 * (a["emission"] + b["emission"])
-    pha = 0.5 * (a["phase"] + b["phase"])
-    X = _poly2(inc[ok], emi[ok], pha[ok])
-    y = (b["dn"][ok] / a["dn"][ok]).astype(float)
-    keep = np.ones(y.shape, bool)
-    coef = np.zeros(X.shape[0])
+    if ok.sum() < 2048:
+        return z
+    y = np.log(b["dn"][ok] / a["dn"][ok]).astype(float)
+    ang = [(a[k][ok] + b[k][ok]) * 0.5 for k in ("local_incidence", "local_emission", "phase")]
+    dif = [(b[k][ok] - a[k][ok]) / 90.0 for k in ("local_incidence", "local_emission", "phase")]
+    X = np.concatenate([_design(*ang), np.stack(dif)]).astype(float)
+    step = max(1, y.size // 100_000)
+    keep = np.ones(y[::step].shape, bool)
     for _ in range(4):
-        coef, *_ = np.linalg.lstsq(X[:, keep].T, y[keep], rcond=None)
-        r = y - X.T @ coef
-        s = 1.4826 * np.median(np.abs(r[keep] - np.median(r[keep]))) or np.std(r[keep]) or 1.0
-        keep = np.abs(r - np.median(r[keep])) < 3 * s
-    pred = np.full(a["dn"].shape, np.nan)
-    pred[ok] = X.T @ coef
-    lr = np.where(ok & (pred > 0), np.log(np.where(ok, b["dn"], 1) / np.where(ok & (pred > 0), a["dn"] * pred, 1)), np.nan)
-    sig = mad_sigma(lr[ok])
-    if not np.isfinite(sig) or sig <= 0:
-        return z, ok
-    return (lr / sig).astype(np.float32), ok
+        coef, *_ = np.linalg.lstsq(X[:, ::step][:, keep].T, y[::step][keep], rcond=None)
+        r = y[::step] - coef @ X[:, ::step]
+        med = np.median(r[keep])
+        s = 1.4826 * np.median(np.abs(r[keep] - med)) or 1e-6
+        keep = np.abs(r - med) < 3 * s
+    r = y - coef @ X
+    med = np.median(r)
+    sig = 1.4826 * np.median(np.abs(r - med))
+    if sig > 0:
+        z[ok] = (r - med) / sig
+    return z
 
 
-def confirm_in_third(cand: dict, frames: list[dict], l0: int, s0: int) -> bool:
-    """True when a frame at another date (>=30 d from the pair's endpoints is not required here;
-    the caller passes frames outside the pair) shows the same-sign change at the candidate."""
-    li, si = int(round(cand["line"] - l0)), int(round(cand["samp"] - s0))
-    for fr in frames:   # fr = (first, other) array pair already normalised by change_map vs first
-        z, _ = change_map(fr[0], fr[1])
-        if 0 <= li < z.shape[0] and 0 <= si < z.shape[1] and np.isfinite(z[li, si]):
-            if np.sign(z[li, si]) == np.sign(cand["max_abs_z"]) and abs(z[li, si]) >= 4.0:
-                return True
-    return False
+def third_frame(area: str, early: dict, late: dict, rows: list[dict], c: dict, l0: int, s0: int) -> str:
+    """'confirmed', 'refuted' or 'no third frame' for one blob at (line, samp) of a window at l0, s0."""
+    cl, cs = int(round(c["line"])) + l0, int(round(c["samp"])) + s0
+    win = (cl - 64, cl + 64, cs - 64, cs + 64)
+    seen = False
+    for r in rows:
+        if (r["product"] in (early["product"], late["product"]) or r["factor"] != early["factor"]
+                or (r["time"] - early["time"]).days < MIN_DAYS or not geometry_close(early, r)
+                or not overlaps_block(r, cl - 2, cl + 3, cs - 2, cs + 3)):
+            continue
+        z = change_map(window(area, early, *win), window(area, r, *win))[62:67, 62:67]
+        if not np.isfinite(z).any():
+            continue
+        seen = True
+        if np.nanmean(z) * np.sign(c["peak_z"]) >= CONFIRM_Z:
+            return "confirmed"
+    return "refuted" if seen else "no third frame"
+
+
+def change_task(task: tuple) -> list[dict]:
+    area, pairs, rows = task
+    wait_for_memory()
+    out = []
+    for early, late in pairs:
+        w = overlap(early, late)
+        if w is None:
+            continue
+        z = change_map(window(area, early, *w), window(area, late, *w))
+        found = blobs(np.abs(z) >= CHANGE_Z, z)
+        for k, c in enumerate(sorted(found, key=lambda c: -abs(c["peak_z"]))):
+            # A pair with a bad normalisation yields thousands of blobs; only the strongest 50 get a third look.
+            status = third_frame(area, early, late, rows, c, w[0], w[2]) if k < 50 else "not checked"
+            out.append(c | {"line": c["line"] + w[0], "samp": c["samp"] + w[2], "factor": early["factor"],
+                            "early": early["product"], "late": late["product"], "status": status})
+    return out
+
+
+def run_change(area: str) -> pd.DataFrame:
+    df = cached_index(area)
+    rows = df[(df["filter"] == 1) & (df["residual_px"] <= RESID_MAX)].to_dict("records")
+    pairs = eligible_pairs(df, MAX_PAIRS)
+    pairs = [(a, b) for a, b in pairs if a["factor"] == b["factor"]]
+    print(f"{area}: {len(pairs)} pairs (at most {MAX_PAIRS} later frames per earlier frame)", flush=True)
+    tasks = [(area, pairs[i:i + 8], rows) for i in range(0, len(pairs), 8)]
+    with ProcessPoolExecutor(WORKERS) as ex:
+        hits = [h for part in ex.map(change_task, tasks) for h in part]
+    return pd.DataFrame(hits, columns=["line", "samp", "npix", "peak_z", "factor", "early", "late", "status"])
+
+
+def add_latlon(df: pd.DataFrame, area: str) -> pd.DataFrame:
+    """Latitude and longitude of the reduced-pixel positions."""
+    if len(df):
+        f = df["factor"].to_numpy()
+        lat, lon = grid_of(area).to_latlon(df["line"].to_numpy() * f + (f - 1) / 2, df["samp"].to_numpy() * f + (f - 1) / 2)
+        df["lat"], df["lon"] = np.round(lat, 4), np.round(lon, 4)
+    return df
 
 
 # --- glints ---------------------------------------------------------------------------------------
 
 def glint_stack(frames: list[dict]) -> list[list[dict]]:
-    """Per-pixel robust Lommel-Seeliger x exp(-beta*phase) fit; per-frame excess blobs with z>=8
-    that pass the cosmic-ray shape rule (evaluated on the frame patch; see module note)."""
+    """Per pixel: amplitude x Lommel-Seeliger x exp(-beta*phase), one beta per block, medians and MAD
+    over frames. Returns for each frame its excess blobs with z >= 8 (shape rule not yet applied)."""
     if len(frames) < 5:
         return [[] for _ in frames]
-    shape = frames[0]["dn"].shape
-    y = np.stack([f["dn"] for f in frames]).astype(float)
-    mu = np.cos(np.radians(np.stack([f["emission"] for f in frames])))
-    mu0 = np.cos(np.radians(np.stack([f["incidence"] for f in frames])))
-    pha = np.stack([f["phase"] for f in frames]).astype(float)
-    ls = np.where(mu + mu0 > 0.05, mu0 / np.maximum(mu + mu0, 1e-6), np.nan)
-    ok = np.isfinite(y) & np.isfinite(ls) & (y > 0)
-    best = None
-    for beta in BETA_GRID:
-        x = ls * np.exp(-beta * pha)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            ratio = np.where(ok, y / np.where(x > 0, x, np.nan), np.nan)
-            amp = np.nanmedian(ratio, axis=0)
-            resid = np.where(ok, y - amp[None] * x, np.nan)
-            sig = 1.4826 * np.nanmedian(np.abs(resid - np.nanmedian(resid, axis=0, keepdims=True)), axis=0)
-        score = np.nanmedian(sig)
-        if best is None or score < best[0]:
-            best = (score, beta, amp, resid, sig)
-    _, beta, amp, resid, sig = best
-    sig = np.where(np.isfinite(sig) & (sig > 0), sig, np.nan)
+    y = np.stack([f["dn"] for f in frames]).astype(np.float32)
+    mu = np.cos(np.radians(np.stack([f["local_emission"] for f in frames])))
+    mu0 = np.cos(np.radians(np.stack([f["local_incidence"] for f in frames])))
+    pha = np.stack([f["phase"] for f in frames])
+    good = (y > 0) & (mu0 > math.cos(math.radians(LOCAL_INC_MAX))) & (mu > 0.1)
+    ls = np.where(good, mu0 / np.maximum(mu + mu0, 1e-3), np.nan)
+    y = np.where(good, y, np.nan)
+    enough = good.sum(0) >= 5
+
+    def fit(beta, sub):
+        x = ls[sub] * np.exp(-beta * pha[sub])
+        amp = nanmed(y[sub] / x)
+        resid = y[sub] - amp * x
+        return resid, 1.4826 * nanmed(np.abs(resid - nanmed(resid)))
+
+    sample = (slice(None), slice(None, None, 4), slice(None, None, 4))
+    scores = [np.nanmedian(fit(b, sample)[1][enough[sample[1:]]]) if enough[sample[1:]].any() else np.inf
+              for b in BETA_GRID]
+    resid, sig = fit(BETA_GRID[int(np.nanargmin(scores))], (slice(None),))
+    sig = np.where(enough & (sig > 0), sig, np.nan)
     out = []
-    for i, f in enumerate(frames):
+    for i in range(len(frames)):
         z = resid[i] / sig
-        cand = blobs(np.abs(z) >= GLINT_Z, z, 0, 0)
-        kept = []
-        for c in cand:
-            li, si = int(round(c["line"])), int(round(c["samp"]))
-            patch = f["dn"][max(li - 2, 0):li + 3, max(si - 2, 0):si + 3]
-            if patch.shape == (5, 5) and cosmic_ray_ok(patch):
-                kept.append(c)
-        out.append(kept)
+        found = blobs(z >= GLINT_Z, z, min_px=1)
+        out.append([c for c in found if c["npix"] <= GLINT_MAX_PX])
     return out
+
+
+def raw_check(img: np.ndarray, line: int, samp: int) -> dict | None:
+    """The point-source rule of lights.py (FWHM 0.8-3 px, centre <= 70% of 3x3) on a raw-frame crop,
+    at the brightest pixel within 2 px of (line, samp). None when it fails (cosmic ray or extended)."""
+    a0, b0 = max(line - 2, 3), max(samp - 2, 3)
+    sub = img[a0:line + 3, b0:samp + 3]
+    if sub.size == 0 or not np.isfinite(sub).any():
+        return None
+    dl, ds = np.unravel_index(np.nanargmax(sub), sub.shape)
+    hit = source_at(img, background(img), int(a0 + dl), int(b0 + ds))
+    return None if hit is None else {"centre_frac": hit[0], "fwhm": hit[1]}
+
+
+def raw_positions(area: str, product: str, lat, lon, work: Path) -> tuple[Path, list]:
+    """(cube, [(sample, line) or None]) of ground points in the raw frame, through ISIS campt."""
+    cub = work / "a.cub"
+    isis("dawnfc2isis", from_=DATA / "fc" / f"{product}.IMG", to=cub, cwd=work)
+    pts, flat = work / "pts.lis", work / "campt.csv"
+    pts.write_text("".join(f"{a:.6f}, {o:.6f}\n" for a, o in zip(lat, lon)))
+    for dem in (f"CE_LAMO_L_{REGION[area]}_EQU_DTM", "CE_HAMO_G_00N_180E_EQU_DTM"):
+        flat.unlink(missing_ok=True)
+        try:
+            isis("spiceinit", from_=cub, web="true", shape="user", model=shape_model(dem), cwd=work, tries=5)
+            isis("campt", from_=cub, to=flat, format="flat", append="false", usecoordlist="true",
+                 coordlist=pts, coordtype="ground", allowoutside="false", allowerror="true", cwd=work)
+        except IsisError:
+            continue
+        t = pd.read_csv(flat)
+        s, ln = pd.to_numeric(t["Sample"], errors="coerce"), pd.to_numeric(t["Line"], errors="coerce")
+        if s.notna().any():
+            return cub, [None if np.isnan(a) or np.isnan(b) else (a, b) for a, b in zip(s, ln)]
+    return cub, [None] * len(lat)
+
+
+def raw_verify_task(task: tuple) -> list[dict]:
+    """Run the raw-frame rule for every candidate of one frame."""
+    area, product, cands, shift = task
+    wait_for_memory()
+    grid = grid_of(area)
+    work = Path(tempfile.mkdtemp(prefix="cs_st_", dir=DATA / "tmp"))
+    try:
+        f = np.array([c["factor"] for c in cands])
+        # Projected pixels were moved by the registration shift; undo it to get the camera's ground point.
+        lat, lon = grid.to_latlon(np.array([c["line"] for c in cands]) * f + (f - 1) / 2 - shift[0],
+                                  np.array([c["samp"] for c in cands]) * f + (f - 1) / 2 - shift[1])
+        cub, pos = raw_positions(area, product, lat, lon, work)
+        raw = work / "full.raw"
+        isis("isis2raw", from_=cub, to=raw, bittype="32bit", endian="lsb", storageorder="bsq", stretch="none", cwd=work)
+        img = np.fromfile(raw, "<f4").reshape(1024, 1024)
+        img = np.where(np.abs(img) < 1e30, img, np.nan)
+        out = []
+        for c, p in zip(cands, pos):
+            if p is None:
+                out.append(c | {"raw": "not located"})
+                continue
+            line, samp = int(round(p[1] - 1)), int(round(p[0] - 1))
+            a0, b0 = max(line - 12, 0), max(samp - 12, 0)
+            crop = np.nan_to_num(img[a0:line + 13, b0:samp + 13], nan=float(np.nanmedian(img)))
+            hit = raw_check(crop, line - a0, samp - b0)
+            out.append(c | {"raw": "cosmic ray or extended"} if hit is None else c | hit | {"raw": "point source"})
+        return out
+    except Exception as e:  # recorded per candidate; counted in the summary
+        return [c | {"raw": f"error: {type(e).__name__}: {e}"[:200]} for c in cands]
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def glint_task(task: tuple) -> list[dict]:
+    area, factor, rows, (l0, l1, s0, s1) = task
+    wait_for_memory()
+    frames = [window(area, r, l0, l1, s0, s1) for r in rows]
+    return [c | {"line": c["line"] + l0, "samp": c["samp"] + s0, "factor": factor, "product": r["product"],
+                 "n_frames": len(rows)}
+            for r, found in zip(rows, glint_stack(frames)) for c in found]
+
+
+def run_glint(area: str) -> pd.DataFrame:
+    df = cached_index(area)
+    grid = grid_of(area)
+    tasks = []
+    for factor, g in df[df["filter"] == 1].groupby("factor"):
+        recs = g.to_dict("records")
+        for l0 in range(0, grid.shape[0] // factor, BLOCK):
+            for s0 in range(0, grid.shape[1] // factor, BLOCK):
+                box = (l0, l0 + BLOCK, s0, s0 + BLOCK)
+                rows = [r for r in recs if overlaps_block(r, *box)]
+                if len(rows) >= 5:
+                    tasks.append((area, int(factor), rows, box))
+    print(f"{area}: {len(tasks)} blocks", flush=True)
+    with ProcessPoolExecutor(WORKERS) as ex:
+        hits = [h for part in ex.map(glint_task, tasks) for h in part]
+    print(len(hits), "excesses with z >= 8; checking them in the raw frames", flush=True)
+    shifts = {r.product: (r.dl, r.ds) for r in df.itertuples()}
+    by_frame: dict[str, list] = {}
+    for h in hits:
+        by_frame.setdefault(h["product"], []).append(h)
+    # At most the 100 strongest per frame; a frame with more has a photometric problem, not 100 glints.
+    checks = [(area, p, sorted(c, key=lambda c: -c["peak_z"])[:100], shifts[p]) for p, c in by_frame.items()]
+    shape_model(f"CE_LAMO_L_{REGION[area]}_EQU_DTM")
+    (DATA / "tmp").mkdir(parents=True, exist_ok=True)
+    with ProcessPoolExecutor(WORKERS) as ex:
+        done = [h for part in ex.map(raw_verify_task, checks) for h in part]
+    return pd.DataFrame(done, columns=["line", "samp", "npix", "peak_z", "factor", "product", "n_frames",
+                                       "raw", "centre_frac", "fwhm"])
 
 
 # --- colour ---------------------------------------------------------------------------------------
 
-def colour_distances(meds: dict[str, np.ndarray]) -> np.ndarray:
-    """Robust Mahalanobis distance of log(F/F3) spectra; meds keyed by filter, needs F3."""
-    feats = []
-    m = {int(float(str(k).lstrip("Ff"))): v for k, v in meds.items()}
-    ref = m[REF_FILTER]
-    for fk in COLOUR_FILTERS:
-        with np.errstate(invalid="ignore", divide="ignore"):
-            feats.append(np.log(np.where((m[fk] > 0) & (ref > 0), m[fk] / np.where(ref > 0, ref, 1), np.nan)))
-    X = np.stack(feats, -1).reshape(-1, len(feats))
-    ok = np.isfinite(X).all(1)
-    d = np.full(X.shape[0], np.nan)
-    if ok.sum() < 1000:
-        return d.reshape(ref.shape)
-    cen = np.median(X[ok], 0)
-    clip = np.array([np.percentile(X[ok, j], [0.5, 99.5]) for j in range(X.shape[1])])
-    Xc = np.clip(X[ok], clip[:, 0], clip[:, 1])
-    cov = np.cov((X[ok] - cen).T) + 1e-6 * np.eye(X.shape[1])
-    # refit covariance on clipped points so bright outliers do not inflate it
-    cov = np.cov((Xc - cen).T) + 1e-6 * np.eye(X.shape[1])
-    inv = np.linalg.inv(cov)
+def colour_distances(meds: dict[int, np.ndarray], stats: tuple | None = None) -> np.ndarray:
+    """Mahalanobis distance of each pixel's log(F/F3) spectrum from (centre, inverse covariance)."""
+    ref = meds[REF_FILTER]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        X = np.stack([np.log(np.where((meds[f] > 0) & (ref > 0), meds[f] / ref, np.nan))
+                      for f in COLOUR_FILTERS], -1)
+    ok = np.isfinite(X).all(-1)
+    d = np.full(ref.shape, np.nan, np.float32)
+    if not ok.any():
+        return d
+    cen, inv = colour_stats(X[ok]) if stats is None else stats
     dif = X[ok] - cen
     d[ok] = np.sqrt(np.einsum("ij,jk,ik->i", dif, inv, dif))
-    return d.reshape(ref.shape)
+    return d
 
 
-def median_block(area: str, rows: list[dict], l0, l1, s0, s1) -> dict[str, np.ndarray]:
+def colour_stats(X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Median and inverse covariance of spectra, the covariance from values clipped at 0.5/99.5%."""
+    lo, hi = np.percentile(X, [0.5, 99.5], axis=0)
+    cen = np.median(X, 0)
+    cov = np.cov((np.clip(X, lo, hi) - cen).T) + 1e-6 * np.eye(X.shape[1])
+    return cen, np.linalg.inv(cov)
+
+
+def colour_medians(task: tuple) -> tuple | None:
+    area, rows, box = task
+    wait_for_memory()
     meds = {}
-    for fk in sorted({r["filter"] for r in rows}):
-        stack = []
-        for r in rows:
-            if r["filter"] != fk:
-                continue
-            fr = frame_block(area, r["product"], l0, l1, s0, s1)
-            if fr is not None:
-                stack.append(fr["dn"])
-        if stack:
-            meds[fk] = np.nanmedian(np.stack(stack), 0)
-    return meds
+    for filt in (REF_FILTER, *COLOUR_FILTERS):
+        stack = [window(area, r, *box)["dn"] for r in rows if r["filter"] == filt and overlaps_block(r, *box)]
+        if not stack:
+            return None
+        meds[filt] = nanmed(np.stack(stack)).astype(np.float32)
+    return box, meds
 
 
-# --- injections (sensitivity) ---------------------------------------------------------------------
+def run_colour(area: str, thresholds: dict | None) -> tuple[pd.DataFrame, dict]:
+    """Per set: median image per filter, distances, clusters above the threshold. With thresholds=None
+    (Haulani) the threshold of each set is its own 99.99th percentile."""
+    df = cached_index(area)
+    grid = grid_of(area)
+    df["cset"] = df["volume"].map(VOLUME_SET)
+    hits, thr_out = [], {}
+    for cset, g in df.dropna(subset=["cset"]).groupby("cset"):
+        have = set(g["filter"])
+        if not {REF_FILTER, *COLOUR_FILTERS} <= have:
+            print(cset, "skipped: filters present", sorted(have))
+            continue
+        factor = int(g["factor"].iloc[0])
+        rows = g.to_dict("records")
+        tasks = [(area, rows, (l0, l0 + BLOCK, s0, s0 + BLOCK))
+                 for l0 in range(0, grid.shape[0] // factor, BLOCK) for s0 in range(0, grid.shape[1] // factor, BLOCK)]
+        with ProcessPoolExecutor(WORKERS) as ex:
+            parts = [p for p in ex.map(colour_medians, tasks) if p is not None]
+        sample = []
+        for _, meds in parts:
+            ref = meds[REF_FILTER][::4, ::4]
+            with np.errstate(invalid="ignore", divide="ignore"):
+                X = np.stack([np.log(meds[f][::4, ::4] / ref) for f in COLOUR_FILTERS], -1).reshape(-1, len(COLOUR_FILTERS))
+            sample.append(X[np.isfinite(X).all(1)])
+        stats = colour_stats(np.concatenate(sample))
+        dist = [(box, colour_distances(meds, stats)) for box, meds in parts]
+        vals = np.concatenate([d[np.isfinite(d)] for _, d in dist])
+        thr = thresholds[cset] if thresholds else float(np.percentile(vals, 99.99))
+        thr_out[cset] = thr
+        for (l0, _, s0, _), d in dist:
+            for c in blobs(d >= thr, d):
+                hits.append(c | {"line": c["line"] + l0, "samp": c["samp"] + s0, "factor": factor, "set": cset})
+        print(cset, "pixels", vals.size, "threshold", round(thr, 2), "clusters so far", len(hits), flush=True)
+    return pd.DataFrame(hits, columns=["line", "samp", "npix", "peak_z", "factor", "set"]), thr_out
+
+
+# --- injections -----------------------------------------------------------------------------------
 
 def inject_blob(dn: np.ndarray, centre: tuple[int, int], size_px: int, contrast: float) -> np.ndarray:
+    """Multiply a size_px x size_px square by 1 + contrast."""
     out = dn.copy()
-    li, si = centre; h = size_px // 2
-    patch = out[max(li - h, 0):li + h + 1, max(si - h, 0):si + 1]
-    out[max(li - h, 0):li + h + 1, max(si - h, 0):si + 1] = patch * (1.0 + contrast)
+    li, si = centre[0] - size_px // 2, centre[1] - size_px // 2
+    out[li:li + size_px, si:si + size_px] *= 1.0 + contrast
     return out
 
 
 def inject_glint(dn: np.ndarray, centre: tuple[int, int], factor: float) -> np.ndarray:
+    """Add a sigma 0.6 px Gaussian whose peak makes the centre pixel `factor` times the local level."""
     out = dn.copy()
     li, si = centre
-    yy, xx = np.mgrid[max(li - 3, 0):li + 4, max(si - 3, 0):si + 4]
-    g = np.exp(-((yy - li) ** 2 + (xx - si) ** 2) / (2 * 0.6 ** 2))
-    sl = (slice(max(li - 3, 0), li + 4), slice(max(si - 3, 0), si + 4))
-    base = np.nanmedian(out[sl])
-    out[sl] = out[sl] + (factor - 1.0) * base * g
+    sl = (slice(li - 3, li + 4), slice(si - 3, si + 4))
+    yy, xx = np.mgrid[-3:4, -3:4]
+    out[sl] += (factor - 1.0) * np.nanmedian(out[sl]) * np.exp(-(yy ** 2 + xx ** 2) / (2 * 0.6 ** 2))
     return out
 
 
-# --- CLI pieces -----------------------------------------------------------------------------------
+def spots(mask: np.ndarray, n: int, rng) -> list[tuple[int, int]]:
+    """n random positions at least 16 px inside the valid area."""
+    ys, xs = np.nonzero(ndimage.binary_erosion(mask, iterations=16))
+    if ys.size == 0:
+        return []
+    return [(int(ys[i]), int(xs[i])) for i in rng.choice(ys.size, min(n, ys.size), replace=False)]
 
-def guard(area: str, open_main: bool, allow_meta: bool = False):
-    if area in ("ahuna", "occator") and not open_main and not allow_meta:
-        raise SystemExit(f"{area} is blind until the freeze: pass --open-main")
 
+def sensitivity(area: str) -> pd.DataFrame:
+    """Recovery of planted changes and glints in real cached frames, per reduction factor, plus the
+    raw-frame rule on the same glints planted in real raw frames."""
+    rng = np.random.default_rng(26)
+    df = cached_index(area)
+    rows_out = []
+    pairs = [(a, b) for a, b in eligible_pairs(df, 1) if a["factor"] == b["factor"] and overlap(a, b)]
+    for factor in sorted(df["factor"].unique()):
+        mine = [p for p in pairs if p[0]["factor"] == factor]
+        for k in rng.choice(len(mine), min(8, len(mine)), replace=False) if mine else []:
+            a, b = mine[int(k)]
+            w = overlap(a, b)
+            fa, fb = window(area, a, *w), window(area, b, *w)
+            z0 = change_map(fa, fb)
+            for size in (2, 3, 4, 6, 8, 12):
+                for contrast in (-0.30, -0.15, 0.15, 0.30, 0.50):
+                    where = spots(np.isfinite(z0), 5, rng)
+                    dn = fb["dn"]
+                    for p in where:
+                        dn = inject_blob(dn, p, size, contrast)
+                    z = change_map(fa, fb | {"dn": dn})
+                    found = blobs(np.abs(z) >= CHANGE_Z, z)
+                    for li, si in where:
+                        rec = any(abs(c["line"] - li) <= size / 2 + 1 and abs(c["samp"] - si) <= size / 2 + 1 for c in found)
+                        rows_out.append({"kind": "change", "factor": factor, "size_px": size, "contrast": contrast,
+                                         "recovered": rec})
+        clear = df[(df["filter"] == 1) & (df["factor"] == factor)].to_dict("records")
+        if len(clear) < 8:
+            continue
+        for k in rng.choice(len(clear), 6, replace=False):
+            r = clear[int(k)]
+            l0, s0 = r["cl0"] + r["ch"] // 2 - BLOCK // 2, r["cs0"] + r["cw"] // 2 - BLOCK // 2
+            box = (l0, l0 + BLOCK, s0, s0 + BLOCK)
+            rows = [q for q in clear if overlaps_block(q, *box)]
+            target = [q["product"] for q in rows].index(r["product"])
+            frames = [window(area, q, *box) for q in rows]
+            for factor_x in (1.5, 2.0, 3.0, 10.0):
+                where = spots(np.isfinite(frames[target]["dn"]), 8, rng)
+                dn = frames[target]["dn"]
+                for p in where:
+                    dn = inject_glint(dn, p, factor_x)
+                mod = list(frames)
+                mod[target] = frames[target] | {"dn": dn}
+                found = glint_stack(mod)[target]
+                for li, si in where:
+                    rec = any(abs(c["line"] - li) <= 2 and abs(c["samp"] - si) <= 2 for c in found)
+                    rows_out.append({"kind": "glint stack", "factor": factor, "size_px": 1, "contrast": factor_x,
+                                     "recovered": rec})
+            img, _ = read_frame(DATA / "fc" / f"{r['product']}.IMG")
+            for factor_x in (1.5, 2.0, 3.0, 10.0):
+                for li, si in spots(img > 0.5 * np.median(img), 20, rng):
+                    crop = inject_glint(img[li - 12:li + 13, si - 12:si + 13], (12, 12), factor_x)
+                    if crop.shape == (25, 25):
+                        rows_out.append({"kind": "glint raw rule", "factor": factor, "size_px": 1,
+                                         "contrast": factor_x, "recovered": raw_check(crop, 12, 12) is not None})
+    return pd.DataFrame(rows_out)
+
+
+# --- CLI ------------------------------------------------------------------------------------------
 
 def cmd_register_summary(a) -> None:
-    df = index_of(a.area)
-    ok = df["residual_px"] <= 1.0
-    print(f"{a.area}: projected {len(df)} frames; residual <=1 px: {ok.sum()} ({100 * ok.mean():.1f}%)")
-    print("by status group:")
-    print(df.assign(grp=np.where(ok, "pass", "fail")).groupby(["grp", "filter"]).size().to_string())
-    bad = df[~ok]
-    if len(bad):
-        print("\nfailures (product, filter, m_px, residual, corr, shift):")
-        print(bad[["product", "filter", "m_px", "residual_px", "corr"]].to_string(index=False))
-        sh = bad[[c for c in ("dl", "ds") if c in bad]].abs()
-        if len(sh.columns) == 2:
-            print("max |shift| components:\n", sh.max().to_string())
-
-
-def pair_counts(df: pd.DataFrame) -> dict:
-    allp = eligible_pairs(df)
-    return {"eligible_pairs_all": len(allp),
-            "clear_residual_ok_frames": int(((df["filter"].astype(float) == 1) & (df["residual_px"] <= RESID_MAX)).sum()),
-            "pairs_capped3": len(eligible_pairs(df, 3))}
+    df = pd.read_csv(DATA / "proj" / a.area / "index.csv")
+    print(df["status"].str.slice(0, 60).value_counts().to_string())
+    reg = df.dropna(subset=["residual_px"])
+    ok = reg["residual_px"] <= 1.0
+    out = {"frames": len(df), "registered": len(reg), "within_1px": int(ok.sum()),
+           "share_of_registered": round(float(ok.mean()), 4),
+           "residual_px_95th": round(float(reg["residual_px"].quantile(0.95)), 3),
+           "corr_median": round(float(reg["corr"].median()), 3), "corr_5th": round(float(reg["corr"].quantile(0.05)), 3),
+           "shift_px_95th": round(float(np.hypot(reg["dl"], reg["ds"]).quantile(0.95)), 2),
+           "corr_below_0.3": int((reg["corr"] < 0.3).sum())}
+    print(json.dumps(out, indent=1))
+    (results_dir(a.area) / f"stack_register_{a.area}.json").write_text(json.dumps(out, indent=1))
+    print(reg.assign(ok=ok).groupby(["volume", "filter"]).ok.agg(["size", "mean"]).to_string())
 
 
 def cmd_pairs(a) -> None:
-    if a.area == "ahuna" or a.area == "occator":
-        from frames import select_all
-        df = select_all(); df = df[df["area"] == a.area].copy()
-        df["residual_px"] = 0.0   # metadata only: geometry/time/resolution limits alone
-        print(a.area, "metadata frames:", len(df))
-        print(json.dumps(pair_counts(df), indent=1))
-        return
+    """Pair counts from the geometry index alone (no images are read)."""
+    df = select_all()
+    df = df[df["area"] == a.area].copy()
+    df["residual_px"] = 0.0
+    df["time"] = pd.to_datetime(df["time"])
+    pairs = eligible_pairs(df)
+    print(a.area, "frames", len(df), "clear", int((df["filter"] == 1).sum()), "eligible pairs", len(pairs),
+          "with the cap", len(eligible_pairs(df, MAX_PAIRS)))
+
+
+def cmd_cache(a) -> None:
     df = index_of(a.area)
-    print(a.area, "projected frames:", len(df))
-    print(json.dumps(pair_counts(df), indent=1))
-
-
-def run_change(area: str, max_per_frame: int = 3, limit_blocks: int | None = None) -> list[dict]:
-    wait_for_memory()
-    df = index_of(area); grid = grid_of(area)
-    pairs = eligible_pairs(df, max_per_frame)
-    print(f"{area}: {len(pairs)} pairs to process (cap {max_per_frame} later frames per earlier frame)")
-    hits = []
-    for bi, (l0, l1, s0, s1) in enumerate(blocks(grid.shape, BLOCK)):
-        if limit_blocks and bi >= limit_blocks:
-            break
-        cache: dict[str, dict | None] = {}
-
-        def get(product: str):
-            if product not in cache:
-                cache[product] = frame_block(area, product, l0, l1, s0, s1)
-            return cache[product]
-
-        for ra, rb in pairs:
-            if not (overlaps_block(ra, l0, l1, s0, s1) and overlaps_block(rb, l0, l1, s0, s1)):
-                continue
-            fa, fb = get(ra["product"]), get(rb["product"])
-            if fa is None or fb is None:
-                continue
-            z, _ = change_map(fa, fb)
-            for c in blobs(np.abs(z) >= CHANGE_Z, z, l0, s0):
-                c |= {"early": ra["product"], "late": rb["product"], "confirmed": None}
-                hits.append(c)
-        if bi % 10 == 0:
-            print("block", bi, "hits so far", len(hits), flush=True)
-    return hits
+    (CACHE / a.area).mkdir(parents=True, exist_ok=True)
+    idx = CACHE / a.area / "index.csv"
+    done = pd.read_csv(idx).to_dict("records") if idx.exists() else []
+    seen = {d["product"] for d in done}
+    todo = [(a.area, p, int(f)) for p, f in zip(df["product"], df["factor"]) if p not in seen]
+    ensure_room(len(todo) * 20_000_000)
+    with ProcessPoolExecutor(WORKERS) as ex:
+        for k, rec in enumerate(ex.map(reduce_one, todo), 1):
+            done.append(rec)
+            if k % 50 == 0 or k == len(todo):
+                pd.DataFrame(done).to_csv(idx, index=False)
+                print(k, "/", len(todo), flush=True)
 
 
 def cmd_change(a) -> None:
-    hits = run_change(a.area, a.max_pairs_per_frame)
-    out = DATA.parent / "results" / "practice" / f"stack_change_{a.area}.csv"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(hits).to_csv(out, index=False)
-    print(f"{len(hits)} unconfirmed change blobs -> {out} (confirmation runs per candidate in cutout checks)")
-
-
-def run_glint(area: str, limit_blocks: int | None = None) -> list[dict]:
-    wait_for_memory()
-    df = index_of(area); grid = grid_of(area)
-    clear = [r for r in df[df["filter"].astype(float) == 1].to_dict("records")]
-    print(f"{area}: {len(clear)} clear frames")
-    hits = []
-    for bi, (l0, l1, s0, s1) in enumerate(blocks(grid.shape, BLOCK)):
-        if limit_blocks and bi >= limit_blocks:
-            break
-        rows = [r for r in clear if overlaps_block(r, l0, l1, s0, s1)]
-        frames, used = [], []
-        for r in rows:
-            fr = frame_block(area, r["product"], l0, l1, s0, s1)
-            if fr is not None:
-                frames.append(fr); used.append(r)
-        for r, cs in zip(used, glint_stack(frames)):
-            for c in cs:
-                hits.append(c | {"line": c["line"] + l0, "samp": c["samp"] + s0, "product": r["product"]})
-        print("block", bi, "glint hits so far", len(hits), flush=True)
-    return hits
+    hits = add_latlon(run_change(a.area), a.area)
+    hits.to_csv(results_dir(a.area) / f"stack_change_{a.area}.csv", index=False)
+    print(len(hits), "blobs;", hits["status"].value_counts().to_dict())
 
 
 def cmd_glint(a) -> None:
-    hits = run_glint(a.area)
-    out = DATA.parent / "results" / "practice" / f"stack_glint_{a.area}.csv"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(hits).to_csv(out, index=False)
-    print(f"{len(hits)} glint candidates -> {out}")
-
-
-def run_colour(area: str, threshold: float | None, limit_blocks: int | None = None):
-    wait_for_memory()
-    df = index_of(area); grid = grid_of(area)
-    df["cset"] = df["volume"].map(VOLUME_SET)
-    hits, all_d = [], []
-    for cset in COLOUR_SETS:
-        sub = df[(df["cset"] == cset) & df["filter"].astype(float).isin(list(COLOUR_FILTERS) + [REF_FILTER])]
-        if sub["filter"].nunique() < 7:
-            print(cset, "skipped: filters present", sorted(sub["filter"].unique()))
-            continue
-        rows = sub.to_dict("records")
-        for bi, (l0, l1, s0, s1) in enumerate(blocks(grid.shape, COLOUR_BLOCK)):
-            if limit_blocks and bi >= limit_blocks:
-                break
-            meds = median_block(area, rows, l0, l1, s0, s1)
-            if REF_FILTER not in {int(float(k)) for k in meds} or len(meds) < 7:
-                continue
-            d = colour_distances(meds)
-            if threshold is None:
-                all_d.append(d[np.isfinite(d)])
-            else:
-                for c in blobs(d >= threshold, d, l0, s0):
-                    hits.append(c | {"set": cset, "max_dist": c.pop("max_abs_z")})
-        print(cset, "done; hits", len(hits), flush=True)
-    return hits, all_d
+    hits = add_latlon(run_glint(a.area), a.area)
+    hits.to_csv(results_dir(a.area) / f"stack_glint_{a.area}.csv", index=False)
+    print(len(hits), "checked;", hits["raw"].str.slice(0, 40).value_counts().to_dict())
 
 
 def cmd_colour(a) -> None:
-    thr_path = DATA.parent / "results" / "practice" / "stack_colour_thresholds.json"
+    path = DATA.parent / "results" / "practice" / "stack_colour_thresholds.json"
+    thr = None
+    if a.area != "haulani":
+        if not path.exists():
+            raise SystemExit(f"missing {path}: run colour on haulani first")
+        thr = json.loads(path.read_text())
+    hits, used = run_colour(a.area, thr)
     if a.area == "haulani":
-        _, all_d = run_colour(a.area, None)
-        vals = np.concatenate(all_d) if all_d else np.array([np.nan])
-        thr = float(np.percentile(vals, 99.99))
-        thr_by_set = {s: thr for s in COLOUR_SETS}   # pooled Haulani threshold; per-set values below if split
-        thr_path.parent.mkdir(parents=True, exist_ok=True)
-        thr_path.write_text(json.dumps({"haulani_pooled_99.99": thr, "n_pixels": int(vals.size)}, indent=1))
-        print("Haulani pooled 99.99th percentile:", thr, "->", thr_path)
-        hits, _ = run_colour(a.area, thr)
-    else:
-        if not thr_path.exists():
-            raise SystemExit(f"missing {thr_path}: run colour on haulani first to set thresholds")
-        thr = json.loads(thr_path.read_text())["haulani_pooled_99.99"]
-        hits, _ = run_colour(a.area, thr)
-    out = DATA.parent / "results" / "practice" / f"stack_colour_{a.area}.csv"
-    pd.DataFrame(hits).to_csv(out, index=False)
-    print(f"{len(hits)} colour clusters -> {out}")
+        results_dir("haulani")
+        path.write_text(json.dumps(used, indent=1))
+    add_latlon(hits, a.area).to_csv(results_dir(a.area) / f"stack_colour_{a.area}.csv", index=False)
+    print(len(hits), "colour clusters")
 
 
 def cmd_cutout(a) -> None:
@@ -501,130 +679,68 @@ def cmd_cutout(a) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     wait_for_memory()
-    df = index_of(a.area); grid = grid_of(a.area)
-    from frames import index as geom_index
-    df = df.join(geom_index().set_index("product")[["sun_lat", "sun_lon"]], on="product")
+    df = index_of(a.area)
+    grid = grid_of(a.area)
     line, samp = grid.to_pix(a.lat, a.lon)
-    half = max(8, int(round(a.size_km * 1000.0 / grid.m_per_px / 2)))
-    l0, l1, s0, s1 = int(line - half), int(line + half), int(samp - half), int(samp + half)
-    rows = [r for r in df.to_dict("records") if overlaps_block(r, l0, l1, s0, s1)]
-    for r in rows:
-        r["sun_az"] = sun_azimuth_elev(a.lat, a.lon, r["sun_lat"], r["sun_lon"])[0]
-    rows.sort(key=lambda r: r["sun_az"])
-    if len(rows) > a.max_frames:
-        idx = np.linspace(0, len(rows) - 1, a.max_frames).round().astype(int)
-        rows = [rows[i] for i in sorted(set(idx))]
-    ncol = 4
-    nrow = math.ceil(len(rows) / ncol) or 1
-    fig, axes = plt.subplots(nrow, ncol, figsize=(4 * ncol, 3.2 * nrow))
-    axes = np.atleast_1d(axes).ravel()
-    for ax, r in zip(axes, rows):
-        fr = frame_block(a.area, r["product"], l0, l1, s0, s1)
-        if fr is None:
-            ax.set_visible(False); continue
-        dn = fr["dn"]
-        lo, hi = np.nanpercentile(dn, [1, 99])
-        ax.imshow(dn, cmap="gray", vmin=lo, vmax=hi, interpolation="nearest")
-        az = math.radians(r["sun_az"])
-        ax.annotate("", xy=(dn.shape[1] * 0.78 + 12 * math.sin(az), dn.shape[0] * 0.12 - 12 * math.cos(az)),
-                    xytext=(dn.shape[1] * 0.78, dn.shape[0] * 0.12),
-                    arrowprops=dict(arrowstyle="->", color="red", lw=1.5))
-        ax.set_title(f"{r['product'][-12:-4]} {r['filter']} az {r['sun_az']:.0f} "
-                     f"inc {r['inc']:.0f} {r['m_px']:.0f} m/px", fontsize=8)
+    half = max(16, int(round(a.size_km * 1000.0 / grid.m_per_px / 2)))
+    l0, s0 = int(line) - half, int(samp) - half
+    n = 2 * half
+    crops = []
+    cover = df[(df["line0"] <= line) & (df["line0"] + df["h"] > line) & (df["samp0"] <= samp) & (df["samp0"] + df["w"] > samp)]
+    for r in cover.to_dict("records"):
+        d = load(a.area, r["product"])
+        crop = np.full((n, n), np.nan, np.float32)
+        y0, x0 = l0 - int(d["line0"]), s0 - int(d["samp0"])
+        src = d["dn"][max(y0, 0):y0 + n, max(x0, 0):x0 + n]
+        crop[max(-y0, 0):max(-y0, 0) + src.shape[0], max(-x0, 0):max(-x0, 0) + src.shape[1]] = src
+        if np.isfinite(crop[half, half]):
+            crops.append((sun_azimuth_elev(a.lat, a.lon, r["sun_lat"], r["sun_lon"]), r, crop))
+    crops.sort(key=lambda t: t[0][0])
+    ncol = 6
+    nrow = max(1, math.ceil(len(crops) / ncol))
+    fig, axes = plt.subplots(nrow, ncol, figsize=(2.6 * ncol, 2.8 * nrow), squeeze=False)
+    for ax in axes.ravel():
         ax.set_axis_off()
-    for ax in axes[len(rows):]:
-        ax.set_visible(False)
-    fig.suptitle(f"{a.area} lat {a.lat} lon {a.lon} size {a.size_km} km; red arrow = toward the Sun")
+    for ax, ((az, elev), r, crop) in zip(axes.ravel(), crops):
+        lo, hi = np.nanpercentile(crop, [1, 99])
+        ax.imshow(crop, cmap="gray", vmin=lo, vmax=hi, interpolation="nearest")
+        x, y, ln = n * 0.82, n * 0.18, n * 0.14
+        ax.annotate("", xy=(x + ln * math.sin(math.radians(az)), y - ln * math.cos(math.radians(az))), xytext=(x, y),
+                    arrowprops=dict(arrowstyle="->", color="red", lw=1.5))
+        ax.set_title(f"{r['time']:%Y-%m-%d} F{r['filter']} az {az:.0f} el {elev:.0f} {r['m_px']:.0f} m\n{r['product'][:21]}",
+                     fontsize=7)
+    fig.suptitle(f"{a.area} {a.lat} {a.lon}, {n * grid.m_per_px / 1000:.1f} km, north up, red arrow towards the Sun")
     fig.tight_layout()
-    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(a.out, dpi=100)
-    print(f"{len(rows)} frames -> {a.out}")
+    fig.savefig(a.out, dpi=110)
+    print(len(crops), "frames ->", a.out)
 
 
 def cmd_sensitivity(a) -> None:
-    """Inject known changes/glints into real Haulani frame pairs/a clear stack and measure recovery."""
-    rng = np.random.default_rng(26)
-    df = index_of(a.area); grid = grid_of(a.area)
-    pairs = eligible_pairs(df, 1)
-    # pick a central block with many overlaps
-    l0 = grid.shape[0] // 2 - BLOCK // 2; s0 = grid.shape[1] // 2 - BLOCK // 2
-    usable = []
-    for ra, rb in pairs:
-        if overlaps_block(ra, l0, l0 + BLOCK, s0, s0 + BLOCK) and overlaps_block(rb, l0, l0 + BLOCK, s0, s0 + BLOCK):
-            usable.append((ra, rb))
-        if len(usable) >= 3:
-            break
-    rows_out = []
-    for ra, rb in usable:
-        fa = frame_block(a.area, ra["product"], l0, l0 + BLOCK, s0, s0 + BLOCK)
-        fb0 = frame_block(a.area, rb["product"], l0, l0 + BLOCK, s0, s0 + BLOCK)
-        if fa is None or fb0 is None:
-            continue
-        for size in (2, 3, 4, 6, 8, 12):
-            for contrast in (0.15, 0.30, 0.50):
-                for trial in range(3):
-                    li = int(rng.integers(40, BLOCK - 40)); si = int(rng.integers(40, BLOCK - 40))
-                    fb = dict(fb0); fb["dn"] = inject_blob(fb0["dn"], (li, si), size, contrast)
-                    z, _ = change_map(fa, fb)
-                    det = any(abs(c["line"] - li) <= 2 and abs(c["samp"] - si) <= 2
-                              for c in blobs(np.abs(z) >= CHANGE_Z, z, 0, 0))
-                    rows_out.append({"kind": "change", "size_px": size, "contrast": contrast, "recovered": det})
-    # glints: clear stack on the same block
-    clear = [r for r in df[df["filter"].astype(float) == 1].to_dict("records") if overlaps_block(r, l0, l0 + BLOCK, s0, s0 + BLOCK)]
-    frames, used = [], []
-    for r in clear[:24]:
-        fr = frame_block(a.area, r["product"], l0, l0 + BLOCK, s0, s0 + BLOCK)
-        if fr is not None:
-            frames.append(fr); used.append(r)
-    if len(frames) >= 8:
-        for factor in (3.0, 10.0):
-            targ = len(frames) // 2
-            for trial in range(3):
-                li = int(rng.integers(40, BLOCK - 40)); si = int(rng.integers(40, BLOCK - 40))
-                mod = [dict(f) for f in frames]
-                mod[targ] = dict(frames[targ]); mod[targ]["dn"] = inject_glint(frames[targ]["dn"], (li, si), factor)
-                hits = glint_stack(mod)[targ]
-                det = any(abs(c["line"] - li) <= 3 and abs(c["samp"] - si) <= 3 for c in hits)
-                rows_out.append({"kind": f"glint_x{factor:g}", "size_px": 1, "contrast": factor, "recovered": det})
-    res = pd.DataFrame(rows_out)
-    out = DATA.parent / "results" / "practice" / f"stack_sensitivity_{a.area}.csv"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    res.to_csv(out, index=False)
-    if len(res):
-        print(res.groupby(["kind", "size_px", "contrast"])["recovered"].mean().round(2).to_string())
-    print("->", out)
+    res = sensitivity(a.area)
+    table = res.groupby(["kind", "factor", "size_px", "contrast"])["recovered"].agg(["mean", "size"]).reset_index()
+    table.to_csv(results_dir(a.area) / f"stack_sensitivity_{a.area}.csv", index=False)
+    print(table.to_string(index=False))
+
+
+COMMANDS = {"register-summary": cmd_register_summary, "pairs": cmd_pairs, "cache": cmd_cache, "change": cmd_change,
+            "glint": cmd_glint, "colour": cmd_colour, "cutout": cmd_cutout, "sensitivity": cmd_sensitivity}
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("cmd", choices=["register-summary", "pairs", "change", "glint", "colour", "cutout", "sensitivity"])
-    ap.add_argument("--area", required=True, choices=["haulani", "ahuna", "occator", "ikapati"])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=COMMANDS)
+    ap.add_argument("--area", required=True, choices=["haulani", "ahuna", "occator"])
     ap.add_argument("--open-main", action="store_true", help="required for ahuna/occator")
-    ap.add_argument("--max-pairs-per-frame", type=int, default=3)
-    ap.add_argument("--lat", type=float); ap.add_argument("--lon", type=float)
+    ap.add_argument("--lat", type=float)
+    ap.add_argument("--lon", type=float)
     ap.add_argument("--size-km", type=float, default=4.0)
     ap.add_argument("--out", default="/tmp/cutout.png")
-    ap.add_argument("--max-frames", type=int, default=24)
     a = ap.parse_args()
-    if a.area == "ahuna" and a.cmd == "pairs":
-        cmd_pairs(a); return
-    guard(a.area, a.open_main)
-    if a.cmd == "register-summary":
-        cmd_register_summary(a)
-    elif a.cmd == "pairs":
-        cmd_pairs(a)
-    elif a.cmd == "change":
-        cmd_change(a)
-    elif a.cmd == "glint":
-        cmd_glint(a)
-    elif a.cmd == "colour":
-        cmd_colour(a)
-    elif a.cmd == "cutout":
-        if a.lat is None or a.lon is None:
-            ap.error("cutout needs --lat and --lon")
-        cmd_cutout(a)
-    elif a.cmd == "sensitivity":
-        cmd_sensitivity(a)
+    if a.area != "haulani" and a.cmd != "pairs" and not a.open_main:
+        ap.error(f"{a.area} is blind until the freeze: pass --open-main")
+    if a.cmd == "cutout" and (a.lat is None or a.lon is None):
+        ap.error("cutout needs --lat and --lon")
+    COMMANDS[a.cmd](a)
 
 
 if __name__ == "__main__":
