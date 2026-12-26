@@ -56,7 +56,7 @@ def test_fakes_preserve_missing_and_combos():
     tile = np.full((64, 64), 100.0, np.float32)
     tile[:8, :] = np.nan
     combos = fake_combos()
-    assert len(combos) == 150
+    assert len(combos) == 138
     for combo in combos[::37]:
         out = render_fake(tile, combo, sun_az=90.0, sun_el=30.0, m_per_px=35.0)
         assert np.isnan(out[:8, :]).all()
