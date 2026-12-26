@@ -35,7 +35,7 @@ from diskguard import ensure_room, wait_for_memory
 from frames import index as geom_index, select_all
 from isis import IsisError, isis, shape_model
 from isis_map import REGION, block_mean, load
-from lights import background, source_at
+from lights import background, psf, source_at
 from pds import DATA, read_frame, read_map
 
 FACTOR = {"DWNCHFC2_1B": 4, "DWNC2FC2_1B": 4, "DWNC6FC2_1B": 2, "DWNC6FC1_1B": 2,
@@ -556,20 +556,24 @@ def run_colour(area: str, thresholds: dict | None) -> tuple[pd.DataFrame, dict]:
 # --- injections -----------------------------------------------------------------------------------
 
 def inject_blob(dn: np.ndarray, centre: tuple[int, int], size_px: int, contrast: float) -> np.ndarray:
-    """Multiply a size_px x size_px square by 1 + contrast."""
+    """Multiply a size_px x size_px square, blurred by the sigma 0.6 px camera PSF, by 1 + contrast."""
+    pad = 4
+    m = np.zeros((size_px + 2 * pad,) * 2, np.float32)
+    m[pad:pad + size_px, pad:pad + size_px] = contrast
     out = dn.copy()
-    li, si = centre[0] - size_px // 2, centre[1] - size_px // 2
-    out[li:li + size_px, si:si + size_px] *= 1.0 + contrast
+    li, si = centre[0] - size_px // 2 - pad, centre[1] - size_px // 2 - pad
+    out[li:li + m.shape[0], si:si + m.shape[1]] *= 1.0 + ndimage.gaussian_filter(m, 0.6)
     return out
 
 
-def inject_glint(dn: np.ndarray, centre: tuple[int, int], factor: float) -> np.ndarray:
-    """Add a sigma 0.6 px Gaussian whose peak makes the centre pixel `factor` times the local level."""
+def inject_glint(dn: np.ndarray, centre: tuple[int, int], factor: float, offset=(0.0, 0.0)) -> np.ndarray:
+    """Add a point source blurred by the camera PSF. Centred on a pixel (offset 0) it makes that pixel
+    `factor` times the local level; elsewhere the same light is spread by its sub-pixel offset."""
     out = dn.copy()
     li, si = centre
     sl = (slice(li - 3, li + 4), slice(si - 3, si + 4))
-    yy, xx = np.mgrid[-3:4, -3:4]
-    out[sl] += (factor - 1.0) * np.nanmedian(out[sl]) * np.exp(-(yy ** 2 + xx ** 2) / (2 * 0.6 ** 2))
+    flux = (factor - 1.0) * np.nanmedian(out[sl]) / psf((7, 7), 3.0, 3.0)[3, 3]
+    out[sl] += flux * psf((7, 7), 3.0 + offset[0], 3.0 + offset[1])
     return out
 
 
@@ -582,21 +586,32 @@ def spots(mask: np.ndarray, n: int, rng) -> list[tuple[int, int]]:
 
 
 def sensitivity(area: str) -> pd.DataFrame:
-    """Recovery of planted changes and glints in real cached frames, per reduction factor, plus the
-    raw-frame rule on the same glints planted in real raw frames."""
+    """Recovery of planted changes and glints in real cached frames per reduction factor, and of the
+    raw-frame rule on glints planted in real raw frames. `control` says whether the same test already
+    succeeds at that place with nothing planted. Glint spots are drawn where >= 5 frames overlap;
+    the area without that cover is counted in the glint cut-flow."""
     rng = np.random.default_rng(26)
     df = cached_index(area)
     rows_out = []
+
+    def add(kind, factor, size, contrast, rec, control):
+        rows_out.append({"kind": kind, "factor": factor, "size_px": size, "contrast": contrast,
+                         "recovered": rec, "control": control})
+
+    def near(found, li, si, tol):
+        return any(abs(c["line"] - li) <= tol and abs(c["samp"] - si) <= tol for c in found)
+
     pairs = [(a, b) for a, b in eligible_pairs(df, 1) if a["factor"] == b["factor"] and overlap(a, b)]
     for factor in sorted(df["factor"].unique()):
         mine = [p for p in pairs if p[0]["factor"] == factor]
-        for k in rng.choice(len(mine), min(8, len(mine)), replace=False) if mine else []:
+        for k in rng.choice(len(mine), min(20, len(mine)), replace=False) if mine else []:
             a, b = mine[int(k)]
             w = overlap(a, b)
             fa, fb = window(area, a, *w), window(area, b, *w)
             z0 = change_map(fa, fb)
-            for size in (2, 3, 4, 6, 8, 12):
-                for contrast in (-0.30, -0.15, 0.15, 0.30, 0.50):
+            before = blobs(np.abs(z0) >= CHANGE_Z, z0)
+            for size in (1, 2, 3, 4, 6, 8, 12):
+                for contrast in (-0.30, -0.15, -0.05, 0.05, 0.15, 0.30, 0.50):
                     where = spots(np.isfinite(z0), 5, rng)
                     dn = fb["dn"]
                     for p in where:
@@ -604,38 +619,37 @@ def sensitivity(area: str) -> pd.DataFrame:
                     z = change_map(fa, fb | {"dn": dn})
                     found = blobs(np.abs(z) >= CHANGE_Z, z)
                     for li, si in where:
-                        rec = any(abs(c["line"] - li) <= size / 2 + 1 and abs(c["samp"] - si) <= size / 2 + 1 for c in found)
-                        rows_out.append({"kind": "change", "factor": factor, "size_px": size, "contrast": contrast,
-                                         "recovered": rec})
+                        tol = size / 2 + 1
+                        add("change", factor, size, contrast, near(found, li, si, tol), near(before, li, si, tol))
         clear = df[(df["filter"] == 1) & (df["factor"] == factor)].to_dict("records")
         if len(clear) < 8:
             continue
-        for k in rng.choice(len(clear), 6, replace=False):
+        for k in rng.choice(len(clear), min(12, len(clear)), replace=False):
             r = clear[int(k)]
             l0, s0 = r["cl0"] + r["ch"] // 2 - BLOCK // 2, r["cs0"] + r["cw"] // 2 - BLOCK // 2
             box = (l0, l0 + BLOCK, s0, s0 + BLOCK)
             rows = [q for q in clear if overlaps_block(q, *box)]
             target = [q["product"] for q in rows].index(r["product"])
             frames = [window(area, q, *box) for q in rows]
-            for factor_x in (1.5, 2.0, 3.0, 10.0):
-                where = spots(np.isfinite(frames[target]["dn"]), 8, rng)
+            covered = sum(np.isfinite(f["dn"]) for f in frames) >= 5
+            before = [c for c in glint_stack(frames)[target] if c["npix"] <= GLINT_MAX_PX]
+            for factor_x in (1.1, 1.25, 1.5, 2.0, 3.0, 10.0):
+                where = spots(np.isfinite(frames[target]["dn"]) & covered, 8, rng)
                 dn = frames[target]["dn"]
                 for p in where:
-                    dn = inject_glint(dn, p, factor_x)
+                    dn = inject_glint(dn, p, factor_x, rng.uniform(-0.5, 0.5, 2))
                 mod = list(frames)
                 mod[target] = frames[target] | {"dn": dn}
-                found = glint_stack(mod)[target]
+                found = [c for c in glint_stack(mod)[target] if c["npix"] <= GLINT_MAX_PX]
                 for li, si in where:
-                    rec = any(abs(c["line"] - li) <= 2 and abs(c["samp"] - si) <= 2 for c in found)
-                    rows_out.append({"kind": "glint stack", "factor": factor, "size_px": 1, "contrast": factor_x,
-                                     "recovered": rec})
+                    add("glint stack", factor, 1, factor_x, near(found, li, si, 2), near(before, li, si, 2))
             img, _ = read_frame(DATA / "fc" / f"{r['product']}.IMG")
-            for factor_x in (1.5, 2.0, 3.0, 10.0):
+            for factor_x in (1.1, 1.25, 1.5, 2.0, 3.0, 10.0):
                 for li, si in spots(img > 0.5 * np.median(img), 20, rng):
-                    crop = inject_glint(img[li - 12:li + 13, si - 12:si + 13], (12, 12), factor_x)
-                    if crop.shape == (25, 25):
-                        rows_out.append({"kind": "glint raw rule", "factor": factor, "size_px": 1,
-                                         "contrast": factor_x, "recovered": raw_check(crop, 12, 12) is not None})
+                    crop = img[li - 12:li + 13, si - 12:si + 13]
+                    lit = inject_glint(crop, (12, 12), factor_x, rng.uniform(-0.5, 0.5, 2))
+                    add("glint raw rule", factor, 1, factor_x, raw_check(lit, 12, 12) is not None,
+                        raw_check(crop, 12, 12) is not None)
     return pd.DataFrame(rows_out)
 
 
@@ -643,15 +657,16 @@ def sensitivity(area: str) -> pd.DataFrame:
 
 def cmd_register_summary(a) -> None:
     df = pd.read_csv(DATA / "proj" / a.area / "index.csv")
-    print(df["status"].str.slice(0, 60).value_counts().to_string())
-    reg = df.dropna(subset=["residual_px"])
-    ok = reg["residual_px"] <= 1.0
-    out = {"frames": len(df), "registered": len(reg), "within_1px": int(ok.sum()),
-           "share_of_registered": round(float(ok.mean()), 4),
-           "residual_px_95th": round(float(reg["residual_px"].quantile(0.95)), 3),
-           "corr_median": round(float(reg["corr"].median()), 3), "corr_5th": round(float(reg["corr"].quantile(0.05)), 3),
-           "shift_px_95th": round(float(np.hypot(reg["dl"], reg["ds"]).quantile(0.95)), 2),
-           "corr_below_0.3": int((reg["corr"] < 0.3).sum())}
+    status = df["status"].str.slice(0, 60).value_counts()
+    # Frames that never reach the grid, or cover too little of it, have nothing to register.
+    reg = df[~df["status"].isin(["no overlap with the grid", "overlap under 4096 px"])]
+    ok = reg["status"] == "ok"  # residual <= 1 px and shift <= 12 px; errors count as failures
+    shift = np.hypot(reg["dl"], reg["ds"])
+    out = {"frames": len(df), "status": status.to_dict(), "to_register": len(reg), "passed": int(ok.sum()),
+           "pass_rate": round(float(ok.mean()), 4), "residual_px_max": round(float(reg["residual_px"].max()), 3),
+           "corr_median": round(float(reg["corr"].median()), 3), "corr_min": round(float(reg["corr"].min()), 3),
+           "corr_missing": int(reg["corr"].isna().sum()), "corr_below_0.3": int((reg["corr"] < 0.3).sum()),
+           "shift_px_median": round(float(shift.median()), 2), "shift_px_95th": round(float(shift.quantile(0.95)), 2)}
     print(json.dumps(out, indent=1))
     (results_dir(a.area) / f"stack_register_{a.area}.json").write_text(json.dumps(out, indent=1))
     print(reg.assign(ok=ok).groupby(["volume", "filter"]).ok.agg(["size", "mean"]).to_string())
@@ -761,7 +776,9 @@ def cmd_cutout(a) -> None:
 
 def cmd_sensitivity(a) -> None:
     res = sensitivity(a.area)
-    table = res.groupby(["kind", "factor", "size_px", "contrast"])["recovered"].agg(["mean", "size"]).reset_index()
+    table = res.groupby(["kind", "factor", "size_px", "contrast"])[["recovered", "control"]].mean().round(3)
+    table["n"] = res.groupby(["kind", "factor", "size_px", "contrast"]).size()
+    table = table.reset_index()
     table.to_csv(results_dir(a.area) / f"stack_sensitivity_{a.area}.csv", index=False)
     print(table.to_string(index=False))
 
