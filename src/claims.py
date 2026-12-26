@@ -13,7 +13,8 @@ C1: height above a robust plane through the 13 to 20 km annulus (which removes
 the ellipsoid tilt), an elliptical dome (M1) against polyhedral cones with 3 to
 6 faces and an optional flat top (M2), 20 random starts each. The 8-sector
 cross-validation refits each model from its full-data optimum with one
-azimuthal eighth held out. Fits run on the DTM block-medianed to 0.25 km.
+azimuthal eighth held out; the best M2 is the face count with the lowest
+cross-validated RMS. Fits run on the DTM block-medianed to 0.25 km.
 
 C2: 64 by 64 fields; S is the largest Pearson r over rotations (5 degree
 steps), mirroring and five scales. c2-controls never opens Ahuna or Crater B.
@@ -240,9 +241,11 @@ def analyse_heightfield(z, px_km, py_km, summit_rc, crater_b_xy=None, n_starts=2
 
     rng = np.random.default_rng(seed)
     m1, cones = fit_models(xs, ys, zs, n_starts, rng)
-    m2 = min(cones.values(), key=lambda d: d["rms"])
+    cvs = {n: sector_cv(cone_unit, c, xs, ys, zs) for n, c in cones.items()}
+    best_n = min(cvs, key=cvs.get)  # a redundant face can tie on fit yet fail held out
+    m2 = cones[best_n]
     cv1 = sector_cv(dome_unit, m1, xs, ys, zs)
-    cv2 = sector_cv(cone_unit, m2, xs, ys, zs)
+    cv2 = cvs[best_n]
     ratio = edge_ratio(hd, x0, y0, step, m2, footprint)
 
     def pack(m):
@@ -256,6 +259,7 @@ def analyse_heightfield(z, px_km, py_km, summit_rc, crater_b_xy=None, n_starts=2
         "peak_height_m": float(np.nanmax(hd[footprint])),
         "m1": pack(m1), "m1_cv_rms": cv1,
         "m2_rms_by_n": {str(n): c["rms"] for n, c in cones.items()},
+        "m2_cv_rms_by_n": {str(n): v for n, v in cvs.items()},
         "m2_best": {"n_faces": (len(m2["params"]) - 3) // 2, **pack(m2)}, "m2_cv_rms": cv2,
         "cv_improvement": gain, "edge_laplacian_ratio": ratio, "pyramid_like": flagged,
         "verdict": "pyramid-like" if flagged else "dome-like", "runtime_s": time.time() - t0,
