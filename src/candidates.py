@@ -994,7 +994,7 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
         if dossier:
             for c in cands + practice:
                 dossier.write(stream, c["id"], c["lat"], c["lon"], c["_items"])
-                c["dossier"] = str((dossier.root / stream / c["id"]).relative_to(ROOT))
+                c["dossier"] = os.path.relpath(dossier.root / stream / c["id"], ROOT)
         if a.open_main:
             pd.DataFrame([{k: v for k, v in c.items() if k != "_items"} for c in practice]).to_csv(
                 out / f"practice_items_{stream}.csv", index=False)
@@ -1054,7 +1054,7 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
             cands.append({"id": cid, "stream": stream, "zone": r["zone"], "lat": r["lat"], "lon": r["lon"],
                           "blind_id": r["blind_id"], "kind": r["kind"], "classes": r["classes"], "notes": r["notes"],
                           "seam": info.get("seam"), "frames_projected": len(frames), "tier": tier, "reason": why,
-                          "dossier": str(folder.relative_to(ROOT)) if dossier else ""})
+                          "dossier": os.path.relpath(folder, ROOT) if dossier else ""})
     t = finish(stream, [{k: v for k, v in c.items() if k != "_items"} for c in cands], cf, out)
     return {"candidates": len(t), "tiers": t["tier"].value_counts().reindex(list("ABC"), fill_value=0).to_dict(),
             **stats}
