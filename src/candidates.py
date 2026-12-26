@@ -96,20 +96,21 @@ class Match:
     min_det_sep_px: float = 0.0
 
 
-# Defaults from the measured position errors (Haulani registration, 465 frames, 2026-12-26): unregistered
-# frame positions differ between two frames by up to 2.0 / 2.8 camera px (95th percentile, HAMO / LAMO)
-# and 2.9 / 3.3 px (99th); peak-pixel positions add up to 1 px. Night positions are on the ellipsoid,
-# so terrain height moves them by h tan(e) (height_km, from AuditPower). VIR is scaled from FC by the
-# angular pixel (250 vs 93 microrad); VIR-to-FC alignment is not measured. Stack outputs are registered
+# Defaults from measured position errors. FC: relative SPICE error of two unregistered frames (Haulani
+# registration shifts, 818 frames, AuditPower) in coarser-frame px: p95 2.80, p99 3.53, p99.9 4.29, max 5.6,
+# plus about 0.5 px peak-pixel rounding, so 5 px. lights.py ground points on the HAMO DTM agree with ISIS
+# phocube-on-DTM to 6 m (median); items without a DTM point stay on the ellipsoid (1.7 km median off at
+# night) and get height_km x tan(emission). Two detections at one detector spot (< 3 px) in one camera
+# are a hot pixel, not a repeat (FC21B0101119/0101121). VIR is scaled from FC by the angular pixel
+# (250 vs 93 microrad); VIR-to-FC alignment is not measured. Stack outputs are registered
 # (residual <= 0.57 grid px), positions in reduced px.
 MATCH = {
-    "lights": Match(radius_px=4.3, height_km=2.0, min_det_sep_px=3.0),
+    "lights": Match(radius_px=5.0, height_km=2.0, min_det_sep_px=3.0),
     "heat": Match(radius_px=2.0),
     "glints": Match(radius_px=2.0),
     "change": Match(radius_px=2.0),
     "colour": Match(radius_px=2.0),
 }
-CHANCE_STREAMS = ("lights", "heat", "glints")
 
 
 # --- cut-flow ---------------------------------------------------------------------------------------
