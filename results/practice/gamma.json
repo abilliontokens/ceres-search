@@ -29,49 +29,112 @@
    "sigma_units": 1,
    "recovered_fraction": 0.0,
    "median_amplitude_at_true_place": 0.45344,
-   "median_position_error_deg_recovered": null
+   "median_position_error_deg_recovered": null,
+   "limit": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   }
   },
   {
    "amplitude_cps_at_385km": 1.17556,
    "sigma_units": 2,
    "recovered_fraction": 0.0,
    "median_amplitude_at_true_place": 1.0729,
-   "median_position_error_deg_recovered": null
+   "median_position_error_deg_recovered": null,
+   "limit": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   }
   },
   {
    "amplitude_cps_at_385km": 1.76333,
    "sigma_units": 3,
    "recovered_fraction": 0.0,
    "median_amplitude_at_true_place": 1.71512,
-   "median_position_error_deg_recovered": null
+   "median_position_error_deg_recovered": null,
+   "limit": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   }
   },
   {
    "amplitude_cps_at_385km": 2.35111,
    "sigma_units": 4,
    "recovered_fraction": 0.045,
    "median_amplitude_at_true_place": 2.12454,
-   "median_position_error_deg_recovered": 2.43
+   "median_position_error_deg_recovered": 2.43,
+   "limit": {
+    "found": 9,
+    "planted": 200,
+    "recall": 0.045,
+    "recall_low95": 0.0237,
+    "n_max": null,
+    "n_max_point": 66.67,
+    "text": "not limited"
+   }
   },
   {
    "amplitude_cps_at_385km": 2.93889,
    "sigma_units": 5,
    "recovered_fraction": 0.22,
    "median_amplitude_at_true_place": 2.74143,
-   "median_position_error_deg_recovered": 1.11
+   "median_position_error_deg_recovered": 1.11,
+   "limit": {
+    "found": 44,
+    "planted": 200,
+    "recall": 0.22,
+    "recall_low95": 0.1727,
+    "n_max": 17.37,
+    "n_max_point": 13.64,
+    "text": "fewer than 17.4"
+   }
   },
   {
    "amplitude_cps_at_385km": 4.11445,
    "sigma_units": 7,
    "recovered_fraction": 0.715,
    "median_amplitude_at_true_place": 3.79877,
-   "median_position_error_deg_recovered": 0.97
+   "median_position_error_deg_recovered": 0.97,
+   "limit": {
+    "found": 143,
+    "planted": 200,
+    "recall": 0.715,
+    "recall_low95": 0.6578,
+    "n_max": 4.56,
+    "n_max_point": 4.2,
+    "text": "fewer than 4.6"
+   }
   },
   {
    "amplitude_cps_at_385km": 5.87778,
    "sigma_units": 10,
    "recovered_fraction": 1.0,
    "median_amplitude_at_true_place": 5.45722,
-   "median_position_error_deg_recovered": 0.85
+   "median_position_error_deg_recovered": 0.85,
+   "limit": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   }
   }
  ]
 }
