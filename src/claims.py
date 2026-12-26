@@ -25,12 +25,14 @@ HAMO DTM; if the two verdicts differ the verdict is "inconclusive".
 
 C2: 64 by 64 fields; S is the largest Pearson r over rotations (5 degree
 steps), mirroring and five scales. c2-controls never opens Ahuna or Crater B.
-c2 also reports the D2 percentiles of Ahuna's and Crater B's global tiles.
+c2 also reports the D2 percentiles of Ahuna's and Crater B's global tiles. The
+neighbour is masked out of both fields (and of every control, as a phantom at the same
+offset), so the two fields do not contaminate each other.
 
 C3: D2 percentile of the square's global tile among the practice tiles, and the
 number of Framing Camera frames with different Sun azimuths that show the
-square's two edge directions, compared with the same test at 200 random spots
-in the Occator crater box.
+square's two edge directions, compared with the same test at 200 spots in the
+Occator crater box whose Canny edge density matches the square's within 20 percent.
 
 c1, c2, c3 and domes refuse to run without --open-main (used after the freeze).
 """
@@ -597,11 +599,32 @@ def _summit(z):
     return np.unravel_index(int(np.argmax(np.where(near, z, -np.inf))), z.shape)
 
 
+def synth_oof(rng, kind):
+    """Shapes outside both fitted families, for description only: a dome with a summit pit or a
+    lobe, and a pyramid eroded by a 3 px Gaussian (0.75 km)."""
+    if kind == "eroded_pyramid":
+        z, meta = synth_pyramid(rng)
+        return ndimage.gaussian_filter(z, 3.0), {"kind": kind, **meta}
+    z, meta = synth_dome(rng, "plain")
+    X, Y = _frame_xy()
+    rows, cols = np.indices(z.shape)
+    px, py = X.flat[int(np.argmax(z))], Y.flat[int(np.argmax(z))]
+    if kind == "pit":
+        z = z - rng.uniform(600, 1000) * np.exp(-((X - px) ** 2 + (Y - py) ** 2) / (2 * rng.uniform(1.2, 2.0) ** 2))
+    else:
+        bx, by = px + rng.uniform(-7, 7), py + rng.uniform(-7, 7)
+        z = z + rng.uniform(800, 1500) * np.exp(-((X - bx) ** 2 + (Y - by) ** 2) / (2 * rng.uniform(2.5, 4.0) ** 2))
+    return z, {"kind": kind, **meta}
+
+
 def _synth_case(task):
     series, shape, i, seed, blur_km, n_starts = task
     wait_for_memory()
     rng = np.random.default_rng(seed)
-    z, meta = synth_pyramid(rng) if shape == "pyramid" else synth_dome(rng, DOME_KINDS[i % 5])
+    if series == "oof":
+        z, meta = synth_oof(rng, ("pit", "lobe", "eroded_pyramid")[i % 3])
+    else:
+        z, meta = synth_pyramid(rng) if shape == "pyramid" else synth_dome(rng, DOME_KINDS[i % 5])
     if blur_km > 0:
         z = ndimage.gaussian_filter(z, blur_km / SYN_STEP)
     z = z + _noise(_PATCHES["full" if series == "hard" else "fine"], i)
@@ -612,7 +635,7 @@ def _synth_case(task):
             "m2_n": res["m2_best"]["n_faces"]}
 
 
-def run_synth(n_pyr=50, n_dome=50, n_blur=12, n_hard=10, blurs_km=(0.25, 0.5, 1.0, 2.0), n_starts=20,
+def run_synth(n_pyr=50, n_dome=50, n_blur=12, n_hard=10, n_oof=20, blurs_km=(0.25, 0.5, 1.0, 2.0), n_starts=20,
               workers=1, seed0=20261226, holdout=False):
     t0 = time.time()
     _PATCHES["fine"], _PATCHES["full"], info = haulani_patches(seed=seed0 if holdout else 0, holdout=holdout)
@@ -620,6 +643,7 @@ def run_synth(n_pyr=50, n_dome=50, n_blur=12, n_hard=10, blurs_km=(0.25, 0.5, 1.
     tasks += [("gate", "dome", i, seed0 + 10000 + i, 0.0, n_starts) for i in range(n_dome)]
     tasks += [("blur", "pyramid", i, seed0 + 20000 + i, b, n_starts) for b in blurs_km for i in range(n_blur)]
     tasks += [("hard", s, i, seed0 + 30000 + i, 0.0, n_starts) for s in ("pyramid", "dome") for i in range(n_hard)]
+    tasks += [("oof", "oof", i, seed0 + 40000 + i, 0.0, n_starts) for i in range(n_oof)]
     if workers > 1:
         ctx = multiprocessing.get_context("fork")  # workers inherit _PATCHES
         with ProcessPoolExecutor(workers, mp_context=ctx) as ex:
@@ -646,6 +670,9 @@ def run_synth(n_pyr=50, n_dome=50, n_blur=12, n_hard=10, blurs_km=(0.25, 0.5, 1.
                                          and c["shape"] == "dome" and c["meta"]["kind"] == k) for k in DOME_KINDS},
         "blurred_pyramids_by_sigma_km": {str(b): tally("blur", "pyramid", b) for b in blurs_km},
         "hard_full_relief": {"pyramids": tally("hard", "pyramid"), "domes": tally("hard", "dome")},
+        "out_of_family_descriptive": {k: tally("oof", "oof") for k in ("x",)} | {k: {"n": sum(1 for c in cases if c["series"] == "oof" and c["meta"]["kind"] == k),
+            "flagged": sum(c["pyramid_like"] for c in cases if c["series"] == "oof" and c["meta"]["kind"] == k)}
+            for k in ("pit", "lobe", "eroded_pyramid")},
         "flank_slope_deg_5_50_95": [float(v) for v in np.percentile(slopes, [5, 50, 95])],
         "noise": info, "median_case_s": float(np.median([c["runtime_s"] for c in cases])),
         "runtime_s": time.time() - t0, "workers": workers, "cases": cases,
@@ -666,15 +693,27 @@ def sample_grid(prod, lat, lon, half_km, n):
     return z, X, Y
 
 
-def mountain_field(prod, lat, lon, crater_b=CRATER_B):
-    """64 by 64 height above base in a +-14 km box about the summit, and the volume above 0 (m km2)."""
-    _, _, _, rc, (l0, s0) = extract_window(prod, lat, lon)
+def neighbour_offset():
+    """(east, north) km from Crater B to Ahuna's gazetteer centre: where the mountain sits."""
+    dlon = np.radians((AHUNA_LATLON[1] - CRATER_B[1] + 180) % 360 - 180)
+    return (float(dlon * R_KM * np.cos(np.radians(np.mean([AHUNA_LATLON[0], CRATER_B[0]])))),
+            float(np.radians(AHUNA_LATLON[0] - CRATER_B[0]) * R_KM))
+
+
+def mountain_field(prod, lat, lon, crater_b=None, db_km=None):
+    """64 by 64 height above base in a +-14 km box about the summit, and the volume above 0 (m km2).
+
+    With crater_b given, pixels within 0.9 D_B of it are set missing in the field:
+    they hold Crater B's cavity, not Ahuna."""
+    _, _, _, rc, (l0, s0) = extract_window(prod, lat, lon, summit_km=8.0)
     slat, slon = (float(v) for v in prod.grid.to_latlon(l0 + rc[0], s0 + rc[1]))
     big, X, Y = sample_grid(prod, slat, slon, 22.0, 221)
     ann = np.isfinite(big) & (np.hypot(X, Y) >= 13.0) & (np.hypot(X, Y) <= 20.0)
-    cbx = np.radians((crater_b[1] - slon + 180) % 360 - 180) * R_KM * np.cos(np.radians(slat))
-    cby = np.radians(crater_b[0] - slat) * R_KM
-    ann &= np.hypot(X - cbx, Y - cby) > 12.0
+    cbx = cby = None
+    if crater_b is not None:
+        cbx = float(np.radians((crater_b[1] - slon + 180) % 360 - 180) * R_KM * np.cos(np.radians(slat)))
+        cby = float(np.radians(crater_b[0] - slat) * R_KM)
+        ann &= np.hypot(X - cbx, Y - cby) > 12.0
     coef = robust_plane(X[ann], Y[ann], big[ann])
     h = big - plane_eval(coef, X, Y)
     lab, _ = ndimage.label(h > 200.0)
@@ -682,23 +721,37 @@ def mountain_field(prod, lat, lon, crater_b=CRATER_B):
     foot = lab == lab.flat[int(np.argmin(near))]
     vol = float(h[foot].sum()) * 0.2 ** 2
     z, x, y = sample_grid(prod, slat, slon, 14.0, 64)
-    return (z - plane_eval(coef, x, y)).astype(np.float32), {"volume_m_km2": vol, "summit_latlon": [slat, slon]}
+    field = z - plane_eval(coef, x, y)
+    if crater_b is not None:
+        field[np.hypot(x - cbx, y - cby) <= 0.9 * db_km] = np.nan
+        vol = float(np.nansum(np.where(foot, np.clip(h, 0, None), 0.0))) * 0.2 ** 2
+    return field.astype(np.float32), {"volume_m_km2": vol, "summit_latlon": [slat, slon]}
 
 
-def crater_field(prod, lat, lon, d_km):
+def crater_field(prod, lat, lon, d_km, neighbour=None):
     """(64 by 64 inverted field in +-14 D/19 km, cavity volume in m km2), or (None, None) if not fully covered.
 
-    Base: robust plane through 0.6 D to 0.9 D from the centre. Volume: below base within 0.55 D."""
+    Base: robust plane through 0.6 D to 0.9 D from the centre. Volume: below base within 0.55 D.
+    neighbour = (dx, dy, radius_km) of the neighbouring mountain relative to the crater centre:
+    those pixels are left out of the base fit, the volume and the field itself."""
     big, X, Y = sample_grid(prod, lat, lon, float(d_km), 129)
     r = np.hypot(X, Y)
     z, x, y = sample_grid(prod, lat, lon, 14.0 * d_km / 19.0, 64)
     if not (np.isfinite(big[r <= 0.95 * d_km]).all() and np.isfinite(z).all()):
         return None, None
     ann = np.isfinite(big) & (r >= 0.6 * d_km) & (r <= 0.9 * d_km)
+    if neighbour is not None:
+        ann &= np.hypot(X - neighbour[0], Y - neighbour[1]) > neighbour[2]
     coef = robust_plane(X[ann], Y[ann], big[ann])
     cavity = plane_eval(coef, X, Y) - big
-    vol = float(np.clip(cavity[r <= 0.55 * d_km], 0, None).sum()) * (2 * d_km / 128) ** 2
-    return (plane_eval(coef, x, y) - z).astype(np.float32), vol
+    inside = r <= 0.55 * d_km
+    if neighbour is not None:
+        inside &= np.hypot(X - neighbour[0], Y - neighbour[1]) > neighbour[2]
+    vol = float(np.clip(cavity[inside], 0, None).sum()) * (2 * d_km / 128) ** 2
+    field = plane_eval(coef, x, y) - z
+    if neighbour is not None:
+        field[np.hypot(x - neighbour[0], y - neighbour[1]) <= neighbour[2]] = np.nan
+    return field.astype(np.float32), vol
 
 
 @lru_cache(1)
@@ -736,9 +789,12 @@ def similarity(mountain, crater):
     cfg, op, inside = _warps(mountain.shape[0])
     a = np.asarray(mountain, np.float32).ravel()
     m = inside & np.isfinite(a)
-    a = np.where(np.isfinite(a), a - np.nanmean(a), 0).astype(np.float32)
+    a = np.where(np.isfinite(a), a - np.nanmean(a), 0).astype(np.float32)  # a already masked by caller
     b = np.asarray(crater, np.float32).ravel()
-    b = (op @ (b - b.mean())).reshape(m.shape)
+    finite = np.isfinite(b)
+    b = (op @ np.where(finite, b - np.nanmean(b), 0)).reshape(m.shape)
+    valid_warp = (op @ finite.astype(np.float32)).reshape(m.shape) > 0.999  # every contributing pixel present
+    m = inside & np.isfinite(a) & valid_warp
     b *= m
     n = m.sum(1, dtype=np.float64)
     mf = m.astype(np.float32)
@@ -806,29 +862,60 @@ def sun_azimuth(lat, lon, sun_lat, sun_lon):
                                        np.cos(a) * np.sin(b) - np.sin(a) * np.cos(b) * np.cos(dl))) % 360)
 
 
-def sample_spots(box, square, ref_map, frames, half, n=200, min_sep_km=2.0, seed=0):
-    """n random spots in box = (lat0, lat1, lon0, lon1), min_sep_km from the square and each other.
+def edge_density(img):
+    """Canny edge density with D2's parameters, over the finite pixels."""
+    from detect import stretch01
+    from skimage.feature import canny
 
-    Spots covered by at least half of the frames' footprint boxes are taken first, then a
-    quarter, then any, so that each spot shares frames with the square."""
+    ok = np.isfinite(img)
+    edges = canny(stretch01(img), sigma=1.5, low_threshold=0.80, high_threshold=0.95,
+                  use_quantiles=True, mask=ok if not ok.all() else None)
+    return float(edges[ok].mean()) if ok.any() else float("nan")
+
+
+def _window_density(ref_map, lat, lon, half):
+    lc, sc = (int(round(float(v))) for v in ref_map.grid.to_pix(lat, lon))
+    win = ref_map.window(lc - half, lc + half, sc - half, sc + half)
+    return edge_density(win), float(np.isfinite(win).mean())
+
+
+def sample_spots(box, square, ref_map, frames, half, n=200, min_sep_km=2.0, seed=0, square_density=None):
+    """Random spots in box, matched to the square's edge density within a band.
+
+    Returns (spots, info). Spots covered by at least half of the frames' footprint boxes are
+    taken first, then a quarter, then any. The band is +-20 percent, widened to +-30 percent
+    if fewer than n spots qualify."""
     rng = np.random.default_rng(seed)
-    lat = rng.uniform(box[0], box[1], 20000)
-    lon = rng.uniform(box[2], box[3], 20000)
+    if square_density is None:
+        square_density, _ = _window_density(ref_map, *square, half)
+    lat = rng.uniform(box[0], box[1], 8000)
+    lon = rng.uniform(box[2], box[3], 8000)
     cover = np.zeros(len(lat))
     for r in frames.itertuples():
         cover += (lat >= r.lat_min) & (lat <= r.lat_max) & (((lon - r.lon_w) % 360) <= (r.lon_e - r.lon_w) % 360)
     cover /= len(frames)
-    spots = [square]
-    for need in (0.5, 0.25, 0.0):
-        for i in np.flatnonzero(cover >= need):
+    dens = np.full(len(lat), np.nan)
+    for i in range(len(lat)):
+        d, valid = _window_density(ref_map, lat[i], lon[i], half)
+        if valid >= 0.8:
+            dens[i] = d
+    info = {"square_edge_density": float(square_density), "n_candidates_with_valid_window": int(np.isfinite(dens).sum())}
+    for band in (0.20, 0.30):
+        qualified = np.flatnonzero(np.abs(dens - square_density) <= band * square_density)
+        info.update(edge_density_band=band, n_density_qualified=int(len(qualified)))
+        spots = [square]
+        for need in (0.5, 0.25, 0.0):
+            for i in qualified[cover[qualified] >= need]:
+                if len(spots) > n:
+                    break
+                if (gc_km(lat[i], lon[i], *np.array(spots).T) <= min_sep_km).any():
+                    continue
+                spots.append((float(lat[i]), float(lon[i])))
             if len(spots) > n:
                 break
-            if (gc_km(lat[i], lon[i], *np.array(spots).T) <= min_sep_km).any():
-                continue
-            lc, sc = (int(round(float(v))) for v in ref_map.grid.to_pix(lat[i], lon[i]))
-            if np.isfinite(ref_map.window(lc - half, lc + half, sc - half, sc + half)).mean() >= 0.8:
-                spots.append((float(lat[i]), float(lon[i])))
-    return spots[1:]
+        if len(spots) > n or band == 0.30:
+            return spots[1:], info
+    return [], info
 
 
 def spot_shows(dn, line0, samp0, grid, spot, expected, half):
@@ -942,7 +1029,8 @@ def frame_test(area, square, box, frames, half_km, workdir, workers):
     """Edge persistence at the square and at 200 random spots, on the frames that cover each."""
     ref_map = read_map(DATA / "maps" / f"CE_LAMO_L_{area.upper()}_EQU_CLR.IMG")
     half = int(round(half_km * 1000.0 / ref_map.grid.m_per_px))
-    spots = [square] + sample_spots(box, square, ref_map, frames, half)
+    square_density, _ = _window_density(ref_map, *square, half)
+    spots, control_info = sample_spots(box, square, ref_map, frames, half, square_density=square_density)
     dirs = []
     for lat, lon in spots:
         lc, sc = (int(round(float(v))) for v in ref_map.grid.to_pix(lat, lon))
@@ -973,7 +1061,7 @@ def frame_test(area, square, box, frames, half_km, workdir, workers):
         status[rec["status"]] = status.get(rec["status"], 0) + 1
         shows[r["product"]] = {int(i): v for i, v in rec["shows"].items()}
         az[r["product"]] = sun_azimuth(*square, r["sun_lat"], r["sun_lon"])
-    return {"square_latlon": list(square), "edge_dirs_deg": dirs[0], "half_km": half_km,
+    return {"square_latlon": list(square), "edge_dirs_deg": dirs[0], "half_km": half_km, "controls": control_info,
             "frame_status": status, **chance_test(shows, az)}
 
 
@@ -1040,7 +1128,7 @@ def _map(name):
 
 def cmd_synth(args):
     res = run_synth(workers=args.workers, n_pyr=args.n_pyr, n_dome=args.n_dome, n_blur=args.n_blur,
-                    n_hard=args.n_hard, n_starts=args.starts, seed0=args.seed, holdout=args.holdout)
+                    n_hard=args.n_hard, n_oof=args.n_oof, n_starts=args.starts, seed0=args.seed, holdout=args.holdout)
     _write_json(args.out, res)
     print(json.dumps({k: v for k, v in res.items() if k != "cases"}, indent=1))
 
@@ -1049,9 +1137,10 @@ def cmd_c2_controls(args):
     t0 = time.time()
     prod = _map(HAMO_DTM)
     cand, n_near = control_craters(read_craters())
+    phantom = (*neighbour_offset(), 12.0)  # a phantom Ahuna at the same offset from every control
     fields, vols = {}, {}
     for row in cand.itertuples():
-        field, vol = crater_field(prod, row.lat, row.lon, row.D_km)
+        field, vol = crater_field(prod, row.lat, row.lon, row.D_km, neighbour=phantom)
         if field is not None:
             fields[row.id], vols[row.id] = field, vol
     args.fields.parent.mkdir(parents=True, exist_ok=True)
@@ -1059,14 +1148,15 @@ def cmd_c2_controls(args):
     np.savez_compressed(tmp, **fields)
     tmp.replace(args.fields)
     t_fields = time.time() - t0
-    # time S on two controls against each other: the cost of the frozen run per control
-    a, b = list(fields.values())[:2]
-    _warps()
+    # the S distribution against a practice mountain, and its cost: the frozen run does the same against Ahuna
+    mountain, _ = mountain_field(_map(HAULANI_DTM), 5.8, 10.8)
     t1 = time.time()
-    similarity(a, b)
-    per_s = time.time() - t1
+    ss = np.array([similarity(mountain, f)[0] for f in fields.values()])
+    per_s = (time.time() - t1) / max(len(ss), 1)
     res = {"dtm": HAMO_DTM, "n_candidates": len(cand), "n_valid": len(fields),
            "n_removed_within_40km_of_ahuna": n_near, "volumes_m_km2": vols,
+           "phantom_neighbour_km": list(phantom),
+           "control_S_vs_haulani_mountain_percentiles_50_95_100": [float(v) for v in np.percentile(ss, [50, 95, 100])],
            "extract_s": t_fields, "seconds_per_similarity": per_s, "estimated_c2_run_s": per_s * len(fields) + 30}
     _write_json(args.out, res)
     print({k: v for k, v in res.items() if k != "volumes_m_km2"})
@@ -1092,8 +1182,9 @@ def cmd_c2(args):
     out = {"crater_B": {"id": b["id"], "lat": b["lat"], "lon": b["lon"], "D_km": b["D_km"]}}
     for key, name in (("hamo", HAMO_DTM), ("dlr_check", AHUNA_DTM)):
         prod = _map(name)
-        mountain, info = mountain_field(prod, *AHUNA_LATLON)
-        cavity, vol = crater_field(prod, b["lat"], b["lon"], b["D_km"])
+        mountain, info = mountain_field(prod, *AHUNA_LATLON, crater_b=CRATER_B, db_km=float(b["D_km"]))
+        cavity, vol = crater_field(prod, b["lat"], b["lon"], b["D_km"],
+                                   neighbour=(*neighbour_offset(), 12.0))
         s, cfg = similarity(mountain, cavity)
         out[key] = {"S_B": s, "config": cfg, "ahuna_volume_m_km2": info["volume_m_km2"],
                     "crater_B_volume_m_km2": vol, "volume_ratio": info["volume_m_km2"] / vol,
@@ -1112,6 +1203,8 @@ def cmd_c2(args):
                      for _ in range(200)]
             out["smoothed_noise_S_percentiles_50_95_100"] = [float(v) for v in np.percentile(noise, [50, 95, 100])]
     out["verdict"] = "unusual" if out["p_value"] <= 0.05 else "not unusual"
+    out["selection_caveat"] = ("p is conditional on Crater B having been picked for looking similar to Ahuna: "
+                               "a low p is weaker evidence than it seems; a high p is unaffected.")
     out["d2_tiles"] = {"ahuna": tile_d2(out["hamo"]["summit_latlon"], args.d2_scores),
                        "crater_B": tile_d2((b["lat"], b["lon"]), args.d2_scores)}
     print({k: round(v["d2_percentile"], 2) for k, v in out["d2_tiles"].items()}, "D2 percentile")
@@ -1173,6 +1266,7 @@ def main():
     p.add_argument("--n-dome", type=int, default=50)
     p.add_argument("--n-blur", type=int, default=12)
     p.add_argument("--n-hard", type=int, default=10)
+    p.add_argument("--n-oof", type=int, default=20)
     p.add_argument("--starts", type=int, default=20)
     p.add_argument("--seed", type=int, default=20261226)
     p.add_argument("--holdout", action="store_true", help="validation: noise windows never used in tuning")

@@ -49,11 +49,15 @@ def _crater_and_mountain():
 
 def test_c2_crater_against_its_own_inverted_copy_and_against_noise():
     prod, mountain = _crater_and_mountain()
-    field, volume = claims.crater_field(prod, 0.0, 10.0, 19.0)
-    s, _ = claims.similarity(mountain, field)
+    field, volume = claims.crater_field(prod, 0.0, 10.0, 19.0, neighbour=(7.0, -16.0, 12.0))
+    ax = np.linspace(-14, 14, 64)
+    x, y = np.meshgrid(ax, ax)
+    masked_mountain = mountain.copy()
+    masked_mountain[np.hypot(x + 7.0, y - 16.0) <= 0.9 * 19.0] = np.nan
+    s, _ = claims.similarity(masked_mountain, field)
     assert abs(s - 1.0) < 0.01 and volume > 0
     noise = np.random.default_rng(0).standard_normal((64, 64)).astype(np.float32)
-    assert abs(claims.similarity(mountain, noise)[0]) < 0.2
+    assert abs(claims.similarity(masked_mountain, noise)[0]) < 0.2
 
 
 def test_c2_finds_a_mirrored_rotated_copy():
@@ -106,3 +110,10 @@ def test_chance_control_needs_the_square_to_beat_random_spots():
     assert res["persists"] and res["n_distinct_sun_azimuths_showing"] == 4 and res["p_chance"] == 0.01
     common = {f: {i: 1 for i in range(100)} for f in az}
     assert not claims.chance_test(common, az)["persists"]
+
+
+def test_out_of_family_shapes_are_descriptive_cases():
+    rng = np.random.default_rng(7)
+    for kind in ("pit", "lobe", "eroded_pyramid"):
+        z, meta = claims.synth_oof(rng, kind)
+        assert z.shape == (claims.SYN_N, claims.SYN_N) and np.isfinite(z).all() and meta["kind"] == kind
