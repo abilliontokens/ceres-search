@@ -41,7 +41,7 @@ from skimage.registration import phase_cross_correlation
 from diskguard import ensure_room, wait_for_memory
 from frames import AREAS, index as geom_index, select_all, sun_angle
 from isis import IsisError, isis, shape_model
-from isis_map import REGION, block_mean, highpass, load
+from isis_map import MIN_CORR, REGION, block_mean, highpass, load
 from lights import background, psf, source_at
 from pds import DATA, read_frame, read_map
 
@@ -1118,7 +1118,7 @@ def cmd_register_summary(a) -> None:
     status = df["status"].str.slice(0, 60).value_counts()
     # Frames that never reach the grid, or cover too little of it, have nothing to register.
     reg = df[~df["status"].isin(["no overlap with the grid", "overlap under 4096 px"])]
-    ok = reg["status"] == "ok"  # isis_map.verdict(); errors count as failures
+    ok = (reg["status"] == "ok") & (reg["corr"] >= MIN_CORR)  # isis_map.verdict(); errors count as failures
     shift = np.hypot(reg["dl"], reg["ds"])
     out = {"frames": len(df), "status": status.to_dict(), "to_register": len(reg), "passed": int(ok.sum()),
            "pass_rate": round(float(ok.mean()), 4), "residual_px_max": round(float(reg["residual_px"].max()), 3),
