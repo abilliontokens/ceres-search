@@ -132,9 +132,7 @@ def one(row: dict, area: str) -> dict:
         moved = ndimage.shift(np.where(ok, dn, 0), sh, order=1, cval=0)
         good = ndimage.shift(ok.astype(np.float32), sh, order=1, cval=0) > 0.999
         moved[~good] = np.nan
-        p, nrm = region_surface(f"CE_LAMO_L_{REGION[area]}_EQU_DTM")
-        sl = np.s_[l0 : l0 + dn.shape[0], s0 : s0 + dn.shape[1]]
-        ang = angles(p[sl], nrm[sl], row)
+        ang = angles(*region_surface(f"CE_LAMO_L_{REGION[area]}_EQU_DTM", l0, l0 + dn.shape[0], s0, s0 + dn.shape[1]), row)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp.npz")
         # Angles need 0.01 degree at most; float16 keeps the archive small.

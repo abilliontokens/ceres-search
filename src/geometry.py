@@ -5,8 +5,6 @@ index's sub-spacecraft point and distance from Ceres' centre. Checked against IS
 """
 from __future__ import annotations
 
-from functools import lru_cache
-
 import numpy as np
 
 from pds import DATA, R_KM, Grid, read_map
@@ -28,10 +26,10 @@ def surface(height_m: np.ndarray, grid: Grid, line0: int, samp0: int) -> tuple[n
     return p.astype(np.float32), (nrm * flip).astype(np.float32)
 
 
-@lru_cache(2)
-def region_surface(name: str) -> tuple[np.ndarray, np.ndarray]:
+def region_surface(name: str, l0: int, l1: int, s0: int, s1: int) -> tuple[np.ndarray, np.ndarray]:
     m = read_map(DATA / "maps" / f"{name}.IMG")
-    return surface(m.window(0, m.grid.shape[0], 0, m.grid.shape[1]), m.grid, 0, 0)
+    p, n = surface(m.window(l0 - 1, l1 + 1, s0 - 1, s1 + 1), m.grid, l0 - 1, s0 - 1)
+    return p[1:-1, 1:-1], n[1:-1, 1:-1]
 
 
 def angles(p: np.ndarray, nrm: np.ndarray, row: dict) -> dict[str, np.ndarray]:
