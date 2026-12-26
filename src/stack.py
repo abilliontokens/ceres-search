@@ -76,7 +76,8 @@ BETA_GRID = np.linspace(0.0, 0.04, 17)   # per degree of phase
 BLOCK = 256              # reduced px
 COLOUR_FILTERS = (2, 4, 5, 6, 7, 8)
 REF_FILTER = 3
-VOLUME_SET = {"DWNC1FC2_1B": "XMO1", "DWNC6FC2_1B": "XMO6", "DWNC6FC1_1B": "XMO6", "DWNCHFC2_1B": "HAMO"}
+VOLUME_SET = {"DWNC1FC2_1B": "XMO1", "DWNC6FC2_1B": "XMO6", "DWNC6FC1_1B": "XMO6", "DWNCHFC2_1B": "HAMO",
+              "DWNCLFC2_1B": "LAMO", "DWNC2FC2_1B": "XMO2"}
 WORKERS = 4
 
 
@@ -364,7 +365,7 @@ def step_test(s: pd.DataFrame, early, late, sign: float) -> tuple[bool, bool, fl
         got = (bool(b.min() > a.max()), float((b.median() - a.median()) / s["sigma"].median()))
         if not np.isfinite(best[1]) or got > best:
             best = got
-    return testable, best[0], best[1]
+    return testable, best[0], best[1] if np.isfinite(best[1]) else 0.0
 
 
 def relief_rho(s: pd.DataFrame) -> float:
@@ -399,8 +400,11 @@ def confirm_task(task: tuple) -> dict:
         z = change_map(ref, other)[64 - k - 2:64 + k + 3, 64 - k - 2:64 + k + 3]
         return float(ndimage.uniform_filter(flip * sign * z, k)[k + 1:k + 4, k + 1:k + 4].max())
 
+    # A further frame needs the geometry limits against one of the two pair frames, not both: both
+    # leaves 0-3 frames per place. A comparison that cannot be measured (NaN) is untestable: it is
+    # counted as unclear, never as a refutation or a confirmation.
     use = [r for r in rows if r["product"] not in (early["product"], late["product"])
-           and r["factor"] == early["factor"] and geometry_close(early, r) and geometry_close(r, late)
+           and r["factor"] == early["factor"] and (geometry_close(early, r) or geometry_close(late, r))
            and overlaps_block(r, cl - 2, cl + 3, cs - 2, cs + 3)]
     use.sort(key=lambda r: sum(abs(r[k] - early[k]) + abs(r[k] - late[k]) for k in ("inc", "emi", "pha")))
     first, last = cut(early), cut(late)
@@ -409,7 +413,9 @@ def confirm_task(task: tuple) -> dict:
     for side in (lambda t: t < early["time"], lambda t: early["time"] < t < late["time"], lambda t: t > late["time"]):
         for r in [r for r in use if side(r["time"])][:SIDE_FRAMES]:
             from_early, to_late = differs(first, r, 1.0), differs(last, r, -1.0)
-            if from_early >= CONFIRM_Z > to_late:
+            if not (np.isfinite(from_early) and np.isfinite(to_late)):
+                unclear += 1
+            elif from_early >= CONFIRM_Z > to_late:
                 looks["after"].append(r["time"])
             elif to_late >= CONFIRM_Z > from_early:
                 looks["before"].append(r["time"])
