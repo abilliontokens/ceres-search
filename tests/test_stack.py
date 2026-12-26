@@ -69,7 +69,6 @@ def test_cosmic_ray_rule_accepts_gaussian_sigma_0p6():
     patch = 100 + 500 * np.exp(-((yy - 2) ** 2 + (xx - 2) ** 2) / (2 * 0.6 ** 2))
     assert stack.cosmic_ray_ok(patch)
 
-
 def test_shadow_height_and_consistency():
     # 202 m block at 35 m/px under a 30 deg sun casts a 10 px shadow (plan verification)
     assert abs(stack.shadow_height(10, 35.0, 30.0) - 202.07) < 1.0
@@ -88,7 +87,7 @@ def test_pair_selection_rules():
     rows = []
     for i, (days, inc, m) in enumerate([(0, 40, 35), (10, 40, 35), (40, 45, 35),
                                         (50, 70, 35), (60, 40, 150)]):
-        rows.append({"product": f"P{i}", "filter": "F1", "time": t0 + pd.Timedelta(days=days),
+        rows.append({"product": f"P{i}", "filter": 1, "time": t0 + pd.Timedelta(days=days),
                      "inc": inc, "emi": 10, "pha": 35, "m_px": m, "residual_px": 0.2})
     pairs = stack.eligible_pairs(pd.DataFrame(rows))
     got = {(a["product"], b["product"]) for a, b in pairs}

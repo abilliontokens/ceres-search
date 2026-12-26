@@ -40,7 +40,8 @@ CHANGE_Z = 6.0
 GLINT_Z = 8.0
 MIN_BLOB_PX = 4
 BETA_GRID = np.linspace(0.0, 0.04, 17)   # per degree of phase
-COLOUR_FILTERS = ("F2", "F4", "F5", "F6", "F7", "F8")   # F3 is the reference
+COLOUR_FILTERS = (2, 4, 5, 6, 7, 8)   # filter numbers as in the indexes; 3 (F3) is the reference
+REF_FILTER = 3
 VOLUME_SET = {"DWNC1FC2_1B": "XMO1", "DWNC2FC2_1B": "XMO2", "DWNC6FC2_1B": "XMO6",
               "DWNC6FC1_1B": "XMO6", "DWNCHFC2_1B": "HAMO", "DWNCLFC2_1B": "LAMO"}
 COLOUR_SETS = ("XMO1", "XMO6", "HAMO")
@@ -170,7 +171,7 @@ def overlaps_block(row, l0, l1, s0, s1) -> bool:
 def eligible_pairs(df: pd.DataFrame, max_per_frame: int | None = None) -> list[tuple[dict, dict]]:
     """Clear-filter pairs >=30 days apart within the geometry limits; optional cap per earlier frame
     (the cap keeps the closest-geometry later frames, which are the usable ones)."""
-    f = df[(df["filter"] == "F1") & (df["residual_px"] <= RESID_MAX)].sort_values("time")
+    f = df[(df["filter"].astype(float) == 1) & (df["residual_px"] <= RESID_MAX)].sort_values("time")
     rows = f.to_dict("records")
     pairs = []
     for i, a in enumerate(rows):
@@ -278,10 +279,10 @@ def glint_stack(frames: list[dict]) -> list[list[dict]]:
 def colour_distances(meds: dict[str, np.ndarray]) -> np.ndarray:
     """Robust Mahalanobis distance of log(F/F3) spectra; meds keyed by filter, needs F3."""
     feats = []
-    ref = meds["F3"]
-    for fk in COLOUR_FILTERS:
+    m = {int(float(str(k).lstrip("Ff"))): v for k, v in meds.items()}
+    ref = m[REF_FILTER]
         with np.errstate(invalid="ignore", divide="ignore"):
-            feats.append(np.log(np.where((meds[fk] > 0) & (ref > 0), meds[fk] / np.where(ref > 0, ref, 1), np.nan)))
+            feats.append(np.log(np.where((m[fk] > 0) & (ref > 0), m[fk] / np.where(ref > 0, ref, 1), np.nan)))
     X = np.stack(feats, -1).reshape(-1, len(feats))
     ok = np.isfinite(X).all(1)
     d = np.full(X.shape[0], np.nan)
@@ -360,7 +361,7 @@ def cmd_register_summary(a) -> None:
 def pair_counts(df: pd.DataFrame) -> dict:
     allp = eligible_pairs(df)
     return {"eligible_pairs_all": len(allp),
-            "clear_residual_ok_frames": int(((df["filter"] == "F1") & (df["residual_px"] <= RESID_MAX)).sum()),
+            "clear_residual_ok_frames": int(((df["filter"].astype(float) == 1) & (df["residual_px"] <= RESID_MAX)).sum()),
             "pairs_capped3": len(eligible_pairs(df, 3))}
 
 
@@ -413,7 +414,7 @@ def cmd_change(a) -> None:
 def run_glint(area: str, limit_blocks: int | None = None) -> list[dict]:
     wait_for_memory()
     df = index_of(area); grid = grid_of(area)
-    clear = [r for r in df[df["filter"] == "F1"].to_dict("records")]
+    clear = [r for r in df[df["filter"].astype(float) == 1].to_dict("records")]
     print(f"{area}: {len(clear)} clear frames")
     hits = []
     for bi, (l0, l1, s0, s1) in enumerate(blocks(grid.shape, BLOCK)):
@@ -446,7 +447,7 @@ def run_colour(area: str, threshold: float | None, limit_blocks: int | None = No
     df["cset"] = df["volume"].map(VOLUME_SET)
     hits, all_d = [], []
     for cset in COLOUR_SETS:
-        sub = df[(df["cset"] == cset) & df["filter"].isin(list(COLOUR_FILTERS) + ["F3"])]
+        sub = df[(df["cset"] == cset) & df["filter"].astype(float).isin(list(COLOUR_FILTERS) + [REF_FILTER])]
         if sub["filter"].nunique() < 7:
             print(cset, "skipped: filters present", sorted(sub["filter"].unique()))
             continue
@@ -455,7 +456,7 @@ def run_colour(area: str, threshold: float | None, limit_blocks: int | None = No
             if limit_blocks and bi >= limit_blocks:
                 break
             meds = median_block(area, rows, l0, l1, s0, s1)
-            if "F3" not in meds or len(meds) < 7:
+            if REF_FILTER not in {int(float(k)) for k in meds} or len(meds) < 7:
                 continue
             d = colour_distances(meds)
             if threshold is None:
@@ -562,7 +563,7 @@ def cmd_sensitivity(a) -> None:
                               for c in blobs(np.abs(z) >= CHANGE_Z, z, 0, 0))
                     rows_out.append({"kind": "change", "size_px": size, "contrast": contrast, "recovered": det})
     # glints: clear stack on the same block
-    clear = [r for r in df[df["filter"] == "F1"].to_dict("records") if overlaps_block(r, l0, l0 + BLOCK, s0, s0 + BLOCK)]
+    clear = [r for r in df[df["filter"].astype(float) == 1].to_dict("records") if overlaps_block(r, l0, l0 + BLOCK, s0, s0 + BLOCK)]
     frames, used = [], []
     for r in clear[:40]:
         fr = frame_block(a.area, r["product"], l0, l0 + BLOCK, s0, s0 + BLOCK)
