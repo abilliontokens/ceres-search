@@ -4,7 +4,9 @@ Work is in raw detector geometry. ISIS gives every pixel its latitude, longitude
 (phocube on the 470 km ellipsoid). Night pixels have incidence > 100 deg and emission < 80 deg and lie at
 least 20 px from the limb. A source is a local maximum at least 5 sigma above the 9 x 9 median whose
 Gaussian FWHM is 0.8 to 3.0 px and whose centre holds at most 70% of the 3 x 3 sum (sharper is a cosmic
-ray). Pixels that exceed 5 sigma at the same detector position in 3 or more practice frames are hot and are
+ray). Long night exposures are smeared by the spacecraft's motion: the smear over the exposure is measured
+from the pointing one exposure later, and when it reaches 2 px a lamp must instead be a matched-filter peak
+whose light runs along the whole smear track (a compact spot there is a cosmic ray). Pixels that exceed 5 sigma at the same detector position in 3 or more practice frames are hot and are
 dropped. Fake lamps of in-band power P (W into 2 pi sr) measure the recall.
 
 Usage (on the server):
@@ -19,12 +21,13 @@ import json
 import re
 import shutil
 import tempfile
+from datetime import datetime, timedelta
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy import ndimage
+from scipy import ndimage, signal
 from scipy.optimize import least_squares
 from scipy.special import erf
 
@@ -38,8 +41,11 @@ POWERS = [1, 3, 10, 30, 100, 300, 1000, 3000, 10000]  # W in band
 MIN_INC, MAX_EMI, LIMB_PX = 100.0, 80.0, 20
 NSIGMA, FWHM_PX, MAX_CENTRE = 5.0, (0.8, 3.0), 0.70
 PSF_SIGMA = 0.6
-# Colour filter FWHM in nm (Sierks et al. 2011). F1 (clear) radiance is already band-integrated.
-BAND_NM = {2: 43.0, 3: 44.0, 4: 45.0, 5: 86.0, 6: 36.0, 7: 42.0, 8: 40.0}
+# Filter FWHM in nm (Sierks et al. 2011; calibration table for F1). The L1B values are per nm for every filter:
+# the label says W m-2 sr-1 for F1, but its dayside and night values only make sense per nm (as F2 to F8 do).
+BAND_NM = {1: 371.0, 2: 43.0, 3: 44.0, 4: 45.0, 5: 86.0, 6: 36.0, 7: 42.0, 8: 40.0}
+SMEAR_MIN_PX = 2.0
+MAX_GROUND_KM_S = 0.35  # faster than any Ceres orbit phase moves over the ground
 HOT_MIN_FRAMES = 3
 MAX_CAND, MAX_EXC = 3000, 5000
 MIN_NIGHT_PX = 200
@@ -82,10 +88,54 @@ def source_at(img: np.ndarray, bg: np.ndarray, line: int, samp: int) -> tuple[fl
     return float(cut[3, 3] / total), fwhm, float(total)
 
 
-def detect(img: np.ndarray, mask: np.ndarray, sigma: float, bg: np.ndarray | None = None) -> list[dict]:
-    """All sources in the masked part of the image."""
+def track_kernel(smear: tuple[float, float]) -> np.ndarray:
+    """PSF drawn along the smear track (dline, dsamp), unit total."""
+    half = int(np.ceil(max(abs(smear[0]), abs(smear[1])) / 2)) + 3
+    n = 2 * half + 1
+    steps = np.linspace(-0.5, 0.5, int(4 * np.hypot(*smear)) + 1)
+    return sum(psf((n, n), half + t * smear[0], half + t * smear[1]) for t in steps) / len(steps)
+
+
+def along_track(resid: np.ndarray, line: int, samp: int, smear, sigma: float) -> bool:
+    """True when the light runs along the whole track and stands out against parallel lines 3 px to each side."""
+    length = np.hypot(*smear)
+    u = np.array(smear) / length
+    t = np.linspace(-0.5, 0.5, int(np.ceil(length)) + 1) * length
+
+    def sample(offset):
+        yx = [line + t * u[0] + offset * u[1], samp + t * u[1] - offset * u[0]]
+        return ndimage.map_coordinates(resid, yx, order=1, mode="nearest")
+
+    on = sample(0.0)
+    parts = np.array_split(on, 4 if length >= 4 else 2)
+    mean = on.mean()
+    return bool(mean > 0 and all(p.mean() > 0.3 * mean for p in parts) and np.sort(on)[:-2].mean() > 0.4 * mean
+                and max(sample(3.0).mean(), sample(-3.0).mean()) < 0.5 * mean)
+
+
+def detect_streaks(resid: np.ndarray, mask: np.ndarray, sigma: float, smear) -> list[dict]:
+    k = track_kernel(smear)
+    norm = float((k**2).sum())
+    z = (signal.fftconvolve(resid, k[::-1, ::-1], mode="same") / (sigma * np.sqrt(norm))).astype(np.float32)
+    peaks = mask & (z >= NSIGMA) & (ndimage.maximum_filter(z, 5) == z)
+    ll, ss = np.nonzero(peaks)
+    order = np.argsort(z[ll, ss])[::-1][:MAX_CAND]
+    out = []
+    for line, samp in zip(ll[order].tolist(), ss[order].tolist()):
+        if along_track(resid, line, samp, smear, sigma):
+            # matched-filter estimate of the total flux
+            out.append({"line": line, "samp": samp, "z": float(z[line, samp]),
+                        "flux": float(z[line, samp] * sigma / np.sqrt(norm))})
+    return out
+
+
+def detect(img: np.ndarray, mask: np.ndarray, sigma: float, bg: np.ndarray | None = None,
+           smear: tuple[float, float] = (0.0, 0.0)) -> list[dict]:
+    """All sources in the masked part of the image. smear = (dline, dsamp) over the exposure in px."""
     bg = background(img) if bg is None else bg
     resid = img - bg
+    if np.hypot(*smear) >= SMEAR_MIN_PX:
+        return detect_streaks(resid, mask, sigma, smear)
     peaks = mask & (resid >= NSIGMA * sigma) & (ndimage.maximum_filter(resid, 3) == resid)
     ll, ss = np.nonzero(peaks)
     order = np.argsort(resid[ll, ss])[::-1][:MAX_CAND]
@@ -93,8 +143,9 @@ def detect(img: np.ndarray, mask: np.ndarray, sigma: float, bg: np.ndarray | Non
     for line, samp in zip(ll[order], ss[order]):
         if (hit := source_at(img, bg, int(line), int(samp))) is not None:
             frac, fwhm, flux = hit
+            # the PSF puts 97.5% of a source's flux in the 3 x 3
             out.append({"line": int(line), "samp": int(samp), "z": float(resid[line, samp] / sigma),
-                        "frac": frac, "fwhm": fwhm, "flux3": flux})
+                        "flux": flux / 0.975, "frac": frac, "fwhm": fwhm})
     return out
 
 
@@ -113,10 +164,13 @@ def lamp_radiance(power_w: float, res_m: float, filt: int) -> float:
     return power_w / (2 * np.pi) / res_m**2 / BAND_NM.get(filt, 1.0)
 
 
-def inject(img, mask, res, sigma, filt, rng, n: int) -> list[dict]:
+def inject(img, mask, res, sigma, filt, rng, n: int, smear=(0.0, 0.0)) -> list[dict]:
     """Recall of n fakes per power: the lamp is added to a crop of the frame and searched for there."""
+    half = 15 + int(np.ceil(np.hypot(*smear) / 2))
+    streak = np.hypot(*smear) >= SMEAR_MIN_PX
+    track = track_kernel(smear) if streak else None
     ok = ndimage.binary_erosion(mask, iterations=4)
-    ok[:16], ok[-16:], ok[:, :16], ok[:, -16:] = False, False, False, False
+    ok[: half + 1], ok[-half - 1 :], ok[:, : half + 1], ok[:, -half - 1 :] = False, False, False, False
     ll, ss = np.nonzero(ok)
     out = []
     if not len(ll):
@@ -124,13 +178,17 @@ def inject(img, mask, res, sigma, filt, rng, n: int) -> list[dict]:
     for power in POWERS:
         for i in rng.choice(len(ll), size=min(n, len(ll)), replace=False):
             line, samp = int(ll[i]), int(ss[i])
-            crop = img[line - 15 : line + 16, samp - 15 : samp + 16].copy()
+            crop = img[line - half : line + half + 1, samp - half : samp + half + 1].copy()
             dy, dx = rng.uniform(-0.5, 0.5, 2)
-            crop += lamp_radiance(power, float(res[line, samp]), filt) * psf(crop.shape, 15 + dy, 15 + dx)
+            if streak:
+                shape = ndimage.shift(np.pad(track, half - len(track) // 2), (dy, dx), order=1)
+            else:
+                shape = psf(crop.shape, half + dy, half + dx)
+            crop += lamp_radiance(power, float(res[line, samp]), filt) * shape
             near = np.zeros(crop.shape, bool)
-            near[13:18, 13:18] = True
-            out.append({"power": power, "found": bool(detect(crop, near, sigma)), "line": line, "samp": samp,
-                        "res": float(res[line, samp])})
+            near[half - 3 : half + 4, half - 3 : half + 4] = True
+            out.append({"power": power, "found": bool(detect(crop, near, sigma, smear=smear)), "line": line,
+                        "samp": samp, "res": float(res[line, samp])})
     return out
 
 
@@ -143,8 +201,36 @@ def blind_mask(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
     return closed
 
 
+def campt(cube: Path, work: Path, **where) -> dict[str, float]:
+    text = isis("campt", from_=cube, cwd=work, **where)
+    return {k: float(m[1]) for k in ("Sample", "Line", "PlanetocentricLatitude", "PositiveEast360Longitude")
+            if (m := re.search(rf"\b{k}\s*=\s*([-\d.]+)", text))}
+
+
+def measure_smear(cube: Path, work: Path, exposure_s: float, on: np.ndarray) -> tuple[float, float]:
+    """(dline, dsamp) a fixed ground point moves during the exposure: the frame's pointing is evaluated again
+    a whole number of seconds later and a ground point from mid-frame is located in it."""
+    ll, ss = np.nonzero(on)
+    mid = np.argmin((ll - ll.mean()) ** 2 + (ss - ss.mean()) ** 2)
+    line, samp = int(ll[mid]) + 1, int(ss[mid]) + 1
+    here = campt(cube, work, sample=samp, line=line)
+    dt = max(1, round(exposure_s))
+    later = work / "later.cub"
+    shutil.copy(cube, later)
+    lab = isis("catlab", from_=cube)
+    sec, tick = re.search(r"SpacecraftClockStartCount\s*=\s*(\d+):(\d+)", lab).groups()
+    start = datetime.strptime(re.search(r"\bStartTime\s*=\s*(\S+)", lab)[1], "%Y-%jT%H:%M:%S.%f")
+    for key, value in (("SpacecraftClockStartCount", f"{int(sec) + dt}:{tick}"),
+                       ("StartTime", (start + timedelta(seconds=dt)).strftime("%Y-%jT%H:%M:%S.%f")[:-3])):
+        isis("editlab", from_=later, options="modkey", grpname="Instrument", keyword=key, value=value, cwd=work)
+    isis("spiceinit", from_=later, web="true", shape="ellipsoid", cwd=work, tries=5)
+    there = campt(later, work, type="ground", latitude=here["PlanetocentricLatitude"],
+                  longitude=here["PositiveEast360Longitude"])
+    return (there["Line"] - line) * exposure_s / dt, (there["Sample"] - samp) * exposure_s / dt
+
+
 def geometry(img: Path, work: Path) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """(radiance, {emission, incidence, lat, lon, res}) in detector order."""
+    """(radiance, {emission, incidence, lat, lon, res}) in detector order. Leaves work/a.cub spiceinit'ed."""
     a, p = work / "a.cub", work / "p.cub"
     isis("dawnfc2isis", from_=img, to=a, cwd=work)
     isis("spiceinit", from_=a, web="true", shape="ellipsoid", cwd=work, tries=5)
@@ -185,18 +271,21 @@ def process(row: dict, practice: bool) -> dict:
             else:
                 res = g["res"]
                 rec |= {"status": "ok", "sigma": sigma, "res_m": float(np.median(res[mask]))}
+                smear = (0.0, 0.0)
+                if exposure / 1000 * MAX_GROUND_KM_S * 1000 / rec["res_m"] >= SMEAR_MIN_PX:
+                    smear = measure_smear(work / "a.cub", work, exposure / 1000, on)
+                rec["smear_px"] = [round(float(v), 2) for v in smear]
                 exc = np.flatnonzero((mask & (img - bg >= NSIGMA * sigma)).ravel())
                 rec["exceed"] = exc[:MAX_EXC].tolist()
                 rec["n_exceed"] = int(len(exc))
-                sources = detect(img, mask, sigma, bg)
+                sources = detect(img, mask, sigma, bg, smear)
                 for s in sources:
                     at = s["line"], s["samp"]
                     s |= {k: float(g[k][at]) for k in ("lat", "lon", "inc", "emi", "res")}
-                    # in-band power of a lamp with this 3 x 3 flux (the PSF puts 97.5% of it there)
-                    s["power_w"] = s["flux3"] / 0.975 / lamp_radiance(1.0, s["res"], int(row["filter"]))
+                    s["power_w"] = s["flux"] / lamp_radiance(1.0, s["res"], int(row["filter"]))
                 rec["sources"] = sources
                 rng = np.random.default_rng(hash_mod(row["product"], 2**32))
-                rec["fakes"] = inject(img, mask, res, sigma, int(row["filter"]), rng, 10 if practice else 1)
+                rec["fakes"] = inject(img, mask, res, sigma, int(row["filter"]), rng, 10 if practice else 1, smear)
     except Exception as e:  # recorded per frame; the report counts them and a rerun retries
         rec["status"] = f"error: {type(e).__name__}: {e}"[:300]
     finally:
@@ -277,7 +366,9 @@ def near_hot(line: int, samp: int, hot: set[int], width: int) -> bool:
 def classes(r: dict) -> dict[str, str]:
     res = ["<50", "50-150", "150-400", ">400"][int(np.searchsorted([50, 150, 400], r["res_m"]))]
     exp = ["<100", "100-1000", ">1000"][int(np.searchsorted([100, 1000], r["exposure_ms"]))]
-    return {"filter": "clear" if int(r["filter"]) == 1 else "colour", "m_px": res, "exposure_ms": exp}
+    smear = ["<2", "2-10", ">10"][int(np.searchsorted([2, 10], np.hypot(*r["smear_px"])))]
+    return {"filter": "clear" if int(r["filter"]) == 1 else "colour", "m_px": res, "exposure_ms": exp,
+            "smear_px": smear}
 
 
 def report(open_main: bool) -> dict:
@@ -320,7 +411,7 @@ def report(open_main: bool) -> dict:
             key: {str(c): {"frames": int(sum(classes(r)[key] == c for r in ok)),
                            **g.groupby("power")["found"].mean().round(3).to_dict()}
                   for c, g in f.groupby(key)}
-            for key in ("filter", "m_px", "exposure_ms")},
+            for key in ("filter", "m_px", "exposure_ms", "smear_px")},
     }
     path = ROOT / "results" / kind / "lights.json"
     path.parent.mkdir(parents=True, exist_ok=True)
