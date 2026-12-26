@@ -34,7 +34,8 @@ HORIZONS = "https://ssd.jpl.nasa.gov/api/horizons.api"
 RESULTS = ROOT / "results"
 SNAPSHOTS = RESULTS / "radio_snapshots.csv"
 TARGETS = {"Ceres": "1;", "Saturn": "699", "Mars": "499", "Vesta": "4;", "Pallas": "2;", "Hygiea": "10;"}
-POSITIVE = ("Saturn", "Mars")
+POSITIVE = {"Saturn": 58232.0, "Mars": 3390.0}  # disk radius, km
+POSITIVE_T_B = 200.0  # K, rough disk value used only to rank control snapshots by expected strength
 SPAN = ("2019-01-01", "2026-12-25")
 MATCH_DEG = 3.0
 T_B = 180.0  # K, measured at 1 mm; an upper bound at decimetre wavelengths (docs/facts.md)
@@ -254,10 +255,10 @@ def catalogue_one(row, images: pd.DataFrame) -> tuple[dict, pd.DataFrame | None]
     local = comps[mine & (dist < 0.5)]
     if fraction < 0.5 or len(local) < 5:
         return {**out, "status": "catalogue positions there come from another observation"}, None
-    radius = row.s_resolution_max + row.motion_arcsec / 2
     rms = float(local.noise.median())
     hits = comps[track_sep_arcsec(comps.ra, comps.dec, row) <= row.s_resolution_max]
-    out.update(rms_mjy=round(rms, 3), match_radius_arcsec=round(radius, 1),
+    out.update(rms_mjy=round(rms, 3), beam_arcsec=round(row.s_resolution_max, 1),
+               motion_arcsec=row.motion_arcsec,
                peak_mjy=None, snr=None, offset_arcsec=None)
     if len(hits):
         best = hits.loc[hits.peak.idxmax()]
@@ -296,8 +297,12 @@ def catalogue(open_main: bool) -> None:
     used = controls[controls.status == "used"]
     print(used.to_string(index=False))
     print(controls.groupby(["target", "status"]).size().to_string())
-    # positive controls: the two usable snapshots of each body nearest their field centre
-    chosen = used[used.target.isin(POSITIVE)].sort_values("sep_deg").groupby("target").head(2)
+    # positive controls: the two usable snapshots of each body with the largest predicted disk flux over rms
+    planets = used[used.target.isin(list(POSITIVE))]
+    expected = [thermal_mjy(r.delta_au, r.freq_mhz, POSITIVE_T_B) * (POSITIVE[r.target] / R_KM) ** 2 / r.rms_mjy
+                for r in planets.itertuples()]
+    controls.loc[planets.index, "expected_snr"] = np.round(expected, 1)
+    chosen = controls.loc[planets.index].sort_values("expected_snr", ascending=False).groupby("target").head(2)
     controls["positive_control"] = controls.index.isin(chosen.index)
     print(f"positive controls at >= 10 sigma within one beam: {int((chosen.snr >= 10).sum())} of {len(chosen)}")
     write_csv(controls, RESULTS / "radio_controls_catalogue.csv")
