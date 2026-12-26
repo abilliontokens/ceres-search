@@ -274,11 +274,16 @@ def scan(phases: list[Phase], mus, betas, rng, step=STEP_DEG, shuffles=SHUFFLES)
 
 
 def split_halves(ph: Phase) -> list[Phase]:
-    """The phase in two halves by time (each half keeps its own background columns sliced in time)."""
+    """The phase in two halves by time. Background columns that are constant within a half (time hinges
+    beyond its end, settings it never used) are dropped, or the half's fit would be singular."""
     k = len(ph.y) // 2
-    s = slice(0, k), slice(k, None)
-    return [replace(ph, y=ph.y[a], live=ph.live[a], moving=ph.moving[a], fixed=ph.fixed[a],
-                     lat=ph.lat[a], lon=ph.lon[a], dist=ph.dist[a]) for a in s]
+    out = []
+    for a in (slice(0, k), slice(k, None)):
+        mv = ph.moving[a]
+        out.append(replace(ph, name=f"{ph.name}{'ab'[len(out)]}", y=ph.y[a], live=ph.live[a],
+                           moving=mv[:, mv.std(axis=0) > 0], fixed=ph.fixed[a], lat=ph.lat[a], lon=ph.lon[a],
+                           dist=ph.dist[a]))
+    return out
 
 
 def add_fake(ph: Phase, a: float, lat: float, lon: float, rng) -> np.ndarray:
@@ -290,10 +295,9 @@ def inject(phases, betas, mus, info, threshold, rng, n=FAKES, step=STEP_DEG) -> 
     SEP_DEG of the fake (a noise peak elsewhere is not a recovery). tier_a: also >= 2 sigma in every phase
     (the two halves in practice, LAMO and XMO1 in the main run) at that peak."""
     lat, lon = grid(step)
-    info_arr = np.array([info[p.name] if isinstance(info, dict) else info[i] for i, p in enumerate(phases)]) \
-        if isinstance(info, dict) else np.array(info)
+    info_arr = np.asarray(info)  # [phase, point]
     total = info_arr.sum(axis=0)
-    sigma = float(np.median(1 / np.sqrt(total)))
+    sigma = float(np.median(1 / np.sqrt(total[total > 0])))
     out = []
     for f in FAKE_SIGMAS:
         amp = f * sigma
