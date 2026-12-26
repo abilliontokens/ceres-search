@@ -137,7 +137,8 @@ def make_phase(name: str, df: pd.DataFrame) -> Phase:
     # other high-voltage settings than the most common one get their own level
     modes = [(df.INSTR_CONFIG == c).to_numpy(float) for c in df.INSTR_CONFIG.value_counts().index[1:]]
     u, v, w = (df[c].to_numpy(float) for c in ("DIR_U", "DIR_V", "DIR_W"))
-    pointing = [u, v, w, u * u, v * v, u * v, u * w, v * w]  # w*w = 1 - u*u - v*v
+    # zero when nadir pointing (u, v, w) = (0, 0, 1); w*w = 1 - u*u - v*v
+    pointing = [u, v, w - 1, u * u, v * v, u * v, u * w, v * w]
     moving = np.column_stack([trip / np.median(trip) - 1, days / KNOT_DAYS, *hinges, *pointing, *modes])
     omega = solid_angle(df.DIST.to_numpy())
     fixed = np.column_stack([np.ones(len(df)), omega - omega.mean(), sh4(df.LAT, df.LON)])
