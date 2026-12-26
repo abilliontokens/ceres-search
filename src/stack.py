@@ -148,7 +148,8 @@ def index_of(area: str) -> pd.DataFrame:
         raise SystemExit(f"no projected frames for {area}: {p} missing (run isis_map.py first)")
     df = pd.read_csv(p, parse_dates=["time"])
     have = {q.stem for q in (DATA / "proj" / area).glob("*.npz")}
-    df = df[df["product"].isin(have) & (df["status"] == "ok")].drop_duplicates("product", keep="last")
+    # A strip too thin to correlate has no corr; isis_map.verdict() does not accept it, older index rows say ok.
+    df = df[df["product"].isin(have) & (df["status"] == "ok") & (df["corr"] >= MIN_CORR)].drop_duplicates("product", keep="last")
     geo = geom_index().drop_duplicates("product").set_index("product")[["sun_lat", "sun_lon"]]
     df = df.join(geo, on="product").reset_index(drop=True)
     df["factor"] = df["volume"].map(FACTOR)
