@@ -70,7 +70,7 @@ def vlass_images() -> pd.DataFrame:
                   "FROM ivoa.ObsCore WHERE obs_collection = 'VLASS' AND calib_level = 2")
     ql["epoch"] = ql.obs_id.str.extract(r"^VLASS(\d\.\d)")[0]
     ql["tile"] = ql.obs_id.str.extract(r"\.(T\d+t\d+)\.")[0]
-    return ql.dropna(subset=["t_min", "t_max", "s_region"]).reset_index(drop=True)
+    return ql.dropna(subset=["s_region"]).reset_index(drop=True)
 
 
 def edge_arcmin(region: str, ra0: float, dec0: float, ra: float, dec: float) -> float:
@@ -88,13 +88,47 @@ def edge_arcmin(region: str, ra0: float, dec0: float, ra: float, dec: float) -> 
     return float(d if MPath(xy).contains_point(p) else -d)
 
 
+def header_times(ql: pd.DataFrame, ephs: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Windows for images CADC gives no time bounds (most are epoch 4.1): start from the image header's
+    DATE-OBS, length the epoch's 95th percentile. Only images a body passes within 1 degree of during
+    the epoch (plus 30 days) are opened, and only their header is read, from a cutout at the image centre."""
+    timed = ql[ql.t_min.notna()]
+    length = (timed.t_max - timed.t_min).groupby(timed.epoch).quantile(0.95)
+    span = timed.groupby("epoch").agg(lo=("t_min", "min"), hi=("t_max", "max"))
+    untimed = ql[ql.t_min.isna() & ql.epoch.isin(span.index)]
+    pick = []
+    for e, g in untimed.groupby("epoch"):
+        for eph in ephs.values():
+            mjd = eph.jd.to_numpy() - 2400000.5
+            w = eph[(mjd >= span.lo[e] - 30) & (mjd <= span.hi[e] + 30)]
+            s = sep_deg(g.s_ra.to_numpy()[:, None], g.s_dec.to_numpy()[:, None], w.ra.to_numpy()[None], w.dec.to_numpy()[None])
+            pick += list(g.index[s.min(axis=1) <= 1.0])
+    pick = sorted(set(pick))
+    uris = artifacts(list(ql.loc[pick, "obs_publisher_did"]))
+    for i in pick:
+        uri = uris.get((ql.at[i, "obs_publisher_did"], "science"))
+        image = cutout(uri, ql.at[i, "s_ra"], ql.at[i, "s_dec"], 0.002) if uri else None
+        if image and image[0].get("DATE-OBS"):
+            ql.at[i, "t_min"] = Time(image[0]["DATE-OBS"], format="isot", scale="utc").mjd
+            ql.at[i, "t_max"] = ql.at[i, "t_min"] + length[ql.at[i, "epoch"]]
+            ql.at[i, "time_source"] = "header DATE-OBS + epoch 95th-percentile length"
+    print(f"{len(untimed)} images without CADC time bounds; {len(pick)} near a body; "
+          f"{int(ql.time_source.str.startswith('header').sum())} timed from their headers")
+    return ql
+
+
 def vlass_search() -> pd.DataFrame:
     ql = vlass_images()
     print(len(ql), "VLASS Quick Look images,", ql.epoch.nunique(), "epochs")
+    ephs = {body: horizons(command, START_TIME=f"'{SPAN[0]}'", STOP_TIME=f"'{SPAN[1]}'", STEP_SIZE="'6h'")
+            for body, command in BODIES.items()}
+    ql["time_source"] = np.where(ql.t_min.notna(), "CADC time bounds", "none")
+    ql = header_times(ql, ephs)
+    ql = ql[ql.t_min.notna()].reset_index(drop=True)
     mid_jd = (ql.t_min + ql.t_max).to_numpy() / 2 + 2400000.5
     out = []
     for body, command in BODIES.items():
-        eph = horizons(command, START_TIME=f"'{SPAN[0]}'", STOP_TIME=f"'{SPAN[1]}'", STEP_SIZE="'6h'")
+        eph = ephs[body]
         ra = np.degrees(np.unwrap(np.radians(eph.ra)))
         near = sep_deg(np.interp(mid_jd, eph.jd, ra) % 360, np.interp(mid_jd, eph.jd, eph.dec),
                        ql.s_ra.to_numpy(), ql.s_dec.to_numpy()) <= 1.0
@@ -126,7 +160,7 @@ def vlass_search() -> pd.DataFrame:
     df["minutes"] = np.round((df.t_max - df.t_min) * 1440, 1)
     df["thermal_mjy"] = [round(thermal_mjy(r.delta_au, VLASS_MHZ) * (RADIUS_KM[r.target] / R_KM) ** 2, 3)
                          for r in df.itertuples()]
-    cols = ["target", "epoch", "obs_id", "mid_utc", "t_min", "t_max", "minutes", "delta_au", "ra", "dec",
+    cols = ["target", "epoch", "obs_id", "mid_utc", "t_min", "t_max", "minutes", "time_source", "delta_au", "ra", "dec",
             "tra", "tdec", "ra_start", "dec_start", "ra_end", "dec_end", "motion_arcsec", "parallax_arcsec",
             "sep_deg", "edge_arcmin", "independent", "thermal_mjy", "s_ra", "s_dec", "s_resolution",
             "obs_publisher_did", "s_region"]
