@@ -1,0 +1,43 @@
+{
+ "lights": {
+  "candidates": 0,
+  "tiers": {
+   "A": 0,
+   "B": 0,
+   "C": 0
+  },
+  "repeat_groups_observed": 0,
+  "chance_expected": 0.0,
+  "chance_p95": 0.0,
+  "chance_trials": 200,
+  "chance_offset_km": null,
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 4.0,
+   "height_km": 2.0,
+   "min_det_sep_px": 3.0
+  }
+ },
+ "heat": {
+  "candidates": 6,
+  "tiers": {
+   "A": 0,
+   "B": 6,
+   "C": 0
+  },
+  "repeat_groups_observed": 0,
+  "chance_expected": 0.0,
+  "chance_p95": 0.0,
+  "chance_trials": 200,
+  "chance_offset_km": [
+   0.56,
+   5.61
+  ],
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 2.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  }
+ }
+}

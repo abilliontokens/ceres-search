@@ -1,0 +1,7 @@
+id,stream,zone,lat,lon,n_items,n_frames,frames,first,tier,reason,dossier
+heat_+08.4642_015.0624,heat,haulani,8.46419,15.06238,1,1,VIR_IR_1B_1_507310214_1,2016-01-29T03:29:05,B,1 cube(s) from one date,data/dossiers/practice/haulani/heat/heat_+08.4642_015.0624
+heat_+15.5116_019.4656,heat,haulani,15.51159,19.4656,1,1,VIR_IR_1B_1_509041296_1,2016-02-18T04:20:27,B,1 cube(s) from one date,data/dossiers/practice/haulani/heat/heat_+15.5116_019.4656
+heat_+04.0637_011.7143,heat,haulani,4.06367,11.71426,1,1,VIR_IR_1B_1_509042000_1,2016-02-18T04:32:11,B,1 cube(s) from one date,data/dossiers/practice/haulani/heat/heat_+04.0637_011.7143
+heat_+06.7788_012.3165,heat,haulani,6.77885,12.31648,1,1,VIR_IR_1B_1_514531712_1,2016-04-21T17:27:22,B,1 cube(s) from one date,data/dossiers/practice/haulani/heat/heat_+06.7788_012.3165
+heat_+04.1306_011.6961,heat,haulani,4.13062,11.69608,1,1,VIR_IR_1B_1_516263477_1,2016-05-11T18:30:07,B,1 cube(s) from one date,data/dossiers/practice/haulani/heat/heat_+04.1306_011.6961
+heat_+03.8745_010.5007,heat,haulani,3.87446,10.50068,1,1,VIR_IR_1B_1_516263477_1,2016-05-11T18:30:07,B,1 cube(s) from one date,data/dossiers/practice/haulani/heat/heat_+03.8745_010.5007

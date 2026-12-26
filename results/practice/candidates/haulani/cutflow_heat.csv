@@ -1,0 +1,10 @@
+stream,kind,step,n_in,removed,n_out,reason
+heat,start,flagged pixels,109.0,0.0,109,"dT above the 99.99th percentile in >= 2 touching pixels, or the 99.999th"
+heat,cut,area haulani,109.0,82.0,27,outside the area
+heat,cut,blind areas,27.0,0.0,27,Ahuna region/box or Occator: closed until the freeze
+heat,group,pixels to spots,27.0,21.0,6,touching pixels of one cube
+heat,group,same ground point,6.0,0.0,6,items of different frames within 0 km + 2 px
+heat,note,Tier A repeats at one ground point,,,0,"expected by chance 0.0 (95th percentile 0.0, 200 random shifts of [0.56, 5.61] km per frame)"
+heat,tier,Tier A,6.0,,0,
+heat,tier,Tier B,6.0,,6,
+heat,tier,Tier C,6.0,,0,

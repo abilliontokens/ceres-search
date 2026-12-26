@@ -1,0 +1,67 @@
+{
+ "lights": {
+  "candidates": 242,
+  "tiers": {
+   "A": 0,
+   "B": 242,
+   "C": 0
+  },
+  "repeat_groups_observed": 0,
+  "chance_expected": 0.0,
+  "chance_p95": 0.0,
+  "chance_trials": 200,
+  "chance_offset_km": [
+   4.04,
+   40.36
+  ],
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 4.0,
+   "height_km": 2.0,
+   "min_det_sep_px": 3.0
+  }
+ },
+ "heat": {
+  "candidates": 32,
+  "tiers": {
+   "A": 0,
+   "B": 32,
+   "C": 0
+  },
+  "repeat_groups_observed": 0,
+  "chance_expected": 0.0,
+  "chance_p95": 0.0,
+  "chance_trials": 200,
+  "chance_offset_km": [
+   0.57,
+   5.68
+  ],
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 2.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  }
+ },
+ "gamma": {
+  "candidates": 0,
+  "tiers": {
+   "A": 0,
+   "B": 0,
+   "C": 0
+  },
+  "threshold_ts": 43.22,
+  "halves": [
+   "CSH1",
+   "CSH2"
+  ]
+ },
+ "radio": {
+  "candidates": 0,
+  "tiers": {
+   "A": 0,
+   "B": 0,
+   "C": 0
+  }
+ }
+}

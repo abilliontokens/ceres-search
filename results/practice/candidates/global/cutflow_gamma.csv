@@ -1,0 +1,5 @@
+stream,kind,step,n_in,removed,n_out,reason
+gamma,start,peaks above the practice threshold,0,0.0,0,"HAMO scan outside the closed areas, TS > 43.22 (practice shuffles); highest TS 19.8"
+gamma,tier,Tier A,0,,0,
+gamma,tier,Tier B,0,,0,
+gamma,tier,Tier C,0,,0,

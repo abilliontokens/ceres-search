@@ -1,0 +1,13 @@
+stream,kind,step,n_in,removed,n_out,reason
+lights,start,sources found by lights.py,320.0,0.0,320,"5 sigma, FWHM 0.8-3 px, centre <= 70% of 3x3"
+lights,cut,detector hot pixel,320.0,8.0,312,within 1 px of a pixel above 5 sigma in >= 3 practice frames
+lights,note,ground points on the HAMO DTM,,,312,the rest stay on the ellipsoid and match with the height_km parallax term
+lights,cut,area haulani,312.0,312.0,0,outside the area
+lights,cut,blind areas,0.0,0.0,0,Ahuna region/box or Occator: closed until the freeze
+lights,cut,sunlit terrain (shadow ray),0.0,0.0,0,lights.py: nothing on the HAMO DTM blocks the Sun from the ground point
+lights,cut,night rule (local incidence on the DTM),0.0,0.0,0,local incidence on the HAMO DTM <= 100 deg at the DTM point (plan 3.8; lights.py masks on the ellipsoid)
+lights,group,same ground point,0.0,0.0,0,"items of different frames within 0 km + 4 px + 2 km x (tan e1 + tan e2), detector positions >= 3 px apart"
+lights,note,Tier A repeats at one ground point,,,0,"expected by chance 0.0 (95th percentile 0.0, 200 random shifts of None km per frame)"
+lights,tier,Tier A,0.0,,0,
+lights,tier,Tier B,0.0,,0,
+lights,tier,Tier C,0.0,,0,
