@@ -125,7 +125,7 @@ MATCH = {
     "lights": Match(radius_px=5.0, height_km=2.0, min_det_sep_px=3.0),
     "heat": Match(radius_px=2.0),
     "glints": Match(radius_px=2.0),
-    "change": Match(radius_px=2.0),
+    "change": Match(),  # stack.py already merges blobs into places
     "colour": Match(radius_px=2.0),
 }
 
@@ -651,15 +651,26 @@ def load_stack(stream: str, area: str, open_main: bool, cf: CutFlow) -> pd.DataF
     df = pd.concat([pd.read_csv(p).assign(stack_area=p.stem.rsplit("_", 1)[1]) for p in files], ignore_index=True)
     m = {a: grid_of(a).m_per_px for a in df["stack_area"].unique()}
     df["res_m"] = df["factor"] * df["stack_area"].map(m)
-    if stream == "glints":
-        df["frame"] = df["product"]
-        cf.start("excesses over the stack fit", len(df), "z >= 8, <= 16 px, the 100 strongest per frame")
-        return cf.cut(df, df["raw"] != "cosmic ray or extended", "raw-frame rule",
-                      "cosmic ray or extended in the raw frame (lights.py point-source rule)")
-    if stream == "change":
-        df["frame"] = df["early"] + "|" + df["late"]
-        cf.start("change blobs", len(df), "abs(z) >= 6 over >= 4 px in a pair")
-        return cf.cut(df, df["status"] != "refuted", "third frame", "a third frame shows no change of the same sign")
+    if stream in ("glints", "change"):
+        # Stack's table leaves out some classes; their counts are in stack_<kind>_<area>_cutflow.json.
+        key, col = ("raw", "raw") if stream == "glints" else ("status", "status")
+        counts: dict[str, int] = {}
+        for p in files:
+            for k, n in json.loads(p.with_name(p.stem + "_cutflow.json").read_text())[key].items():
+                counts[k] = counts.get(k, 0) + int(n)
+        kept = set(df[col].astype(str))
+        cf.start("excesses over the stack fit (z >= 8, <= 16 px)" if stream == "glints"
+                 else "change places (blobs merged across pairs)", sum(counts.values()), f"stack.py {stream}")
+        for k, n in counts.items():
+            if k not in kept and not k.startswith("error"):
+                cf.upstream(f"stack.py: {k}", n, f"left out of the stack table ({col} = {k})")
+        assert cf.rows[-1]["n_out"] == len(df), f"{stream}: stack table and its cut-flow disagree"
+        if stream == "glints":
+            df["frame"] = df["product"]
+            return cf.cut(df, df["raw"] != "cosmic ray or extended", "raw-frame rule",
+                          "cosmic ray or extended in the raw frame (lights.py point-source rule)")
+        df["frame"] = df.index.astype(str)  # one row per place already; no further grouping
+        return cf.cut(df, df["status"] != "refuted", "further frames", "refuted by further frames")
     df["frame"] = df["set"]
     cf.start("colour clusters", len(df), ">= 4 px above the Haulani 99.99th percentile of the distance")
     return df
@@ -764,10 +775,11 @@ def tile_rows(tile_ids) -> pd.DataFrame:
 class Dossier:
     """Writes the evidence folder of one candidate."""
 
-    def __init__(self, root: Path, open_main: bool):
+    def __init__(self, root: Path, open_main: bool, max_cutouts: int):
         from tiles import Maps
 
         self.root, self.open_main, self.maps = root, open_main, Maps()
+        self.cutouts_left = max_cutouts
         self._index = self._vir = self._resid = None
         self._colour: dict[str, pd.DataFrame] = {}
 
@@ -843,6 +855,9 @@ class Dossier:
         area = self.regional(lat, lon)
         if area is None or area == "ikapati" or not (DATA / "proj" / area / "index.csv").exists():
             return "no projected frames here"
+        if self.cutouts_left <= 0:
+            return f"skipped (--max-cutouts reached): stack.py cutout --area {area} --lat {lat:.5f} --lon {lon:.5f}"
+        self.cutouts_left -= 1
         cmd = [sys.executable, str(ROOT / "src" / "stack.py"), "cutout", "--area", area, "--lat", f"{lat:.6f}",
                "--lon", f"{lon:.6f}", "--size-km", f"{size_km:g}", "--out", str(folder / "cutouts.png")]
         if area in CLOSED:
@@ -1244,7 +1259,8 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
         cands, stats, practice = run_points(stream, items, cf, a.area, a.open_main, m, verdict, extra)
         stats["match"] = m.__dict__
         if dossier:
-            for c in cands + practice:
+            order = {"A": 0, "B": 1, "C": 2}
+            for c in sorted(cands, key=lambda c: order[c["tier"][0]]) + practice:
                 dossier.write(stream, c["id"], c["lat"], c["lon"], c["_items"])
                 c["dossier"] = os.path.relpath(dossier.root / stream / c["id"], ROOT)
         if a.open_main:
@@ -1393,6 +1409,8 @@ def main() -> None:
     ap.add_argument("--height-km", type=float, help="match limit, terrain height times (tan e1 + tan e2)")
     ap.add_argument("--min-det-sep-px", type=float, help="same camera: detector positions at least this far apart")
     ap.add_argument("--no-dossiers", action="store_true")
+    ap.add_argument("--max-cutouts", type=int, default=40,
+                    help="stack.py cutouts per run (about 45 s each), Tier A first; the rest get the command")
     ap.add_argument("--set-name", help="output folder name instead of practice/main (e.g. dryrun)")
     a = ap.parse_args()
     if a.area in CLOSED and not a.open_main:
@@ -1407,7 +1425,7 @@ def main() -> None:
     kind = a.set_name or set_name(a.open_main)
     out = ROOT / "results" / kind / "candidates" / a.area
     out.mkdir(parents=True, exist_ok=True)
-    dossier = None if a.no_dossiers else Dossier(DATA / "dossiers" / kind / a.area, a.open_main)
+    dossier = None if a.no_dossiers else Dossier(DATA / "dossiers" / kind / a.area, a.open_main, a.max_cutouts)
     summary_path = out / "summary.json"
     summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
     for stream in (STREAMS if a.stream == "all" else (a.stream,)):
