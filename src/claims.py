@@ -234,11 +234,16 @@ def _edge_ratio(h, xs_km, ys_km, m2_best, footprint):
     hmax = float(np.nanmax(h)) if np.isfinite(h).any() else 0.0
     cx, cy = p[0], p[1]
     for j in range(n_face):
-        d = grads[j] + grads[(j + 1) % n_face]
+        # face-edge ray: direction where the two adjacent constraints tie,
+        # perpendicular to the gradient difference, pointing outward
+        dg = grads[j] - grads[(j + 1) % n_face]
+        d = np.array([-dg[1], dg[0]])
         nrm = np.linalg.norm(d)
         if nrm == 0:
             continue
         d = d / nrm
+        if d @ (normals[j] + normals[(j + 1) % n_face]) < 0:
+            d = -d
         for r in np.arange(0.5, 30.0, min(dx, dy)):
             t = max(float(normals[j] @ (d * r) / s[j]), float(normals[(j + 1) % n_face] @ (d * r) / s[(j + 1) % n_face]))
             frac = 1.0 - t
@@ -253,7 +258,8 @@ def _edge_ratio(h, xs_km, ys_km, m2_best, footprint):
     flank = footprint & np.isfinite(h) & (h > 200.0) & (h < 0.9 * hmax) & ~near_edge
     if edge_mask.sum() < 8 or flank.sum() < 50:
         return float("nan"), int(edge_mask.sum()), int(flank.sum())
-    edge_mean = float(np.mean(lap[edge_mask & np.isfinite(lap)]))
+    edge_sample = ndimage.binary_dilation(edge_mask, iterations=1)
+    edge_mean = float(np.mean(lap[edge_sample & np.isfinite(lap)]))
     flank_mean = float(np.mean(lap[flank]))
     return (edge_mean / flank_mean if flank_mean > 0 else float("nan")), int(edge_mask.sum()), int(flank.sum())
 
