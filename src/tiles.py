@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 from scipy import ndimage
 
-from frames import AHUNA_LATLON, AREAS, REGION_KM, hash_mod
+from frames import AHUNA_LATLON, AREAS, OCCATOR_BOX, REGION_KM, hash_mod
 from pds import DATA, R_KM, Product, gc_km, read_map
 
 TILE_PX = 256
@@ -32,7 +32,6 @@ STEP_PX = 128
 REGIONAL_PX = 128
 EQU_MAX_LAT = 60.0
 REGIONAL_NAMES = {"ahuna": "AHUNAMONS", "haulani": "HAULANI", "ikapati": "IKAPATI", "occator": "OCCATOR"}
-OCCATOR_BOX = (15.0, 25.0, 235.0, 245.0)  # lat0, lat1, lon_west, lon_east (crater box)
 TILE_DIR = DATA / "tiles"
 _GLOBAL = {"global_equ": "00N_180E_EQU", "global_north": "90N_000E_STE", "global_south": "90S_000E_STE"}
 SUN_AZ = np.arange(0, 360, 10)
@@ -114,10 +113,13 @@ def _window_wrap(prod: Product, l0: int, l1: int, s0: int, s1: int) -> np.ndarra
 def _cut(prod: Product, row, px: int, m_per_px: float) -> np.ndarray:
     """px x px north-up true-scale window of `prod`, `m_per_px` per output pixel, centred on the row."""
     g = prod.grid
-    step = m_per_px / g.m_per_px  # map px per output px
+    step = m_per_px / g.m_per_px  # map px per output px where the map is at true scale
     line_c, samp_c = (float(v) for v in g.to_pix(row["lat_c"], row["lon_c"]))
     if g.kind != "equ":
-        return _north_up_polar(prod, line_c, samp_c, px, step)
+        # The polar grids are true scale at the pole; at latitude phi a map pixel covers
+        # (1 + sin|phi|) / 2 of its nominal ground size (0.933 at 60 degrees).
+        k = 2.0 / (1.0 + math.sin(math.radians(abs(float(row["lat_c"])))))
+        return _north_up_polar(prod, line_c, samp_c, px, step * k)
     coslat = math.cos(math.radians(row["lat_c"]))
     h = int(round(px * step))
     w = int(round(px * step / coslat))

@@ -22,6 +22,7 @@ AREAS = {
 AHUNA_LATLON = (-10.4778, 316.1996)  # gazetteer centre
 CRATER_B = (-8.47, 315.30)
 REGION_KM = 300.0
+OCCATOR_BOX = (15.0, 25.0, 235.0, 245.0)  # Occator crater box: the closed Occator area until the freeze
 
 FC_VOLUMES = [
     "DWNCAFC2_1B", "DWNCSFC2_1B", "DWNCHFC2_1B", "DWNCLFC2_1B", "DWNC1FC2_1B", "DWNC2FC2_1B", "DWNC3FC2_1B",
@@ -69,7 +70,8 @@ def select_area(area: str, volumes: list[str] | None = None, max_m_px: float = 2
 
 
 def occator_box():
-    """1-degree box around the square's measured position (data/occator_square.csv: lat,lon)."""
+    """Frame-selection box: 1 degree around the square's measured position (docs/occator_square.csv).
+    Not the closed area, which is the whole crater box OCCATOR_BOX."""
     p = DATA.parent / "docs" / "occator_square.csv"
     if not p.exists():
         return None
@@ -106,9 +108,7 @@ def select_night(min_inc: float = 100.0, max_emi: float = 80.0, max_m_px: float 
                      ("lat_max", "lon_e"))])
     sel = (np.nanmax(np.where(np.isfinite(inc), inc, -1), axis=0) > min_inc) & (df["emi"] < max_emi) & (df["m_px"] <= max_m_px)
     out = df[sel].drop_duplicates("product").reset_index(drop=True)
-    main = overlaps(out, AREAS["ahuna"])
-    if (box := occator_box()) is not None:
-        main |= overlaps(out, box)
+    main = overlaps(out, AREAS["ahuna"]) | overlaps(out, OCCATOR_BOX)
     out["practice"] = ~main & (out["product"].map(lambda p: hash_mod(p, 10)) == 0)
     return out
 

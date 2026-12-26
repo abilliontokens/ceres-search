@@ -105,23 +105,33 @@ def seed_for(tile_id: str, c: dict) -> int:
     return int.from_bytes(hashlib.sha256(f"{tile_id}|{combo_label(c)}".encode()).digest()[:8], "little")
 
 
+def placement(shape: tuple[int, int], seed: int) -> tuple[float, float, float]:
+    """(row, column, rotation in radians) of the fake's centre; a function of the tile shape and seed only."""
+    rng = np.random.default_rng(seed)
+    h, w = shape
+    cy = float(round(h * rng.uniform(0.3, 0.7)))
+    cx = float(round(w * rng.uniform(0.3, 0.7)))
+    return cy, cx, float(rng.uniform(0, math.pi))
+
+
+def height_m(c: dict, m_per_px: float) -> float | None:
+    """Height of the types that cast a shadow, else None."""
+    return {"block": 0.5 * c["size"] * m_per_px, "grid": STRUCTURE_HEIGHT_M,
+            "lshape": STRUCTURE_HEIGHT_M}.get(c["type"])
+
+
 def render_fake(tile: np.ndarray, c: dict, sun_az: float, sun_el: float, m_per_px: float, seed: int = 0) -> np.ndarray:
     """Copy of tile with one fake; position and rotation follow from seed."""
     ok = np.isfinite(tile)
     if not ok.any():
         return tile.copy()
     base = np.where(ok, tile, np.median(tile[ok])).astype(np.float64)
-    rng = np.random.default_rng(seed)
-    h, w = tile.shape
-    cy = float(round(h * rng.uniform(0.3, 0.7)))
-    cx = float(round(w * rng.uniform(0.3, 0.7)))
-    angle = float(rng.uniform(0, math.pi))
+    cy, cx, angle = placement(tile.shape, seed)
     mask = _footprint(tile.shape, c, cy, cx, angle)
     local = float(np.median(base[max(int(cy) - 24, 0):int(cy) + 24, max(int(cx) - 24, 0):int(cx) + 24]))
     factor = c["contrast"] if c["type"] == "glint" else 1.0 + c["contrast"]
     delta = np.where(mask, local * factor - base, 0.0)
-    height = {"block": 0.5 * c["size"] * m_per_px, "grid": STRUCTURE_HEIGHT_M,
-              "lshape": STRUCTURE_HEIGHT_M}.get(c["type"])
+    height = height_m(c, m_per_px)
     if height:
         length = shadow_length_px(height, max(sun_el, MIN_SUN_EL), m_per_px)
         shade = _sweep(mask, length, sun_az)

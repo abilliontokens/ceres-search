@@ -34,6 +34,22 @@ def test_true_scale_square_at_lat50():
     assert abs((xs.max() - xs.min() + 1) - 10) <= 1
 
 
+def test_polar_tile_is_true_scale_away_from_the_pole():
+    # A map pixel at latitude 62 of a stereographic map that is true scale at the pole covers 1 / k of its
+    # nominal ground size, k = 2 / (1 + sin 62) = 1.062, so a disk 100 true px across is 100 k map px.
+    lat, lon = 62.0, 30.0
+    grid = Grid("north", 10.0, 0.0, 500.0, 500.0, (1000, 1000))
+    k = 2.0 / (1.0 + math.sin(math.radians(lat)))
+    line, samp = (float(v) for v in grid.to_pix(lat, lon))
+    yy, xx = np.mgrid[0:1000, 0:1000]
+    data = np.where(np.hypot(yy - line, xx - samp) <= 50.0 * k, 100.0, 10.0).astype(np.float32)
+    prod = Product(data, grid, 0.0, {})
+    tile = get_tile({"source": "global_north", "lat_c": lat, "lon_c": lon}, {"global_north": (prod, None)})
+    width = int((tile[128] > 55).sum())
+    height = int((tile[:, 128] > 55).sum())
+    assert abs(width - 100) <= 2 and abs(height - 100) <= 2
+
+
 def test_block_shadow():
     assert abs(shadow_length_px(202.0, 30.0, 35.0) - 10.0) < 0.05
     # 12 px block at 35 m/px is 210 m high: under a 30 degree Sun in the north the dark run south of
@@ -45,6 +61,17 @@ def test_block_shadow():
     assert abs(fake[dark].min() - 25.0) < 2
     assert np.nonzero(dark)[0].mean() > np.nonzero(bright)[0].mean() + 5
     assert abs((np.nonzero(dark)[0].max() - np.nonzero(bright)[0].max()) - 10) <= 2
+
+
+def test_shadow_points_away_from_the_sun():
+    # Sun azimuth is clockwise from north, tiles are north up and east right.
+    combo = {"type": "block", "size": 12, "aspect": 1.0, "contrast": 0.3, "width": 0}
+    for az, (dy, dx) in ((90.0, (0, -1)), (225.0, (-1, 1)), (0.0, (1, 0))):
+        tile = np.full((128, 128), 100.0, np.float32)
+        fake = render_fake(tile, combo, sun_az=az, sun_el=30.0, m_per_px=35.0, seed=5)
+        dark, bright = np.argwhere(fake < 40).mean(0), np.argwhere(fake > 115).mean(0)
+        step = dark - bright
+        assert step @ np.array([dy, dx], float) > 0.8 * np.hypot(*step) * np.hypot(dy, dx)
 
 
 def test_sun_direction_recovered():
@@ -106,6 +133,6 @@ def test_misread_ids_are_repaired_only_when_unambiguous():
     def misread(n):
         return rev.assign(tile_id=[x[:-1] + "9" if i < n else x for i, x in enumerate(names)])
 
-    assert merge_reviews(key, {"r": misread(1)})[1]["r"]["ids_corrected"] == {names[0][:-1] + "9": names[0]}
+    assert merge_reviews(key, {"r": misread(1)})[1]["reviewers"]["r"]["ids_corrected"] == {names[0][:-1] + "9": names[0]}
     with pytest.raises(ValueError, match="misread"):
         merge_reviews(key, {"r": misread(3)})
