@@ -73,3 +73,16 @@ def test_fake_keeps_missing_pixels():
     combo = {"type": "grid", "size": 5, "aspect": 1.0, "contrast": 0.5, "width": 0}
     out = render_fake(tile, combo, sun_az=90.0, sun_el=30.0, m_per_px=35.0, seed=3)
     assert np.array_equal(np.isnan(out), np.isnan(tile))
+
+
+def test_merge_rejects_invented_ids():
+    import pandas as pd
+    import pytest
+
+    from sheets import merge_reviews
+
+    key = pd.DataFrame({"blind_id": ["AAAAAA", "BBBBBB"], "kind": "real", "pick": "random", "fake_type": None})
+    rev = pd.DataFrame({"tile_id": ["AAAAAA", "BBBBBB"], "class": "crater", "confidence": 2, "note": ""})
+    merge_reviews(key, {"honest": rev})
+    with pytest.raises(ValueError, match="1 IDs not on the sheets"):
+        merge_reviews(key, {"invented": rev.assign(tile_id=["AAAAAA", "ZZZZZZ"])})

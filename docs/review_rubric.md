@@ -35,4 +35,6 @@ Use the class names exactly as written below.
 - Judge only what is in the tile. Do not guess where the tile is.
 - A straight edge by itself is common in fractured ground; look for right angles, repeated identical blocks, or a regular grid before using `artificial-looking`.
 - If part of the tile is missing data, judge the rest. Use `image artifact` only when the artifact is the main thing you see.
+- A tile's class is its most noteworthy feature: if anything in it meets the `artificial-looking` rule, use that class even when craters are present.
+- Open one sheet, write its CSV, then open the next. Copy every ID from the sheet; if you cannot read one, say so. Never fill in rows for a sheet you have not seen.
 - Keep notes short and factual ("straight edge, right angle, short shadow", "two bright squares in a row").

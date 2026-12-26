@@ -30,7 +30,7 @@ from tiles import REGIONAL_PX, Maps, get_tile
 SHEET_ROOT = ROOT / "review" / "sheets"
 KEY_DIR = DATA / "review_keys"
 FAKE_TYPES = ("block", "pad", "road", "grid", "lshape")
-ALPHABET = string.ascii_uppercase + string.digits
+ALPHABET = "".join(c for c in string.ascii_uppercase + string.digits if c not in "0O1I")
 
 
 def panel(arr: np.ndarray, m_per_px: float, label: str) -> Image.Image:
@@ -224,9 +224,17 @@ def build_review(area: str, seed: int = 26) -> pd.DataFrame:
 # ---------------------------------------------------------------- merge
 
 def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict]:
-    """reviews: reviewer name -> rows of tile_id (the printed ID), class, confidence, note."""
+    """reviews: reviewer name -> rows of tile_id (the printed ID), class, confidence, note.
+
+    Every printed ID must be there exactly once: a reviewer who did not look at a sheet tends to
+    invent IDs, and those rows would otherwise vanish in the join."""
     merged, summary = [], {}
     for name, rev in reviews.items():
+        ids, want = rev["tile_id"], set(key["blind_id"])
+        bad = sorted(set(ids) - want)
+        if bad or set(ids) != want or ids.duplicated().any():
+            raise ValueError(f"{name}: {len(bad)} IDs not on the sheets {bad[:5]}, {len(want - set(ids))} missing, "
+                             f"{int(ids.duplicated().sum())} repeated; do not use this reviewer")
         m = key.merge(rev.rename(columns={"tile_id": "blind_id"}), on="blind_id", how="left")
         m["reviewer"] = name
         merged.append(m)
