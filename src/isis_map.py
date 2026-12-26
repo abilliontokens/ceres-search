@@ -21,7 +21,7 @@ from scipy import ndimage
 from skimage.registration import phase_cross_correlation
 
 from diskguard import ensure_room, wait_for_memory
-from frames import select_all
+from frames import occator_box, select_all
 from isis import isis, map_file, offset_on, read_cube, shape_model
 from pds import DATA, read_map
 
@@ -30,10 +30,10 @@ BANDS = ("dn", "phase", "emission", "incidence", "local_emission", "local_incide
 MAX_SHIFT = 12.0
 
 
-def project(img: Path, area: str, work: Path, crop: tuple[int, int, int, int] | None = None):
+def project(img: Path, area: str, work: Path, window: tuple[int, int, int, int]):
     """Frame -> (bands array, line0, samp0) on the area's DLR grid, before registration.
 
-    crop = (line0, line1, samp0, samp1) limits the output to a window of the grid."""
+    window = (line0, line1, samp0, samp1) limits the output."""
     name = f"CE_LAMO_L_{REGION[area]}_EQU"
     grid = read_map(DATA / "maps" / f"{name}_DTM.IMG").grid
     dem = shape_model(f"{name}_DTM")
@@ -42,7 +42,7 @@ def project(img: Path, area: str, work: Path, crop: tuple[int, int, int, int] | 
     isis("spiceinit", from_=a, web="true", shape="user", model=dem, cwd=work, tries=5)
     isis("phocube", from_=a, to=b, dn="true", phase="true", emission="true", incidence="true",
          localemission="true", localincidence="true", latitude="false", longitude="false", cwd=work)
-    map_file(grid, m, bounds=True)
+    map_file(grid, m, window)
     isis("cam2map", from_=b, map=m, to=c, pixres="map", defaultrange="map", trim="true", cwd=work)
     arr, info = read_cube(c)
     l0, s0 = offset_on(grid, info)
@@ -51,12 +51,25 @@ def project(img: Path, area: str, work: Path, crop: tuple[int, int, int, int] | 
         return None
     ys, xs = np.where(ok.any(1))[0], np.where(ok.any(0))[0]
     y0, y1, x0, x1 = ys[0], ys[-1] + 1, xs[0], xs[-1] + 1
-    if crop:
-        y0, y1 = max(y0, crop[0] - l0), min(y1, crop[1] - l0)
-        x0, x1 = max(x0, crop[2] - s0), min(x1, crop[3] - s0)
-        if y1 <= y0 or x1 <= x0:
-            return None
     return arr[:, y0:y1, x0:x1], l0 + int(y0), s0 + int(x0)
+
+
+def footprint_window(row: dict, area: str, grid) -> tuple[int, int, int, int] | None:
+    """The frame's footprint box (plus 2 km) cut to the grid, or to the 1-degree box for the Occator square."""
+    pad = 0.25
+    la0, la1 = row["lat_min"] - pad, row["lat_max"] + pad
+    west, width = row["lon_w"] - pad, (row["lon_e"] - row["lon_w"]) % 360.0 + 2 * pad
+    if area == "occator":
+        box = occator_box()
+        la0, la1 = max(la0, box[0]), min(la1, box[1])
+    l1, l0 = grid.to_pix([la0, la1], [grid.lon0] * 2)[0]
+    s0 = grid.samp0 + ((west - grid.lon0 + 180.0) % 360.0 - 180.0) * grid.ppd
+    s1 = s0 + width * grid.ppd
+    lo, hi = 0, grid.shape[1]
+    if area == "occator":
+        lo, hi = grid.to_pix([box[0]] * 2, [box[2], box[3]])[1]
+    w = max(int(l0), 0), min(int(l1), grid.shape[0]), max(int(s0), int(lo)), min(int(s1), int(hi))
+    return w if w[1] - w[0] >= 32 and w[3] - w[2] >= 32 else None
 
 
 def highpass(a: np.ndarray, sigma: float) -> np.ndarray:
@@ -99,14 +112,11 @@ def one(row: dict, area: str) -> dict:
     rec = {k: row[k] for k in ("product", "volume", "time", "filter", "m_px", "inc", "emi", "pha")}
     work = Path(tempfile.mkdtemp(prefix="cs_", dir=DATA / "tmp"))
     try:
-        crop = None
         ref_map = read_map(DATA / "maps" / f"CE_LAMO_L_{REGION[area]}_EQU_CLR.IMG")
-        if area == "occator":
-            from frames import occator_box
-            la0, la1, lo0, lo1 = occator_box()
-            (l1, l0), (s0, s1) = (ref_map.grid.to_pix([la0, la1], [lo0, lo1])[i].astype(int) for i in (0, 1))
-            crop = (l0, l1, s0, s1)
-        got = project(DATA / "fc" / f"{row['product']}.IMG", area, work, crop)
+        window = footprint_window(row, area, ref_map.grid)
+        if window is None:
+            return rec | {"status": "no overlap with the grid"}
+        got = project(DATA / "fc" / f"{row['product']}.IMG", area, work, window)
         if got is None:
             return rec | {"status": "no overlap with the grid"}
         arr, l0, s0 = got
@@ -169,7 +179,7 @@ def main() -> None:
                 pd.DataFrame(done).to_csv(idx, index=False)
                 print(k, "/", len(futs), flush=True)
     out = pd.DataFrame(done)
-    print(out[["product", "status", "dl", "ds", "residual_px", "corr"]].to_string() if a.only
+    print(out[out["product"] == a.only].T.to_string() if a.only
           else out["status"].str.slice(0, 60).value_counts().to_string())
 
 

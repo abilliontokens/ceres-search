@@ -53,13 +53,13 @@ def write_cube(arr: np.ndarray, out: Path, grid: Grid) -> Path:
     return out
 
 
-def map_file(grid: Grid, path: Path, bounds: bool = False) -> Path:
-    """Map template for the grid. The upper-left corner sits on a whole pixel, so cam2map output made
-    from this template lands on the same pixel lattice."""
-    la1, lo0 = grid.to_latlon(-0.5, -0.5)
-    la0, lo1 = grid.to_latlon(grid.shape[0] - 0.5, grid.shape[1] - 0.5)
+def map_file(grid: Grid, path: Path, window: tuple[int, int, int, int] | None = None) -> Path:
+    """Map template for the grid, optionally limited to (line0, line1, samp0, samp1)."""
+    l0, l1, s0, s1 = window or (0, 0, 0, 0)
+    la1, lo0 = grid.to_latlon(l0 - 0.5, s0 - 0.5)
+    la0, lo1 = grid.to_latlon(l1 - 0.5, s1 - 0.5)
     rng = (f"  MinimumLatitude = {float(la0)}\n  MaximumLatitude = {float(la1)}\n"
-           f"  MinimumLongitude = {float(lo0)}\n  MaximumLongitude = {float(lo1)}\n") if bounds else ""
+           f"  MinimumLongitude = {float(lo0)}\n  MaximumLongitude = {float(lo1)}\n") if window else ""
     path.write_text(
         "Group = Mapping\n  ProjectionName = SimpleCylindrical\n"
         f"  CenterLongitude = {grid.lon0}\n  TargetName = Ceres\n"
@@ -85,7 +85,7 @@ def shape_model(name: str, stride: int = 1) -> Path:
 
 def read_cube(path: Path) -> tuple[np.ndarray, dict]:
     """All bands as float32 (NaN for special pixels) plus the corner coordinates of a projected cube."""
-    raw = Path(f"{path}.bsq")
+    raw = path.with_name(path.stem + "_out.raw")  # isis2raw always writes a .raw file
     isis("isis2raw", from_=path, to=raw, bittype="32bit", endian="lsb", storageorder="bsq", stretch="none")
     text = isis("catlab", from_=path)
     dims = [int(re.search(rf"\b{k}\s*=\s*(\d+)", text).group(1)) for k in ("Bands", "Lines", "Samples")]
@@ -100,10 +100,11 @@ def read_cube(path: Path) -> tuple[np.ndarray, dict]:
 
 
 def offset_on(grid: Grid, info: dict) -> tuple[int, int]:
-    """(line, sample) of a projected cube's first pixel on the grid; fails if it is off the lattice."""
+    """(line, sample) of a projected cube's first pixel, rounded to the grid.
+
+    ISIS starts maps on whole multiples of the pixel size, the DLR grids on half pixels, so the
+    rounding leaves up to half a pixel for the registration step to remove."""
     m = grid.m_per_px
     line = grid.line0 - (info["UpperLeftCornerY"] / m - 0.5)
     samp = grid.samp0 + info["UpperLeftCornerX"] / m + 0.5
-    if abs(line - round(line)) > 0.02 or abs(samp - round(samp)) > 0.02:
-        raise IsisError(f"off the pixel lattice: {line} {samp}")
     return round(line), round(samp)
