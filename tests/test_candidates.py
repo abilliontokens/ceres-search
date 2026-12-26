@@ -64,6 +64,13 @@ def test_coarse_frames_need_three_matched_frames(tmp_path):
     assert list(run(too_coarse, tmp_path)[0]["tier"]) == ["B"]
 
 
+def test_sources_without_a_dtm_point_never_make_tier_a(tmp_path):
+    pair = [light("F1", 40.0, 100.0, 100, 100), light("F2", 40.0005, 100.0004, 700, 300)]
+    for s in pair:
+        s["on_dtm"] = False
+    assert list(run(pair, tmp_path)[0]["tier"]) == ["B"]
+
+
 def test_practice_frames_in_main_run_cannot_reach_tier_a(tmp_path):
     items = [light("P1", 40.0, 100.0, 100, 100, True), light("P2", 40.0, 100.0, 700, 300, True),
              light("F3", 10.0, 50.0)]

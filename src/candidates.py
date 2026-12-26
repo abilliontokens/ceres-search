@@ -84,7 +84,7 @@ SEAM_R = 0.5              # high-passed mosaic and frame must correlate this wel
 SHADOW_Z = -2.0           # shadow pixel: this many robust sigma below the crop median
 NIGHT_INC = 100.0         # plan 3.8: local incidence on the HAMO DTM
 # Lights Tier A (AuditPower, from practice false-source densities): the same DTM point in 2 frames both
-# <= LIGHT_FINE_M or 3 frames all <= LIGHT_MID_M; expected chance Tier A over the main frames 0.16 (k = 5).
+# <= LIGHT_FINE_M or 3 frames all <= LIGHT_MID_M; expected chance Tier A over the main frames 0.10 at k = 4 (0.16 at k = 5).
 # A plain 2-frame rule over all frames would expect 577 chance pairs (543 from XMO3 at 711 m/px).
 LIGHT_FINE_M = 60.0
 LIGHT_MID_M = 150.0
@@ -121,14 +121,14 @@ class Match:
 
 # Defaults from measured position errors. FC: relative SPICE error of two unregistered frames (Haulani
 # registration shifts, 818 frames, AuditPower) in coarser-frame px: p95 2.80, p99 3.53, p99.9 4.29, max 5.6,
-# plus about 0.5 px peak-pixel rounding, so 5 px. lights.py ground points on the HAMO DTM agree with ISIS
+# plus about 0.5 px peak-pixel rounding; Main fixed k = 4. lights.py ground points on the HAMO DTM agree with ISIS
 # phocube-on-DTM to 6 m (median); items without a DTM point stay on the ellipsoid (1.7 km median off at
 # night) and get height_km x tan(emission). Two detections at one detector spot (< 3 px) in one camera
 # are a hot pixel, not a repeat (FC21B0101119/0101121). VIR is scaled from FC by the angular pixel
 # (250 vs 93 microrad); VIR-to-FC alignment is not measured. Stack outputs are registered
 # (residual <= 0.57 grid px), positions in reduced px.
 MATCH = {
-    "lights": Match(radius_px=5.0, height_km=2.0, min_det_sep_px=3.0),
+    "lights": Match(radius_px=4.0, height_km=2.0, min_det_sep_px=3.0),
     "heat": Match(radius_px=2.0),
     "glints": Match(radius_px=2.0),
     "change": Match(),  # stack.py already merges blobs into places
@@ -338,8 +338,11 @@ def glint_frames(g: pd.DataFrame) -> int:
 
 
 def light_repeat(g: pd.DataFrame, m: Match) -> str | None:
-    """Tier A repeat of a light (AuditPower's rule): two directly matched sources in frames both
-    <= LIGHT_FINE_M, or three sources in three frames all <= LIGHT_MID_M, each pair matched."""
+    """Tier A repeat of a light: two directly matched sources in frames both <= LIGHT_FINE_M, or three
+    sources in three frames all <= LIGHT_MID_M, each pair matched. Only sources with a DTM ground point
+    count (no DTM point: grazing view or DTM gap, the position is not trusted; such matches stay Tier B)."""
+    if "on_dtm" in g:
+        g = g[g["on_dtm"].astype(bool)]
     fine = g[g["res_m"] <= LIGHT_FINE_M].reset_index(drop=True)
     if len(match_pairs(fine, m)[0]):
         return f"same ground point in 2 frames <= {LIGHT_FINE_M:g} m/px"
