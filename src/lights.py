@@ -184,12 +184,32 @@ def lamp_radiance(power_w: float, res_m: float, filt: int) -> float:
     return power_w / (2 * np.pi) / res_m**2 / BAND_NM.get(filt, 1.0)
 
 
-def inject(img, mask, res, sigma, filt, rng, n: int, smear=(0.0, 0.0)) -> list[dict]:
-    """Recall of n fakes per power: the lamp is added to a crop of the frame and searched for there."""
+def found_at(img, sigma, filt, smear, line_f: float, samp_f: float, res_m: float, power: float) -> list[dict]:
+    """Sources found within 3 px of a lamp of in-band power `power` added at (line_f, samp_f) to a crop of the
+    frame, in frame coordinates. Empty when the crop would leave the frame."""
     half = 15 + int(np.ceil(np.hypot(*smear) / 2))
-    streak = np.hypot(*smear) >= SMEAR_MIN_PX
+    line, samp = int(round(line_f)), int(round(samp_f))
+    if not (half <= line < img.shape[0] - half and half <= samp < img.shape[1] - half):
+        return []
     width = PSF_SIGMA[filt]
-    track = track_kernel(smear, width) if streak else None
+    crop = img[line - half : line + half + 1, samp - half : samp + half + 1].copy()
+    dy, dx = line_f - line, samp_f - samp
+    if np.hypot(*smear) >= SMEAR_MIN_PX:
+        track = track_kernel(smear, width)
+        shape = ndimage.shift(np.pad(track, half - len(track) // 2), (dy, dx), order=1)
+    else:
+        shape = psf(crop.shape, half + dy, half + dx, width)
+    crop += lamp_radiance(power, res_m, filt) * shape
+    near = np.zeros(crop.shape, bool)
+    near[half - 3 : half + 4, half - 3 : half + 4] = True
+    return [s | {"line": s["line"] + line - half, "samp": s["samp"] + samp - half}
+            for s in detect(crop, near, sigma, smear=smear, psf_sigma=width)]
+
+
+def inject(img, mask, res, sigma, filt, rng, n: int, smear=(0.0, 0.0)) -> list[dict]:
+    """Single-detection recall of n fakes per power at random night pixels (a description of the detector;
+    the limits come from steady lamps through the Tier A rule, see plant())."""
+    half = 15 + int(np.ceil(np.hypot(*smear) / 2))
     ok = ndimage.binary_erosion(mask, iterations=4)
     ok[: half + 1], ok[-half - 1 :], ok[:, : half + 1], ok[:, -half - 1 :] = False, False, False, False
     ll, ss = np.nonzero(ok)
@@ -199,17 +219,10 @@ def inject(img, mask, res, sigma, filt, rng, n: int, smear=(0.0, 0.0)) -> list[d
     for power in POWERS:
         for i in rng.choice(len(ll), size=min(n, len(ll)), replace=False):
             line, samp = int(ll[i]), int(ss[i])
-            crop = img[line - half : line + half + 1, samp - half : samp + half + 1].copy()
             dy, dx = rng.uniform(-0.5, 0.5, 2)
-            if streak:
-                shape = ndimage.shift(np.pad(track, half - len(track) // 2), (dy, dx), order=1)
-            else:
-                shape = psf(crop.shape, half + dy, half + dx, width)
-            crop += lamp_radiance(power, float(res[line, samp]), filt) * shape
-            near = np.zeros(crop.shape, bool)
-            near[half - 3 : half + 4, half - 3 : half + 4] = True
-            out.append({"power": power, "found": bool(detect(crop, near, sigma, smear=smear, psf_sigma=width)),
-                        "line": line, "samp": samp, "res": float(res[line, samp])})
+            hit = found_at(img, sigma, filt, smear, line + dy, samp + dx, float(res[line, samp]), power)
+            out.append({"power": power, "found": bool(hit), "line": line, "samp": samp,
+                        "res": float(res[line, samp])})
     return out
 
 
@@ -386,6 +399,8 @@ def process(row: dict, open_main: bool) -> dict:
                 rec["sources"] = sources
                 rng = np.random.default_rng(hash_mod(row["product"], 2**32))
                 rec["fakes"] = inject(img, mask, res, sigma, filt, rng, 1 if open_main else 10, smear)
+                rec["planted"] = plant(img, mask, g, sigma, filt, smear, work, on, row["product"],
+                                       planted_points(open_main))
     except Exception as e:  # recorded per frame; the report counts them and a rerun retries
         rec["status"] = f"error: {type(e).__name__}: {e}"[:300]
     finally:
@@ -409,11 +424,15 @@ def kept_frames() -> set[str]:
 
 
 def done(path: Path) -> bool:
-    return path.exists() and not json.loads(path.read_text())["status"].startswith("error")
+    if not path.exists():
+        return False
+    rec = json.loads(path.read_text())
+    return not rec["status"].startswith("error") and (rec["status"] != "ok" or "planted" in rec)
 
 
 def run(open_main: bool, workers: int, batch: int) -> None:
     df = night(open_main)
+    make_planted(open_main)
     where = OUT / ("main" if open_main else "practice")
     todo = [r for r in df.to_dict("records") if not done(where / f"{r['product']}.json")]
     print(f"{len(df)} frames, {len(todo)} to do", flush=True)
@@ -512,8 +531,8 @@ def summary(records: list[dict], hot: dict[str, set[int]]) -> tuple[dict, pd.Dat
                            **g.groupby("power")["found"].mean().round(3).to_dict()}
                   for c, g in f.groupby(key)}
             for key in ("filter", "m_px", "exposure_ms", "smear_px")},
-        "limits": {str(p): clustered_limit(g["found"], g["product"]) for p, g in f.groupby("power")},
-        "limits_by_pixel_class": {str(c): {str(p): clustered_limit(gp["found"], gp["product"])
+        "single_detection_limits": {str(p): clustered_limit(g["found"], g["product"]) for p, g in f.groupby("power")},
+        "single_detection_limits_by_pixel_class": {str(c): {str(p): clustered_limit(gp["found"], gp["product"])
                                            for p, gp in g.groupby("power")} for c, g in f.groupby("m_px")},
     }
     return out, pd.DataFrame(cands)
@@ -543,6 +562,7 @@ def report(open_main: bool) -> dict:
     hot = hot_pixels(load_records("practice"))  # hot pixels come from the practice run only
     main_recs = [r for r in records if not (open_main and r.get("practice"))]
     out, cands = summary(main_recs, hot)
+    out["tier_a"] = tier_a(main_recs, hot, open_main)
     out = {"set": kind, "hot_pixels": {k: len(v) for k, v in hot.items()}} | out
     OUT.mkdir(parents=True, exist_ok=True)
     cands.to_csv(OUT / f"candidates_{kind}.csv", index=False)
@@ -556,13 +576,250 @@ def report(open_main: bool) -> dict:
     return out
 
 
+# --- steady lamps and the Tier A repeat rule -----------------------------------------------------------
+
+FOV_R_DEG = 3.08  # radius of the circle with the area of the camera's 5.46 x 5.46 deg field
+AREA_SAMPLES = {"ceres": 20000, "ahuna_box": 4000, "ahuna_region": 4000, "occator_crater": 4000}
+
+
+def area_points(area: str, n: int, rng) -> tuple[np.ndarray, np.ndarray]:
+    """n points uniform on the sphere over an area: 'ceres', 'ahuna_box', 'ahuna_region' (within 300 km of
+    Ahuna, outside the box) or 'occator_crater'."""
+    def box(b, k):
+        lat = np.degrees(np.arcsin(rng.uniform(np.sin(np.radians(b[0])), np.sin(np.radians(b[1])), k)))
+        return lat, (b[2] + rng.uniform(0, (b[3] - b[2]) % 360.0, k)) % 360.0
+    if area == "ceres":
+        return box((-90.0, 90.0, 0.0, 360.0), n)
+    if area == "ahuna_box":
+        return box(AREAS["ahuna"], n)
+    if area == "occator_crater":
+        return box(OCCATOR_CRATER, n)
+    lat, lon = np.empty(0), np.empty(0)
+    while len(lat) < n:  # cap around Ahuna, then drop the box
+        a = np.arccos(rng.uniform(np.cos(REGION_KM / R_KM), 1.0, n))
+        az = rng.uniform(0, 2 * np.pi, n)
+        c = unit(*AHUNA_LATLON)
+        e = np.cross([0.0, 0.0, 1.0], c); e /= np.linalg.norm(e)
+        nn = np.cross(c, e)
+        v = np.cos(a)[:, None] * c + np.sin(a)[:, None] * (np.cos(az)[:, None] * e + np.sin(az)[:, None] * nn)
+        la, lo = np.degrees(np.arcsin(v[:, 2])), np.degrees(np.arctan2(v[:, 1], v[:, 0])) % 360.0
+        keep = ~in_box(la, lo, AREAS["ahuna"])
+        lat, lon = np.r_[lat, la[keep]], np.r_[lon, lo[keep]]
+    return lat[:n], lon[:n]
+
+
+def seeing_frames(frames: pd.DataFrame, lat: np.ndarray, lon: np.ndarray) -> pd.DataFrame:
+    """(point, frame) pairs where a frame sees the point at night: inside the frame's field (circle of equal
+    area around the frame centre, from the index), sphere incidence > 100 and emission < 80 deg, and the plan's
+    night cut at the point (local incidence on the HAMO DTM, smoothed to the frame's pixel, > 100 deg; the
+    function candidates.py applies to every light). Metadata and DTM only, no pixels."""
+    from candidates import night_rule
+
+    p = unit(lat, lon).T * R_KM
+    rows = []
+    for k, r in enumerate(frames.itertuples()):
+        s = unit(r.sc_lat, r.sc_lon) * r.center_km
+        v0 = unit(r.lat_c, r.lon_c) * R_KM - s
+        v0 /= np.linalg.norm(v0)
+        d = p - s
+        dist = np.linalg.norm(d, axis=1)
+        nrm = p / R_KM
+        ok = ((d @ v0) / dist >= np.cos(np.radians(FOV_R_DEG))) \
+            & (-(d * nrm).sum(1) / dist > np.cos(np.radians(MAX_EMI))) \
+            & (nrm @ unit(r.sun_lat, r.sun_lon) < np.cos(np.radians(MIN_INC)))
+        for i in np.flatnonzero(ok):
+            rows.append((i, k, r.product, r.m_px, lat[i], lon[i], r.sun_lat, r.sun_lon))
+    df = pd.DataFrame(rows, columns=["point", "frame", "product", "res_m", "lat", "lon", "sun_lat", "sun_lon"])
+    if len(df):
+        df = df[night_rule(df.lat, df.lon, df.res_m, df.sun_lat, df.sun_lon)]
+    return df.reset_index(drop=True)
+
+
+def covered(seen: pd.DataFrame, n_points: int) -> np.ndarray:
+    """Points that enough frames see at night for the Tier A rule: 2 frames <= 60 m/px or 3 <= 150 m/px."""
+    from candidates import LIGHT_FINE_M, LIGHT_MID_M
+
+    fine = np.bincount(seen.loc[seen.res_m <= LIGHT_FINE_M, "point"], minlength=n_points)
+    mid = np.bincount(seen.loc[seen.res_m <= LIGHT_MID_M, "point"], minlength=n_points)
+    return (fine >= 2) | (mid >= 3)
+PLANTED = 400  # steady lamp ground points per set (practice) or per area (main)
+GROUND = 35.0  # a ground point counts as seen here when it lies within this many km of the frame centre
+
+
+def planted_path(open_main: bool) -> Path:
+    return OUT / f"planted_{'main' if open_main else 'practice'}.csv"
+
+
+def make_planted(open_main: bool) -> pd.DataFrame:
+    """Steady lamps at fixed ground points, saved once. Practice: points seen at night by at least two
+    practice frames (the practice frames never meet the <= 60 m/px pair, so their Tier A recall is read with
+    the relaxed matching rule). Main: covered points (Tier A geometry) in each area."""
+    path = planted_path(open_main)
+    if path.exists():
+        return pd.read_csv(path)
+    frames = night(open_main)
+    rng = np.random.default_rng(20261226)
+    out = []
+    if open_main:
+        for area in AREA_SAMPLES:
+            lat, lon = area_points(area, 25000 if area == "ceres" else 8000, rng)
+            seen = seeing_frames(frames, lat, lon)
+            cov = set(np.flatnonzero(covered(seen, len(lat))).tolist())
+            for i in sorted(cov)[:PLANTED]:
+                out.append({"area": area, "lat": lat[i], "lon": lon[i]})
+    else:
+        lat, lon = area_points("ceres", 40000, rng)
+        seen = seeing_frames(frames, lat, lon)
+        seen = seen[~blind_mask(seen.lat.to_numpy(), seen.lon.to_numpy())]
+        n = seen.groupby("point")["frame"].nunique()
+        for i in n[n >= 2].index.tolist()[:PLANTED]:
+            out.append({"area": "practice", "lat": lat[i], "lon": lon[i]})
+    df = pd.DataFrame(out, columns=["area", "lat", "lon"]).reset_index(names="point")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(path, index=False)
+    print(f"planted {len(df)} steady lamps", flush=True)
+    return df
+
+
+def planted_points(open_main: bool) -> pd.DataFrame:
+    path = planted_path(open_main)
+    return pd.read_csv(path) if path.exists() else pd.DataFrame(columns=["point", "area", "lat", "lon"])
+
+
+def spice_error(rng) -> tuple[float, float]:
+    """SPICE ground error in frame pixels: the Haulani registration shifts (data/proj/haulani, measured
+    shifts in metres over the frame pixel), drawn with a random direction. Planting at the exact SPICE
+    geometry would match too easily, because the reported ground points carry this error."""
+    idx = DATA / "proj" / "haulani" / "index.csv"
+    d = pd.read_csv(idx)
+    d = d[d.status == "ok"]
+    s = np.hypot(d.dl, d.ds) * 32.0 / d.m_px
+    v = float(s.iloc[rng.integers(len(s))])
+    a = rng.uniform(0, 2 * np.pi)
+    return v * np.cos(a), v * np.sin(a)
+
+
+def plant(img, mask, g, sigma, filt, smear, work, on, product, points: pd.DataFrame) -> list[dict]:
+    """Steady lamps of every tested power at the planted ground points this frame sees at night. The lamp
+    position is the pixel whose ellipsoid point lies on the line of sight to the ground point; the injection
+    is displaced by the frame's SPICE error (spice_error), as every reported ground point is. Detections are
+    kept with their DTM ground point."""
+    if not len(points):
+        return []
+    row = select_night().set_index("product").loc[product]
+    near = points[gc_km(points.lat, points.lon, row.lat_c, row.lon_c) < GROUND].reset_index(drop=True)
+    if not len(near):
+        return []
+    sc, radii = view(work / "a.cub", work, on)
+    rng = np.random.default_rng(hash_mod(product, 2**31))
+    err = spice_error(rng)
+    val = np.isfinite(g["lat"]) & np.isfinite(g["lon"])
+    ll, ss = np.nonzero(val)
+    v = unit(g["lat"][val], g["lon"][val])
+    xs = unit(near.lat.to_numpy(), near.lon.to_numpy())
+    out = []
+    for k, p in enumerate(xs):
+        gp = p * (R_KM + terrain(np.array([p * R_KM]))[3][0] / 1000.0)
+        d = (gp - sc) / np.linalg.norm(gp - sc)
+        den = (d / radii) ** 2
+        b = (gp * d / den).sum()
+        c_ = ((gp ** 2) / den).sum() - 1.0
+        disc = b * b - c_
+        if disc < 0:
+            continue
+        q = gp + d * (-b + np.sqrt(disc))
+        r = np.linalg.norm(q)
+        la_q, lo_q = np.degrees(np.arcsin(q[2] / r)), np.degrees(np.arctan2(q[1], q[0])) % 360.0
+        dst = (la_q - g["lat"][val]) ** 2 + (((lo_q - g["lon"][val] + 180) % 360 - 180)
+                                             * np.cos(np.radians(la_q))) ** 2
+        m = int(np.argmin(dst))
+        line, samp = int(ll[m]), int(ss[m])
+        if not mask[line, samp] or dst[m] > 4:
+            continue
+        res_m = float(g["res"][line, samp])
+        for power in POWERS:
+            for h in found_at(img, sigma, filt, smear, line + err[0], samp + err[1], res_m, power):
+                at = h["line"], h["samp"]
+                la_d, lo_d, h_d = on_dtm(sc, radii, float(g["lat"][at]), float(g["lon"][at]))
+                out.append({"point": int(near.point[k]), "power": power, "frame": product,
+                            "line": at[0], "samp": at[1], "res_m": res_m, "lat": la_d, "lon": lo_d,
+                            "h_m": h_d, "z": h["z"], "flux": h["flux"], "sunlit": False})
+    return out
+
+
+def tier_a(records: list[dict], hot: dict[str, set[int]], open_main: bool) -> dict:
+    """Steady-lamp recall through the Tier A rule, per power and area, with limits (limits.limit, ground
+    points as trials; see clustered_limit). Detections pass the same cuts as real ones: hot pixels, the
+    shadow ray, and candidates.night_rule at the DTM point. The practice frames never meet the Tier A
+    geometry, so there the matching is read with the relaxed rule "matched in any two frames"."""
+    from candidates import MATCH, light_repeat, match_pairs, night_rule
+    pts = planted_points(open_main)
+    rows = [h | {"camera": r["product"][:3]} for r in records for h in r.get("planted", [])]
+    df = pd.DataFrame(rows, columns=["point", "power", "frame", "line", "samp", "res_m", "lat", "lon", "h_m",
+                                     "z", "flux", "camera", "sunlit"])
+    if len(df):
+        sun = select_night().set_index("product")[["sun_lat", "sun_lon"]]
+        df = df.assign(sun_lat=df["frame"].map(sun.sun_lat), sun_lon=df["frame"].map(sun.sun_lon),
+                       on_dtm=np.isfinite(df.lat), parallax_emi=0.0)
+        df = df[np.isfinite(df.lat) & night_rule(df.lat, df.lon, df.res_m, df.sun_lat, df.sun_lon)]
+        df = df[[not near_hot(int(h.line), int(h.samp), hot[h.camera], 1024) for h in df.itertuples()]]
+    m = MATCH["lights"]
+    seen_frames = {int(p): len(set(g["frame"])) for p, g in (df.groupby("point") if len(df) else [])}
+    out = {"planted_points": int(len(pts)), "points_seen": int(len(seen_frames)), "areas": {}}
+    for area, gp in pts.groupby("area"):
+        sub = df[df.point.isin(gp.point)] if len(df) else df
+        by_power = {}
+        for power in POWERS:
+            s = sub[sub.power == power] if len(sub) else sub
+            found = set()
+            for point, g in (s.groupby("point") if len(s) else []):
+                if open_main:
+                    ok = light_repeat(g, m) is not None
+                else:
+                    ok = len(match_pairs(g, m)[0]) > 0
+                if ok:
+                    found.add(int(point))
+            planted = [int(p) for p in gp.point]
+            by_power[str(power)] = limit(len(found), len(planted)) | {"tier_a_points": len(found)}
+        out["areas"][area] = {"points": int(len(gp)), "by_power": by_power}
+    out["rule"] = ("Tier A: matched in >= 2 frames both <= 60 m/px or >= 3 frames all <= 150 m/px "
+                   "(k = 4 x coarser pixel, detector separation >= 3 px, night_rule and shadow ray pass)")
+    return out
+
+
+def coverage() -> dict:
+    """Share of each area that the night frames can bring to Tier A, for the practice frames and for the main
+    frames (metadata and DTM only, so it needs no opening of the main set). Practice ground excludes the
+    closed areas."""
+    nd = select_night()
+    out = {}
+    for name, frames in (("practice", nd[nd["practice"]]), ("main", nd[~nd["practice"]])):
+        frames = frames[frames["m_px"] <= 150.0].reset_index(drop=True)  # coarser frames never count for Tier A
+        rng = np.random.default_rng(20261226)
+        out[name] = {"frames": len(frames)}
+        for area, n in AREA_SAMPLES.items():
+            lat, lon = area_points(area, n, rng)
+            cov = covered(seeing_frames(frames, lat, lon), n)
+            if name == "practice":
+                cov &= ~blind_mask(lat, lon)
+            out[name][area] = {"points": n, "covered": int(cov.sum()), "share": round(float(cov.mean()), 4),
+                               "share_low95": limit(int(cov.sum()), n)["recall_low95"]}
+    path = ROOT / "results" / "lights_coverage.json"
+    path.write_text(json.dumps(out, indent=1))
+    print(json.dumps(out, indent=1))
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Night-side point sources (plan 3.8)")
-    ap.add_argument("cmd", choices=["run", "report"])
+    ap.add_argument("cmd", choices=["run", "report", "coverage"])
     ap.add_argument("--open-main", action="store_true", help="work on the main sample (only after the freeze)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--batch", type=int, default=500)
     a = ap.parse_args()
+    if a.cmd == "coverage":
+        coverage()
+        return
     if a.cmd == "run":
         run(a.open_main, a.workers, a.batch)
     report(a.open_main)
