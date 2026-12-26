@@ -1,0 +1,14 @@
+.env
+.venv/
+data/
+review/sheets/
+logs/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.parquet
+*.npy
+*.IMG
+*.cub
+*.tif
+models/
