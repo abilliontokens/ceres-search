@@ -2,9 +2,33 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from lights import BAND_NM, PSF_SIGMA, detect, lamp_radiance, psf, track_kernel  # noqa: E402
+from lights import BAND_NM, DTM, PSF_SIGMA, detect, lamp_radiance, on_dtm, psf, sunlit, track_kernel, unit  # noqa: E402
+
+needs_dtm = pytest.mark.skipif(not DTM.exists(), reason="HAMO DTM not downloaded")
+
+
+@needs_dtm
+def test_ground_point_on_the_dtm_moves_along_the_line_of_sight():
+    radii = np.array([482.0, 482.0, 446.0])
+    lat, lon = 10.0, 30.0
+    # straight overhead: the terrain point keeps its latitude and longitude
+    la, lo, h = on_dtm(unit(lat, lon) * 900.0, radii, lat, lon)
+    assert abs(la - lat) < 0.01 and abs(lo - lon) < 0.01 and np.isfinite(h)
+    # seen obliquely from the east: terrain below the ellipsoid lies further from the spacecraft (west)
+    sc = unit(lat, lon + 60.0) * 900.0
+    la2, lo2, h2 = on_dtm(sc, radii, lat, lon)
+    r_ell = 1 / np.sqrt(((unit(lat, lon) / radii) ** 2).sum())
+    assert (lo2 - lon) * np.sign(470.0 + h2 / 1000 - r_ell) > 0
+
+
+@needs_dtm
+def test_sunlit_follows_the_sun():
+    la, lo, h = on_dtm(unit(0.0, 100.0) * 900.0, np.array([482.0, 482.0, 446.0]), 0.0, 100.0)
+    assert sunlit(la, lo, h, 0.0, 100.0)  # Sun overhead
+    assert not sunlit(la, lo, h, 0.0, 280.0)  # Sun on the far side
 
 
 def frame(seed=0):

@@ -227,15 +227,14 @@ def dtm():
     return read_map(DTM)
 
 
-def on_dtm(sc_km: np.ndarray, radii_km: np.ndarray, lat: float, lon: float,
-           reach_km: float = 60.0, step_km: float = 0.02) -> tuple[float, float, float]:
-    """(lat, lon, height in m above the 470 km sphere) where the line of sight from the spacecraft through the
-    ellipsoid point (lat, lon) first meets the HAMO DTM; NaN when it does not within reach_km of that point."""
-    d = np.array([np.cos(np.radians(lat)) * np.cos(np.radians(lon)),
-                  np.cos(np.radians(lat)) * np.sin(np.radians(lon)), np.sin(np.radians(lat))])
-    p = d / np.sqrt(((d / radii_km) ** 2).sum())
-    u = (p - sc_km) / np.linalg.norm(p - sc_km)
-    x = p + np.arange(-reach_km, reach_km, step_km)[:, None] * u
+def unit(lat, lon) -> np.ndarray:
+    la, lo = np.radians(lat), np.radians(lon)
+    return np.array([np.cos(la) * np.cos(lo), np.cos(la) * np.sin(lo), np.sin(la)])
+
+
+def terrain(x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """(lat, lon, |x| minus the HAMO DTM radius in km, DTM height in m) for body-fixed points x [n, 3] in km.
+    Missing DTM cells count as the 470 km sphere."""
     r = np.linalg.norm(x, axis=1)
     la, lo = np.degrees(np.arcsin(x[:, 2] / r)), np.degrees(np.arctan2(x[:, 1], x[:, 0])) % 360.0
     m = dtm()
@@ -243,8 +242,18 @@ def on_dtm(sc_km: np.ndarray, radii_km: np.ndarray, lat: float, lon: float,
     line = np.clip(np.round(line).astype(int), 0, m.grid.shape[0] - 1)
     samp = np.round(samp).astype(int) % m.grid.shape[1]
     h = m.data[line, samp].astype(float)
-    h[h == m.missing] = np.nan
-    above = r - (R_KM + h / 1000.0)
+    h[h == m.missing] = 0.0
+    return la, lo, r - (R_KM + h / 1000.0), h
+
+
+def on_dtm(sc_km: np.ndarray, radii_km: np.ndarray, lat: float, lon: float,
+           reach_km: float = 60.0, step_km: float = 0.02) -> tuple[float, float, float]:
+    """(lat, lon, height in m above the 470 km sphere) where the line of sight from the spacecraft through the
+    ellipsoid point (lat, lon) first meets the HAMO DTM; NaN when it does not within reach_km of that point."""
+    d = unit(lat, lon)
+    p = d / np.sqrt(((d / radii_km) ** 2).sum())
+    u = (p - sc_km) / np.linalg.norm(p - sc_km)
+    la, lo, above, h = terrain(p + np.arange(-reach_km, reach_km, step_km)[:, None] * u)
     k = np.flatnonzero((above[:-1] > 0) & (above[1:] <= 0))
     if not len(k):
         return np.nan, np.nan, np.nan
@@ -252,6 +261,15 @@ def on_dtm(sc_km: np.ndarray, radii_km: np.ndarray, lat: float, lon: float,
     f = above[k] / (above[k] - above[k + 1])
     return float(la[k] + f * (la[k + 1] - la[k])), float(lo[k] + f * ((lo[k + 1] - lo[k] + 180) % 360 - 180)) % 360.0, \
         float(h[k])
+
+
+def sunlit(lat: float, lon: float, h_m: float, sun_lat: float, sun_lon: float,
+           reach_km: float = 500.0, step_km: float = 0.05) -> bool:
+    """True when nothing on the HAMO DTM blocks the line from the ground point to the Sun (direction of the
+    sub-solar point): a peak or crater rim still in sunlight past the ellipsoid terminator, not a lamp."""
+    p = unit(lat, lon) * (R_KM + h_m / 1000.0 + 0.01)
+    _, _, above, _ = terrain(p + np.arange(step_km, reach_km, step_km)[:, None] * unit(sun_lat, sun_lon))
+    return bool((above > 0).all())
 
 
 def view(cube: Path, work: Path, on: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -455,15 +473,19 @@ def classes(r: dict) -> dict[str, str]:
 
 def summary(records: list[dict], hot: dict[str, set[int]]) -> tuple[dict, pd.DataFrame]:
     ok = [r for r in records if r["status"] == "ok"]
+    sun = select_night().set_index("product")[["sun_lat", "sun_lon"]]
     cands, fakes, n_hot = [], [], 0
     for r in ok:
         cam = r["product"][:3]
         for s in r["sources"]:
             if near_hot(s["line"], s["samp"], hot[cam], 1024):
                 n_hot += 1
-            else:
-                cands.append({"product": r["product"], "time": r["time"], "filter": r["filter"],
-                              "exposure_ms": r["exposure_ms"], **s})
+                continue
+            lit = None
+            if np.isfinite(s.get("lat_dtm", np.nan)):
+                lit = sunlit(s["lat_dtm"], s["lon_dtm"], s["h_dtm_m"], *sun.loc[r["product"]])
+            cands.append({"product": r["product"], "time": r["time"], "filter": r["filter"],
+                          "exposure_ms": r["exposure_ms"], **s, "sunlit": lit})
         cl = classes(r)
         for f in r["fakes"]:
             found = f["found"] and not near_hot(f["line"], f["samp"], hot[cam], 1024)
@@ -478,6 +500,7 @@ def summary(records: list[dict], hot: dict[str, set[int]]) -> tuple[dict, pd.Dat
         "closed_night_pixels_masked": int(sum(r.get("n_closed", 0) for r in records)),
         "sources_dropped_hot": n_hot,
         "sources": len(cands),
+        "sources_sunlit_terrain": int(sum(c["sunlit"] is True for c in cands)),
         "frames_with_a_source": int((per_frame > 0).sum()),
         "sources_per_frame_mean": float(per_frame.mean()) if len(ok) else None,
         "sources_per_frame_median": float(np.median(per_frame)) if len(ok) else None,
