@@ -35,6 +35,8 @@ tmux new-session -d -s phase5 'cd ~/et-study/ceres-search && src/run_phase5.sh >
 ```
 
 Follow it with `tail -f logs/phase5.log`, `src/run_phase5.sh status` and `src/jobs.sh status`.
+`src/run_phase5.sh graph` prints the 33 steps, their memory caps, what each waits for and the
+launch waves, without the tag check and without running or opening anything.
 Do **not** use `src/jobs.sh stop all`: it stops every `cs-` session. Stop one step by name, or
 stop the script by killing the `phase5` tmux session (the running jobs keep going; restart the
 script and it picks them up).
@@ -47,8 +49,13 @@ What the script does:
 - Runs the tests on the exact tagged code first. If they fail, no main run starts.
 - Launches every step through `src/jobs.sh run <name> <mem> -- ...` (tmux session `cs-<name>`,
   systemd scope with that memory cap, log `logs/<name>.console`), at most 2 at a time, waiting
-  while `MemAvailable < 8 GB`, and only after the step it depends on finished **and passed its
-  check** (`logs/phase5/<name>.ok`).
+  while `MemAvailable < 8 GB`, and only after every step it waits for finished **and passed its
+  check** (`logs/phase5/<name>.ok`). A waits-for entry written `?step` is optional: that step only
+  has to have finished, passed or not: passed, failed on both attempts, or blocked for good because
+  a step it needs failed on both attempts (`status` shows it as `dead`). Only `caradio` uses this,
+  for the three Ceres radio routes, any of which can fail for reasons outside the study (no CASDA
+  login, a remote service down). A failed optional step still shows in the final `INCOMPLETE` list
+  and the script exits 2, even though everything that waited on it ran.
 - A job killed for outgrowing its cap leaves its tmux session and a console log with no `exit=` line;
   the script counts that as a failure and retries the unfinished steps once. Every job is
   resumable (per-frame/per-cube/per-batch files), so a retry only redoes what was in flight.
@@ -241,11 +248,14 @@ the same run.
   (`preregistration.md` §7), so 5G still reports catalogue limits for the 11 snapshots, VLASS limits
   for its 4, and a RACS-mid1 catalogue limit for snapshot 2. If the login appears later, run
   `src/jobs.sh start radio` and then `candidates.py radio --area global --open-main` again.
-- **A gap to know about:** `candidates.py radio` reads only `results/radio_images.csv` and
-  `results/radio_ceres_catalogue.csv` (`candidates.py radio_items`). The VLASS and RACS-mid1 Ceres
-  measurements get no tier row from this run; their limits are the numbers in
-  `results/radio_vlass_measured.csv` and `results/radio_racsmid_all.csv` themselves. Reported to
-  the candidates owner, not fixed here.
+- **Tiering of all routes:** `candidates.py radio` reads `results/radio_images.csv`,
+  `results/radio_ceres_catalogue.csv`, `results/radio_vlass_measured.csv` and
+  `results/radio_racsmid_all.csv` (Candidates, commit `a836ee7`), whichever exist. So `caradio`
+  waits until `rcat`, `rvmeasure` and `rracsmid` have all finished, passed or not (failed twice, or
+  blocked because `rsearch`, `rvsearch` or `rtable` failed twice): a failed catalogue route
+  (expected without the login) does not stop the VLASS route, the only Ceres route that can reach
+  Tier A without CASDA, from being tiered. No other step reads an ASKAP image output, so no other
+  step needs this rule.
 
 ### Candidates and cut-flows
 
@@ -254,9 +264,16 @@ the same run.
 | `calights` | `python src/candidates.py lights --area global --open-main` | `lightsmain` |
 | `caheat` | `python src/candidates.py heat --area global --open-main` | `heatmain` |
 | `cagamma` | `python src/candidates.py gamma --area global --open-main` | `gammamain` |
-| `caradio` | `python src/candidates.py radio --area global --open-main` | `rcat` |
-| `cachange`, `caglint`, `cacolour` | `python src/candidates.py change|glints|colour --area ahuna --open-main` | `stcolour`, then one after the other |
-| `cachangeo`, `caglinto` | `python src/candidates.py change|glints --area occator --open-main` | `stglinto`, then one after the other |
+| `caradio` | `python src/candidates.py radio --area global --open-main` | `?rcat`, `?rvmeasure`, `?rracsmid` (each passed, failed twice, or dead) |
+| `cachange`, `caglint`, `cacolour` | `python src/candidates.py change|glints|colour --area ahuna --open-main` | `stchange`, `stglint`, `stcolour` respectively |
+| `cachangeo`, `caglinto` | `python src/candidates.py change|glints --area occator --open-main` | `stchangeo`, `stglinto` respectively |
+
+Any of these may overlap, streams of one area included: `candidates.py` merges each stream into
+`summary.json` under a lock (commits `4f1ca40`, `bd2dbca`), so each step waits only for the run
+that writes its own input. (The `stack.py` steps stay chained, for their own reason above.) The `caradio`
+check additionally requires `cutflow_radio.csv` to name every Ceres route file that exists
+(`radio_images.csv`, `radio_ceres_catalogue.csv`, `radio_vlass_measured.csv`,
+`radio_racsmid_all.csv`) and at least one, and logs which routes the tiers were built from.
 
 All at 6G. Times from practice, all on 2026-12-26: heat 1.8 and 1.9 min (`cs-candheat`),
 gamma 0.2 min with 2.5 min of CPU (`cs-candgamma`), change 10.4 min with 29 min of CPU

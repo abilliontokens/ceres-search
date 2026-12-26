@@ -3,11 +3,15 @@
 #
 #   src/run_phase5.sh            start (and watch; resumable)
 #   src/run_phase5.sh status     print the step table and what is done/failed
+#   src/run_phase5.sh graph      print the dependency graph and launch waves; runs nothing, opens nothing
 #
 # It refuses unless the tag prereg-freeze-v1 exists and the code under src/ is exactly the
 # code of that tag (no edited, staged or extra files except __pycache__). It launches at most
-# 2 jobs at once, waits while MemAvailable < 8 GB, and runs a step only when the step it
-# depends on finished and passed its check. It never stops a job. Re-running it skips the
+# 2 jobs at once, waits while MemAvailable < 8 GB, and runs a step only when every step it
+# waits for has passed its check. A waits-for entry written '?step' is optional: it only has to
+# have finished, passed or not: passed, failed on both attempts, or blocked for good because a
+# step it needs failed on both attempts (used for the radio routes, which can fail without a
+# CASDA login or a remote service). It never stops a job. Re-running it skips the
 # steps already passed (markers in logs/phase5/*.ok) and retries the rest, so a job killed for
 # using too much RAM restarts under its cap. A live cs-<step> session with that name is taken
 # as this step already running and is waited on, not relaunched.
@@ -22,7 +26,7 @@ TAG=prereg-freeze-v1
 S=logs/phase5
 mkdir -p "$S"
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# //'; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# //'; }
 
 gate() {
   local why=0
@@ -85,12 +89,15 @@ def rvsearch 2G p5tests    "$N $P src/radio_public.py vlass-search"             
 def rvmeasure 2G rvsearch  "$N $P src/radio_public.py vlass-measure --open-main"                  'fresh results/radio_vlass_measured.csv; grep -q "^Ceres," results/radio_vlass_measured.csv'
 def rtable   2G p5tests    "curl -L --fail -C - -o /tmp/racs_mid_td.fits https://data.csiro.au/dap/ws/v2/collections/60982/data/67386675" '[ -s /tmp/racs_mid_td.fits ]'
 def rracsmid 2G rtable     "$N $P src/radio_public.py racsmid --table /tmp/racs_mid_td.fits --open-main" 'fresh results/radio_racsmid_all.csv; grep -qi ceres results/radio_racsmid_all.csv'
-# Candidates and cut-flows (Phase 7 tables for the machine streams). Steps of one area are chained:
-# they all rewrite results/main/candidates/<area>/summary.json, so they must not run together.
+# Candidates and cut-flows (Phase 7 tables for the machine streams). candidates.py merges each stream
+# into summary.json under a lock (4f1ca40, bd2dbca), so any streams, of one area or not, may overlap:
+# each step waits only for the run that writes its own input. caradio waits for all three Ceres radio
+# routes to finish, pass or fail: rcat (catalogue), rvmeasure (VLASS), rracsmid (RACS-mid1); a failed
+# route is simply absent from its inputs.
 def calights 6G lightsmain "$N $P src/candidates.py lights --area global --open-main"             'cchk global lights'
 def caheat   6G heatmain   "$N $P src/candidates.py heat --area global --open-main"               'cchk global heat'
 def cagamma  6G gammamain  "$N $P src/candidates.py gamma --area global --open-main"              'cchk global gamma'
-def caradio  6G rcat       "$N $P src/candidates.py radio --area global --open-main"              'cchk global radio'
+def caradio  6G ?rcat,?rvmeasure,?rracsmid "$N $P src/candidates.py radio --area global --open-main" 'cchk global radio && rchk'
 def cachange 6G stchange   "$N $P src/candidates.py change --area ahuna --open-main"              'cchk ahuna change'
 def caglint  6G stglint    "$N $P src/candidates.py glints --area ahuna --open-main"              'cchk ahuna glints'
 def cacolour 6G stcolour   "$N $P src/candidates.py colour --area ahuna --open-main"              'cchk ahuna colour'
@@ -102,7 +109,41 @@ jkey() { $P -c "import json,sys; d=json.load(open(sys.argv[2])); assert sys.argv
 cchk() { local a=$1 s=$2
   fresh "results/main/candidates/$a/tiers_$s.csv" && fresh "results/main/candidates/$a/cutflow_$s.csv" &&
   ! grep -A3 -E "\"$s\": *\{$" "results/main/candidates/$a/summary.json" | grep -q '"status"'; }
-export STAMP; export -f fresh jkey cchk 2>/dev/null || true
+# Radio tiers: the cut-flow's "inputs present" must name every Ceres route file that exists, and at least one.
+rchk() { local cf=results/main/candidates/global/cutflow_radio.csv f n=0
+  for f in radio_images.csv radio_ceres_catalogue.csv radio_vlass_measured.csv radio_racsmid_all.csv; do
+    [ -f "results/$f" ] || continue
+    grep -q "$f" "$cf" || { echo "cutflow_radio.csv does not name results/$f" >&2; return 1; }; n=$((n + 1))
+  done
+  [ "$n" -gt 0 ] || { echo "no radio route produced a Ceres file" >&2; return 1; }
+  echo "radio tiers built from $n route file(s):"; grep -oE 'radio_[a-z_]+\.csv' "$cf" | sort -u; }
+export STAMP; export -f fresh jkey cchk rchk 2>/dev/null || true
+
+tries_of() { cat "$S/$1.tries" 2>/dev/null || echo 0; }
+# dead: failed on both attempts, or one of its hard waits-for is dead, so it can never run
+dead() { local d; { [ -f "$S/$1.failed" ] && [ "$(tries_of "$1")" -ge 2 ]; } && return 0
+  [ "${DEP[$1]}" = - ] && return 1
+  for d in ${DEP[$1]//,/ }; do [ "${d#\?}" = "$d" ] && dead "$d" && return 0; done; return 1; }
+# a waits-for list is met when every hard step passed and every '?step' passed or is dead
+deps_ok() { local d; [ "$1" = - ] && return 0
+  for d in ${1//,/ }; do
+    if [ "${d#\?}" != "$d" ]; then d=${d#\?}; done_ok "$d" || dead "$d" || return 1
+    else done_ok "$d" || return 1; fi
+  done; }
+graph() {
+  declare -A wave; local s d w changed=1
+  for s in "${STEPS[@]}"; do wave[$s]=0; done
+  while [ "$changed" = 1 ]; do changed=0
+    for s in "${STEPS[@]}"; do [ "${DEP[$s]}" = - ] && continue
+      for d in ${DEP[$s]//,/ }; do d=${d#\?}; w=$(( ${wave[$d]} + 1 ))
+        [ "$w" -gt "${wave[$s]}" ] && { wave[$s]=$w; changed=1; }; done; done; done
+  echo "# step  mem  waits-for ('?' = optional: passed, failed twice, or blocked by a failure)  command"
+  local max=0; for s in "${STEPS[@]}"; do [ "${wave[$s]}" -gt "$max" ] && max=${wave[$s]}; done
+  for w in $(seq 0 "$max"); do echo "wave $w"
+    for s in "${STEPS[@]}"; do [ "${wave[$s]}" = "$w" ] &&
+      printf '  %-10s %-3s <- %-28s %s\n' "$s" "${MEM[$s]}" "${DEP[$s]}" "${CMD[$s]#"$N "}"; done; done
+  echo "${#STEPS[@]} steps; at most 2 run at once; a later wave starts as soon as its own waits-for are met"
+}
 
 done_ok() { [ -f "$S/$1.ok" ]; }
 is_running() { tmux has-session -t "cs-$1" 2>/dev/null; }
@@ -110,7 +151,7 @@ status() {
   for s in "${STEPS[@]}"; do
     local st=waiting; done_ok "$s" && st=done; is_running "$s" && st=running
     [ "$st" = waiting ] && { [ -f "$S/$s.failed" ] && st=failed; dead "$s" && st=dead; }
-    printf '%-12s %-8s mem %-3s waits-for %-10s %s\n' "$s" "$st" "${MEM[$s]}" "${DEP[$s]}" "${CMD[$s]}"
+    printf '%-10s %-8s mem %-3s waits-for %-28s %s\n' "$s" "$st" "${MEM[$s]}" "${DEP[$s]}" "${CMD[$s]}"
   done
 }
 
@@ -118,7 +159,7 @@ exit_code() { tail -n "+$(($2 + 1))" "logs/$1.console" 2>/dev/null | grep -oE '^
 
 launch() { local s=$1
   local lc=0; [ -f "logs/$s.console" ] && lc=$(wc -l < "logs/$s.console"); echo "$lc" > "$S/$s.line"
-  date +%s > "$S/$s.start"; rm -f "$S/$s.failed"
+  date +%s > "$S/$s.start"; rm -f "$S/$s.failed"; echo $(( $(tries_of "$s") + 1 )) > "$S/$s.tries"
   echo "[$(date '+%F %T')] launch $s (mem ${MEM[$s]}) :: ${CMD[$s]}"
   bash src/jobs.sh run "$s" "${MEM[$s]}" -- ${CMD[$s]}
 }
@@ -150,11 +191,11 @@ run() {
       # close out anything that stopped running
       for s in "${STEPS[@]}"; do done_ok "$s" && continue; [ -f "$S/$s.start" ] || continue
         is_running "$s" || finish "$s"; done
-      # ready steps whose dependency passed, in list order
+      # ready steps whose waits-for are met, in list order
       local n=0 s; for s in "${STEPS[@]}"; do is_running "$s" && n=$((n + 1)); done
       for s in "${STEPS[@]}"; do
         done_ok "$s" && continue; [ -f "$S/$s.failed" ] && continue; is_running "$s" && continue
-        [ "${DEP[$s]}" = - ] || done_ok "${DEP[$s]}" || continue
+        deps_ok "${DEP[$s]}" || continue
         [ "$n" -lt 2 ] || break
         while ! mem_ok; do echo "[$(date '+%F %T')] MemAvailable under 8 GB; waiting"; sleep 60; done
         launch "$s"; n=$((n + 1))
@@ -179,5 +220,6 @@ run() {
 case "${1:-run}" in
   run) run ;;
   status) gate || exit 1; status ;;
+  graph) graph ;;
   *) usage ;;
 esac
