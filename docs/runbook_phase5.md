@@ -277,12 +277,9 @@ candidates. For the main run, lights and heat run `--area global`, which reports
   requires fresh `tiers_<stream>.csv` and `cutflow_<stream>.csv` and no `status` in that stream's
   part of `summary.json`. The cut-flow rows must add up or the step asserts and exits non-zero.
 - **Structures are not here.** They need finished reviews
-  (`--reviews data/review_keys/<area>_merged.csv`), which exist only after Phase 7. And the
-  Ahuna-region set has a real gap: `candidates.py --area` takes `ahuna`, `occator`, `global` or
-  `haulani` only, and both the box and the region sets would write
-  `results/main/candidates/ahuna/tiers_structures.csv`, the second run overwriting the first.
-  The candidates owner needs a separate output name per review set (or a `region` area) before
-  the region can be tiered. Reported, not worked around here.
+  (`--reviews data/review_keys/<area>_merged.csv`), which exist only after Phase 7. The Ahuna
+  region is its own area there (`--area region`, Candidates commit `a836ee7`), so the box and
+  region sets write separate tables.
 
 ## After the run
 

@@ -91,11 +91,11 @@ def calights 6G lightsmain "$N $P src/candidates.py lights --area global --open-
 def caheat   6G heatmain   "$N $P src/candidates.py heat --area global --open-main"               'cchk global heat'
 def cagamma  6G gammamain  "$N $P src/candidates.py gamma --area global --open-main"              'cchk global gamma'
 def caradio  6G rcat       "$N $P src/candidates.py radio --area global --open-main"              'cchk global radio'
-def cachange 6G stcolour   "$N $P src/candidates.py change --area ahuna --open-main"              'cchk ahuna change'
-def caglint  6G cachange   "$N $P src/candidates.py glints --area ahuna --open-main"              'cchk ahuna glints'
-def cacolour 6G caglint    "$N $P src/candidates.py colour --area ahuna --open-main"              'cchk ahuna colour'
-def cachangeo 6G stglinto  "$N $P src/candidates.py change --area occator --open-main"            'cchk occator change'
-def caglinto 6G cachangeo  "$N $P src/candidates.py glints --area occator --open-main"            'cchk occator glints'
+def cachange 6G stchange   "$N $P src/candidates.py change --area ahuna --open-main"              'cchk ahuna change'
+def caglint  6G stglint    "$N $P src/candidates.py glints --area ahuna --open-main"              'cchk ahuna glints'
+def cacolour 6G stcolour   "$N $P src/candidates.py colour --area ahuna --open-main"              'cchk ahuna colour'
+def cachangeo 6G stchangeo "$N $P src/candidates.py change --area occator --open-main"            'cchk occator change'
+def caglinto 6G stglinto   "$N $P src/candidates.py glints --area occator --open-main"            'cchk occator glints'
 
 fresh() { [ -s "$1" ] && [ "$(stat -c %Y "$1")" -ge "${STAMP:-0}" ]; }
 jkey() { $P -c "import json,sys; d=json.load(open(sys.argv[2])); assert sys.argv[1] in d, list(d)" "$1" "$2"; }
@@ -108,7 +108,8 @@ done_ok() { [ -f "$S/$1.ok" ]; }
 is_running() { tmux has-session -t "cs-$1" 2>/dev/null; }
 status() {
   for s in "${STEPS[@]}"; do
-    local st=waiting; done_ok "$s" && st=done; is_running "$s" && st=running; [ -f "$S/$s.failed" ] && [ "$st" = waiting ] && st=failed
+    local st=waiting; done_ok "$s" && st=done; is_running "$s" && st=running
+    [ "$st" = waiting ] && { [ -f "$S/$s.failed" ] && st=failed; dead "$s" && st=dead; }
     printf '%-12s %-8s mem %-3s waits-for %-10s %s\n' "$s" "$st" "${MEM[$s]}" "${DEP[$s]}" "${CMD[$s]}"
   done
 }
