@@ -159,3 +159,16 @@ def test_absence_test_on_synthetic_frames():
     assert absence(0.60)["verdict"].startswith("absent but not testable")  # copies lost in the noise
     assert absence(0.005, at_spot=True)["verdict"] == "absent but not testable: the filter finds something at the spot"
     assert absence(0.005, inc=80.0)["verdict"] == "absent but not testable: spot incidence or valid pixels"
+
+
+def test_glint_rule_order_and_bar():
+    ok = {"pass_repeat": True, "background_testable": True, "pass_background": True, "pass_detector": True,
+          "pass_all": True, "n_point_like": 3, "other_median_z": 0.5, "n_other": 6, "score": 12.0}
+    assert C.stack_tier("glints", ok, bar=10.0)[0] == "A"
+    assert C.stack_tier("glints", ok, bar=12.0)[0] == "B, as strong as the practice background"
+    bright = ok | {"pass_background": False, "pass_all": False, "other_median_z": 5.0}
+    assert C.stack_tier("glints", bright, bar=0.0)[0] == "C"
+    lone = bright | {"background_testable": False, "n_other": 0}
+    assert C.stack_tier("glints", lone, bar=0.0)[0] == "B, not testable"
+    once = ok | {"pass_repeat": False, "n_point_like": 1, "pass_all": False}
+    assert C.stack_tier("glints", once, bar=0.0)[0] == "B"

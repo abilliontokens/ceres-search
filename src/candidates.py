@@ -17,10 +17,17 @@ Tiers (plan Phase 7 as decided for the freeze, with the reviewer-gate fallback o
        Usable frame: registered within 1 px, feature >= 4 camera px long, local incidence < 75 deg and
        >= 90% valid pixels at the spot. Labels in other frames are 'seen, not counted', for and against.
        lights: PSF-like at the same DTM ground point in 2 frames both <= 60 m/px, or in 3 frames all
-       <= 150 m/px (each pair matched, not sunlit); other repeats are Tier B. glints: point source in the
-       raw frame in >= 2 frames at the same ground point. heat: flagged in >= 2 cubes from different
-       dates. change: stack.py status 'confirmed'. gamma: above the global threshold and >= 2 sigma in both
-       halves. radio: >= 5 sigma at Ceres and < 3 sigma in every reference epoch (at least one).
+       <= 150 m/px (each pair matched, not sunlit); other repeats are Tier B. heat: flagged in >= 2 cubes
+       from different dates. gamma: above the global threshold and >= 2 sigma in both halves. radio: >= 5
+       sigma at Ceres and < 3 sigma in every reference epoch (at least one).
+       change and glints (Main's rule; stack.py computes every test, this script only reads its columns):
+       change: (1) confirmed in a third frame, (2) step test over all usable frames (>= 2 dates before
+       and >= 2 after, the normalised values do not overlap), (3) not relief (abs Spearman of the residual
+       with the angles <= 0.6, not within 2 px of a strong DTM slope break). glints: (1) point-like in the
+       raw frame in >= 2 frames at one ground point, (2) not a permanent bright spot (other frames within
+       2 sigma), (3) detector positions >= 3 px apart. Both: (4) score above the strongest Haulani item
+       passing (1)-(3) (results/practice/stack_bars.json); passing (1)-(3) only is 'B, as strong as the
+       practice background'. A test that lacks frames gives 'B, not testable'.
     B  the same evidence seen once (one usable frame), smaller than 3 px, heights not measurable,
        adjudicator 'unclear' or missing, or a check that could not be done. Structures seen in sharp
        (<= 40 m/px) usable frames of >= 2 dates under one Sun, with no usable frame under another Sun,
@@ -130,8 +137,8 @@ class Match:
 MATCH = {
     "lights": Match(radius_px=4.0, height_km=2.0, min_det_sep_px=3.0),
     "heat": Match(radius_px=2.0),
-    "glints": Match(radius_px=2.0),
-    "change": Match(),  # stack.py already merges blobs into places
+    "glints": Match(),  # stack.py already merges detections into ground spots
+    "change": Match(),  # and blobs into places
     "colour": Match(radius_px=2.0),
 }
 
@@ -171,9 +178,12 @@ class CutFlow:
         n, first = len(tiers), tiers.astype(str).str[0]
         for t in "ABC":
             self._add("tier", f"Tier {t}", n, None, int((first == t).sum()), "")
-        if (tiers == "B, lighting-limited").any():
-            self.note("of Tier B: lighting-limited", int((tiers == "B, lighting-limited").sum()),
-                      "seen in sharp frames under one Sun only; frames under another Sun show it below 4 px")
+        why = {"B, lighting-limited": "seen in sharp frames under one Sun only; frames under another Sun show it below 4 px",
+               "B, not testable": "a test of the rule lacks frames",
+               "B, as strong as the practice background": "passes (1)-(3), score not above the Haulani bar"}
+        for sub, reason in why.items():
+            if (tiers == sub).any():
+                self.note(f"of Tier B: {sub[3:]}", int((tiers == sub).sum()), reason)
 
     def frame(self) -> pd.DataFrame:
         return pd.DataFrame(self.rows, columns=["stream", "kind", "step", "n_in", "removed", "n_out", "reason"])
@@ -333,9 +343,6 @@ def heat_dates(g: pd.DataFrame) -> int:
     return int(pd.to_datetime(g["time"]).dt.date.nunique())
 
 
-def glint_frames(g: pd.DataFrame) -> int:
-    return int(g.loc[g["raw"] == "point source", "frame"].nunique())
-
 
 def light_repeat(g: pd.DataFrame, m: Match) -> str | None:
     """Tier A repeat of a light: two directly matched sources in frames both <= LIGHT_FINE_M, or three
@@ -358,8 +365,89 @@ def light_repeat(g: pd.DataFrame, m: Match) -> str | None:
 REPEAT = {
     "lights": lambda g, m: light_repeat(g, m) is not None,
     "heat": lambda g, m: heat_dates(g) >= 2,
-    "glints": lambda g, m: glint_frames(g) >= 2,
 }
+
+# Practice background of the change and glint rules: Haulani items passing tests (1)-(3), scaled by the
+# searched ground area.
+BAR_FILE = ROOT / "results" / "practice" / "stack_bars.json"
+
+
+def stack_bar(stream: str) -> float:
+    """Test (4): the score of the strongest Haulani item passing (1)-(3), written by stack.py."""
+    return float(json.loads(BAR_FILE.read_text())[{"glints": "glint"}.get(stream, stream)])
+
+
+STACK_STEPS = {
+    "change": [("pass_third", "(1) confirmed in a third frame"),
+               ("pass_step", "(2) step test over all usable frames (>= 2 dates before and after, no overlap)"),
+               ("pass_relief", "(3) not relief (abs Spearman <= 0.6, no DTM slope break within 2 px)")],
+    "glints": [("pass_repeat", "(1) point-like in the raw frame in >= 2 frames"),
+               ("pass_background", "(2) not a permanent bright spot (other frames within 2 sigma)"),
+               ("pass_detector", "(3) detector positions >= 3 px apart")],
+}
+
+
+def stack_step_notes(stream: str, items: pd.DataFrame, cf: CutFlow) -> None:
+    """Counts left after each test of the rule, in order (the items stay: failures are tiered B or C)."""
+    keep = np.ones(len(items), bool)
+    for col, label in STACK_STEPS[stream]:
+        keep &= items[col].astype(str).str.lower().isin(["true", "1"]).to_numpy()
+        cf.note(f"passing {label}", int(keep.sum()), "items stay in the table; failures are tiered B or C")
+    bar = stack_bar(stream)
+    cf.note("passing (4) score above the Haulani bar", int((keep & (items["score"].to_numpy(float) > bar)).sum()),
+            f"bar {bar:.3g} = strongest Haulani item passing (1)-(3)")
+
+
+def stack_tier(stream: str, r: dict, bar: float) -> tuple[str, str]:
+    """Tests (1)-(4) of the change and glint rules from stack.py's columns (one row per place/spot)."""
+    yes = lambda k: str(r[k]).strip().lower() in ("true", "1")
+    if stream == "change":
+        if not yes("pass_third"):
+            return "B", f"not confirmed in a third frame ({r['status']})"
+        if not yes("step_testable"):
+            return "B, not testable", "step test: too few dates before or after"
+        if not yes("pass_step"):
+            return "B", "step test: before and after values overlap"
+        if not yes("pass_relief"):
+            return "C", (f"follows the relief (abs Spearman {float(r['relief_rho']):.2f} with the angles"
+                         + (", at a DTM slope break)" if yes("slope_break") else ")"))
+    else:
+        if not yes("pass_repeat"):
+            return "B", f"point-like in {int(r['n_point_like'])} raw frame(s)"
+        if not yes("background_testable"):
+            return "B, not testable", "no other usable frame of the spot"
+        if not yes("pass_background"):
+            return "C", (f"natural bright spot: {float(r['other_median_z']):.1f} sigma over its surroundings "
+                         f"in {int(r['n_other'])} other frames")
+        if not yes("pass_detector"):
+            return "B", "same detector position (< 3 px apart)"
+    assert yes("pass_all"), f"{stream}: tests (1)-(3) pass but pass_all is false"
+    if float(r["score"]) > bar:
+        return "A", f"tests (1)-(3) pass, score {float(r['score']):.2f} > Haulani bar {bar:.2f}"
+    return "B, as strong as the practice background", f"score {float(r['score']):.2f} <= Haulani bar {bar:.2f}"
+
+
+def stack_background(stream: str, items: pd.DataFrame, area: str, open_main: bool) -> dict:
+    """Items passing (1)-(3) here against the Haulani count scaled by the searched ground area; Poisson
+    probability of at least the observed number."""
+    from scipy.stats import poisson
+
+    kind = {"glints": "glint"}.get(stream, stream)
+    def passed(df: pd.DataFrame) -> int:
+        return int(df["pass_all"].astype(str).str.lower().isin(["true", "1"]).sum())
+    def searched(files: list[Path]) -> float:
+        return sum(float(json.loads(p.with_name(p.stem + "_cutflow.json").read_text())["searched_km2"])
+                   for p in files)
+    obs = passed(items)
+    out = {"pass_1_3": obs, "searched_km2": round(searched([p for p in stack_file(kind, area, open_main)
+                                                               if p.exists()]), 1)}
+    if open_main:
+        prac = [p for p in stack_file(kind, "haulani", False) if p.exists()]
+        n_h = passed(pd.concat([pd.read_csv(p) for p in prac], ignore_index=True))
+        exp = n_h * out["searched_km2"] / searched(prac)
+        out |= {"haulani_pass_1_3": n_h, "expected_background": round(exp, 2),
+                "poisson_p_at_least": float(poisson.sf(obs - 1, exp)) if exp > 0 else float(obs == 0)}
+    return out
 
 
 # --- tiers --------------------------------------------------------------------------------------------
@@ -388,19 +476,11 @@ def tier_point(stream: str, g: pd.DataFrame, v: dict, m: Match) -> tuple[str, st
         n = n_frames(g)
         return "B", (f"seen in {n} frames, not a Tier A repeat (needs 2 frames <= {LIGHT_FINE_M:g} m/px "
                      f"or 3 frames <= {LIGHT_MID_M:g} m/px)") if n >= 2 else "seen in one frame"
-    if stream == "glints":
-        n = glint_frames(g)
-        if n >= 2:
-            return "A", f"point source in {n} raw frames"
-        checked = set(g["raw"])
-        return "B", "seen in one frame" if "point source" in checked else f"raw-frame check: {'; '.join(sorted(checked))}"
+    if stream in ("glints", "change"):
+        return stack_tier(stream, g.iloc[0].to_dict(), stack_bar(stream))
     if stream == "heat":
         n = heat_dates(g)
         return ("A", f"flagged on {n} dates") if n >= 2 else ("B", f"{g['frame'].nunique()} cube(s) from one date")
-    if stream == "change":
-        if (g["status"] == "confirmed").any():
-            return "A", "confirmed in a third frame"
-        return "B", "; ".join(sorted(set(g["status"])))
     if stream == "colour":
         return "B", "the plan has no Tier A rule for colour"
     raise ValueError(stream)
@@ -688,25 +768,33 @@ def load_stack(stream: str, area: str, open_main: bool, cf: CutFlow) -> pd.DataF
         return None
     df = pd.concat([pd.read_csv(p).assign(stack_area=p.stem.rsplit("_", 1)[1]) for p in files], ignore_index=True)
     m = {a: grid_of(a).m_per_px for a in df["stack_area"].unique()}
-    df["res_m"] = df["factor"] * df["stack_area"].map(m)
+    if "factor" in df:
+        df["res_m"] = df["factor"] * df["stack_area"].map(m)
     if stream in ("glints", "change"):
         # Stack's table leaves out some classes; their counts are in stack_<kind>_<area>_cutflow.json.
-        key, col = ("raw", "raw") if stream == "glints" else ("status", "status")
+        key = "raw" if stream == "glints" else "status"
         counts: dict[str, int] = {}
         for p in files:
             for k, n in json.loads(p.with_name(p.stem + "_cutflow.json").read_text())[key].items():
                 counts[k] = counts.get(k, 0) + int(n)
-        kept = set(df[col].astype(str))
-        cf.start("excesses over the stack fit (z >= 8, <= 16 px)" if stream == "glints"
-                 else "change places (blobs merged across pairs)", sum(counts.values()), f"stack.py {stream}")
+        if stream == "glints":
+            det = pd.concat([pd.read_csv(p.with_name(p.name.replace("stack_glint_", "stack_glint_detections_")))
+                             for p in files], ignore_index=True)
+            kept = set(det["raw"].astype(str))
+            cf.start("excesses over the stack fit (z >= 8, <= 16 px)", sum(counts.values()), "stack.py glint")
+        else:
+            kept = set(df["status"].astype(str))
+            cf.start("change places (blobs merged across pairs)", sum(counts.values()), "stack.py change")
         for k, n in counts.items():
             if k not in kept and not k.startswith("error"):
-                cf.upstream(f"stack.py: {k}", n, f"left out of the stack table ({col} = {k})")
-        assert cf.rows[-1]["n_out"] == len(df), f"{stream}: stack table and its cut-flow disagree"
+                cf.upstream(f"stack.py: {k}", n, f"left out of the stack table ({key} = {k})")
         if stream == "glints":
-            df["frame"] = df["product"]
-            return cf.cut(df, df["raw"] != "cosmic ray or extended", "raw-frame rule",
-                          "cosmic ray or extended in the raw frame (lights.py point-source rule)")
+            assert cf.rows[-1]["n_out"] == len(det), "glints: detection table and its cut-flow disagree"
+            cf.group(len(det), len(df), "ground spots (stack.py)", "detections of one ground spot merged")
+            df["frame"] = df.index.astype(str)  # one row per spot; its frames are in 'products'
+            return cf.cut(df, df["n_point_like"] >= 1, "raw-frame rule",
+                          "no detection point-like in the raw frame (lights.py rule: cosmic ray or extended)")
+        assert cf.rows[-1]["n_out"] == len(df), "change: stack table and its cut-flow disagree"
         df["frame"] = df.index.astype(str)  # one row per place already; no further grouping
         return cf.cut(df, df["status"] != "refuted", "further frames", "refuted by further frames")
     df["frame"] = df["set"]
@@ -1245,9 +1333,10 @@ def tier_groups(stream: str, parts: list[pd.DataFrame], verdict_of, m: Match, pr
         tier, why = tier_point(stream, g, verdict_of(stream, cid), m)
         if practice and tier == "A":
             tier, why = "B", f"{why}; practice frames or cubes cannot reach Tier A"
+        frames = (sorted(set(";".join(g["products"].astype(str)).split(";"))) if "products" in g
+                  else sorted(g["frame"].astype(str).unique()))
         cands.append({"id": cid, "stream": stream, "zone": g["zone"].iloc[0], "lat": round(lat, 5),
-                      "lon": round(lon, 5), "n_items": len(g), "n_frames": g["frame"].nunique(),
-                      "frames": ";".join(sorted(g["frame"].astype(str).unique())),
+                      "lon": round(lon, 5), "n_items": len(g), "n_frames": len(frames), "frames": ";".join(frames),
                       "first": str(g["time"].min()) if "time" in g else "", "tier": tier, "reason": why,
                       "_items": g})
     return cands
@@ -1271,6 +1360,9 @@ def run_points(stream: str, items: pd.DataFrame, cf: CutFlow, area: str, open_ma
                                if len(side) else [], verdict_of, m, practice=True)
     parts = group_points(stream, items, cf, m)
     stats = {}
+    if stream in STACK_STEPS:
+        stack_step_notes(stream, items, cf)
+        stats = stack_background(stream, items, area, open_main)
     if stream in REPEAT:
         obs = int(sum(REPEAT[stream](g, m) for g in parts))
         stats = {"repeat_groups_observed": obs, **{f"chance_{k}": v for k, v in
