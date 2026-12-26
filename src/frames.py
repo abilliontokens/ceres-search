@@ -8,7 +8,7 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from pds import DATA, read_geom_index
+from pds import DATA, R_KM, read_geom_index
 
 SALT = "ceres-search-2026-12-26:"
 IFOV_M_PER_KM = 0.0937
@@ -39,6 +39,14 @@ def hash_mod(name: str, n: int) -> int:
 def index() -> pd.DataFrame:
     df = pd.concat([read_geom_index(DATA / "index" / f"{v}.TAB", v) for v in FC_VOLUMES], ignore_index=True)
     df["m_px"] = df["slant_km"] * IFOV_M_PER_KM
+    # Frames that straddle longitude 0 are listed as 0..360. Away from the poles, rebuild their width
+    # from the footprint diagonal (1.45 x half of the 1024 px side) around the frame centre.
+    half = np.degrees(1.45 * 512 * df["m_px"] / 1000.0 / R_KM)
+    top = df[["lat_min", "lat_max"]].abs().max(axis=1)
+    bad = ((df["lon_e"] - df["lon_w"]) > 180.0) & (top + half < 88.0) & (df["m_px"] <= 200.0)
+    w = (half / np.cos(np.radians(top.clip(upper=88.0))))[bad]
+    df.loc[bad, "lon_w"] = (df.loc[bad, "lon_c"] - w) % 360.0
+    df.loc[bad, "lon_e"] = (df.loc[bad, "lon_c"] + w) % 360.0
     return df
 
 
