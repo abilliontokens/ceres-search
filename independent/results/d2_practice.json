@@ -2,9 +2,9 @@
  "n_tiles": 6170,
  "top50_overlap_d2_z": 46,
  "top50_overlap_d2_raw": 49,
- "spearman_d2": 0.9933625484333034,
+ "spearman_d2": 0.9981889049314069,
  "n_segments_equal_frac": 1.0,
  "n_segments_corr": 1.0,
- "d2_equal_frac": 0.9771474878444084,
+ "d2_equal_frac": 0.9918962722852512,
  "pass_80pct_top50": true
 }

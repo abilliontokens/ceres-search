@@ -156,14 +156,15 @@ def band_z(df: pd.DataFrame, col="d2") -> pd.Series:
     return pd.Series(z, index=df.index)
 
 
-def _score_rows(tab: pd.DataFrame, maps, raw_sun: bool = False) -> pd.DataFrame:
-    """raw_sun: use each tile's own hillshade fit (src/tiles.tile_sun) even when its correlation is
-    below 0.2, instead of the sun_az column (which holds the 8-neighbour fill for weak tiles)."""
+def _score_rows(tab: pd.DataFrame, maps) -> pd.DataFrame:
+    """Shadow-pair skip uses each tile's own hillshade azimuth (src/tiles.tile_sun), even when its
+    correlation is below 0.2, NaN -> 0 deg (preregistration 1a78334, README A8)."""
     rows = []
     for r in tab.itertuples():
         row = r._asdict()
         tile = T.get_tile(row, maps)
-        az = T.tile_sun(row, tile, maps)[0] if raw_sun else float(r.sun_az)
+        az = float(T.tile_sun(row, tile, maps)[0])
+        az = 0.0 if math.isnan(az) else az
         s = d2_score(tile, az)
         rows.append({"tile_id": r.tile_id, "lat_c": r.lat_c, "sun_az_used": az, **s})
     out = pd.DataFrame(rows)
@@ -174,13 +175,11 @@ def _score_rows(tab: pd.DataFrame, maps, raw_sun: bool = False) -> pd.DataFrame:
 def cmd_practice(a):
     ref = pd.read_csv(T.DATA / "scores" / "practice.csv")
     tab = T.load_table("global").set_index("tile_id").loc[ref.tile_id].reset_index()
-    tab["sun_az"] = ref.sun_az.to_numpy()
     if a.limit:
         tab, ref = tab.head(a.limit), ref.head(a.limit)
-    mine = _score_rows(tab, T.Maps(), raw_sun=a.sun == "raw")
+    mine = _score_rows(tab, T.Maps())
     OUT.mkdir(parents=True, exist_ok=True)
-    sfx = "_rawsun" if a.sun == "raw" else ""
-    mine.to_csv(OUT / f"d2_practice{sfx}.csv", index=False)
+    mine.to_csv(OUT / "d2_practice.csv", index=False)
     m = mine.set_index("tile_id")
     r = ref.set_index("tile_id")
 
@@ -197,7 +196,7 @@ def cmd_practice(a):
         "d2_equal_frac": float((np.abs(m.d2 - r.d2) < 1e-9).mean()),
     }
     res["pass_80pct_top50"] = bool(res["top50_overlap_d2_z"] >= 40)
-    (OUT / f"d2_practice{sfx}.json").write_text(json.dumps(res, indent=1))
+    (OUT / "d2_practice.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
 
 
@@ -214,22 +213,10 @@ def cmd_region(a):
         raise SystemExit("needs --open-main")
     _require_freeze()
     tab = T.load_table("ahuna")
-    maps = T.Maps()
-    sun = []
-    for r in tab.itertuples():
-        az, el, corr = T.tile_sun(r._asdict(), T.get_tile(r._asdict(), maps), maps)
-        sun.append({"sun_az": az, "sun_el": el, "sun_corr": corr})
-    tab = pd.concat([tab, pd.DataFrame(sun)], axis=1)
-    raw = tab.copy()
-    tab = T.fill_weak_sun(tab)
+    mine = _score_rows(tab, T.Maps())
     OUT.mkdir(parents=True, exist_ok=True)
-    # The text: weak tiles (correlation < 0.2) take the 8-neighbour fill. The committed practice
-    # D2 matches the tile's own fit instead (README A8), so both are written.
-    for name, t in (("d2_ahuna.csv", tab), ("d2_ahuna_rawsun.csv", raw)):
-        mine = _score_rows(t, maps)
-        mine.to_csv(OUT / name, index=False)
-        print(name)
-        print(mine.nlargest(50, "d2_z")[["tile_id", "d2", "d2_z", "n_segments"]].to_string())
+    mine.to_csv(OUT / "d2_ahuna.csv", index=False)
+    print(mine.nlargest(50, "d2_z")[["tile_id", "d2", "d2_z", "n_segments"]].to_string())
 
 
 def main():
@@ -237,8 +224,6 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("practice")
     q.add_argument("--limit", type=int, default=0)
-    q.add_argument("--sun", choices=("filled", "raw"), default="filled",
-                   help="filled: sun_az column of practice.csv (text); raw: each tile's own fit (README A8)")
     q = sub.add_parser("region")
     q.add_argument("--open-main", action="store_true")
     a = p.parse_args()

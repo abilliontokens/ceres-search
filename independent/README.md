@@ -41,9 +41,9 @@ After the tag `prereg-freeze-v1`: `c2.py run --open-main`, `d2.py region --open-
 | VLASS control rms, 19 snapshots (S_lim = 5 rms / 0.85) | re-measured from CADC cutouts | `radio_vlass_measured.csv` | 10% | max 0.40% |
 | VLASS control peaks, 19 snapshots | | `radio_vlass_measured.csv` | | 18 within 0.1%; Vesta 3.1 −4.6% (A7) |
 | D2 segment counts, 6,170 practice tiles | | `data/scores/practice.csv` | | 100% identical |
-| D2 score, sun azimuth from the `sun_az` column (the text: weak tiles take the 8-neighbour fill) | | | | 97.7% identical (A8) |
-| D2 score, each tile's own sun fit (`--sun raw`) | | | | 99.2% identical (A4, A8) |
-| D2 top-50 overlap (band z), either sun reading | 46 of 50 | | ≥ 40 | pass |
+| D2 score, each tile's own sun fit (A8 as pinned) | | | | 99.2% identical (A4) |
+| D2 score, if the stored 8-neighbour-filled `sun_az` were used instead | | | | 97.7% identical |
+| D2 top-50 overlap (band z) | 46 of 50 | | ≥ 40 | pass |
 
 ASKAP S_lim itself cannot be checked before a CASDA login exists: no ASKAP image rms was ever
 measured. The ASKAP formulas, distances, bandwidths and thermal terms are checked above.
@@ -102,16 +102,14 @@ taken within one BMAJ of the straight track from `ra_start, dec_start` to `ra_en
 in `radio_vlass_snapshots.csv`. The cause is not found; it does not affect S_lim. If the
 committed code samples the track or the beam radius differently, pin which.
 
-**A8, which sun azimuth D2 uses on weak tiles.** The text says a tile whose best hillshade
-correlation is below 0.2 takes the median of its 8 neighbours, and the `sun_az` column of
-`data/scores/practice.csv` holds that filled value. D2 computed with it reproduces 97.7% of
-tiles; with each tile's own fit, before the fill, 99.2%. Two thirds of the remaining
-differences under the filled reading are on weak tiles (19% of all tiles are weak). So the
-committed D2 seems to use the unfilled fit, and the fill seems to happen after scoring
-[inference: `src/run_structures.py` calls `fill_weak_sun` on the scored table; not read further].
-Pin one: "D2's shadow-pair skip uses the tile's own hillshade azimuth even when its correlation is
-below 0.2; the 8-neighbour fill is applied afterwards, for the sheets and the stored `sun_az`",
-or change the code to the text. `d2.py region` writes both readings.
+**A8, which sun azimuth D2 uses on weak tiles (pinned in 1a78334 as coded).** The draft said a
+tile whose best hillshade correlation is below 0.2 takes the median of its 8 neighbours, and the
+`sun_az` column of `data/scores/practice.csv` holds that filled value. D2 computed with it
+reproduced 97.7% of tiles; with each tile's own fit, before the fill, 99.2%, and two thirds of
+the differences under the filled reading were on weak tiles (19% of all tiles). Pinned: D2's
+shadow-pair skip uses the tile's own raw hillshade azimuth even when its correlation is below
+0.2 (NaN → 0°); the fill applies only to the stored `sun_az` and the sheets. `d2.py` now
+computes the raw fit itself for every tile.
 
 ## After the freeze
 
