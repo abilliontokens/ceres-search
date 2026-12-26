@@ -19,9 +19,12 @@ Tiers (plan Phase 7 as decided for the freeze, with the reviewer-gate fallback o
        dates. change: confirmed in a third frame. gamma: above the global threshold and >= 2 sigma in both
        halves. radio: >= 5 sigma at Ceres and < 3 sigma in every reference epoch (at least one).
     B  the same evidence seen once (one usable frame), smaller than 3 px, heights not measurable,
-       adjudicator 'unclear' or missing, or a check that could not be done.
+       adjudicator 'unclear' or missing, or a check that could not be done. Structures seen in >= 2
+       sharp frames (<= 40 m/px) of different dates under one Sun, whose frames under another Sun show
+       them below 4 px, are 'B, lighting-limited'.
     C  explained: the dossier's lookalike_verdict (docs/lookalikes.md) or artifact_verdict is filled in,
-       or the adjudicator gives a natural class.
+       the adjudicator gives a natural class, or (structures) the feature is absent ('visible' = n) in a
+       usable frame: registered within 1 px and the feature >= 4 camera px long there.
 Tiles flagged by one reviewer only are listed in the cut-flow ('one reviewer only'), never candidates.
 In main runs, items from practice frames or cubes leave the chain and go to practice_items_<stream>.csv,
 never above Tier B.
@@ -77,7 +80,8 @@ SEAM_R = 0.5              # high-passed mosaic and frame must correlate this wel
 SHADOW_Z = -2.0           # shadow pixel: this many robust sigma below the crop median
 NIGHT_INC = 100.0         # plan 3.8: local incidence on the HAMO DTM
 COVER_MAX_M_PX = 1000.0   # covering frames listed in a dossier
-FRAME_MAX_M_PX = 40.0     # structure checks: projected clear frames this fine (as the review sheets)
+FRAME_MAX_M_PX = 40.0     # "sharp" frame for structures (as the Ahuna review sheets)
+USABLE_PX = 4.0           # a frame can test a structure when the feature is this many camera px long
 NATURAL = {"crater", "crater chain or pits", "boulder or block", "fracture, graben or ridge", "mass wasting",
            "bright deposit", "dark deposit", "dome, mound or hill", "smooth plain", "image artifact", "shadow effect"}
 VERDICT_KEYS = ("lookalike_verdict", "artifact_verdict", "feature_px", "size_px", "adjudicator_class")
@@ -140,9 +144,12 @@ class CutFlow:
         self._add("note", step, None, None, n, reason)
 
     def tiers(self, tiers: pd.Series) -> None:
-        n = len(tiers)
+        n, first = len(tiers), tiers.astype(str).str[0]
         for t in "ABC":
-            self._add("tier", f"Tier {t}", n, None, int((tiers == t).sum()), "")
+            self._add("tier", f"Tier {t}", n, None, int((first == t).sum()), "")
+        if (tiers == "B, lighting-limited").any():
+            self.note("of Tier B: lighting-limited", int((tiers == "B, lighting-limited").sum()),
+                      "seen in sharp frames under one Sun only; frames under another Sun show it below 4 px")
 
     def frame(self) -> pd.DataFrame:
         return pd.DataFrame(self.rows, columns=["stream", "kind", "step", "n_in", "removed", "n_out", "reason"])
@@ -375,35 +382,89 @@ def tier_radio(r: dict, v: dict) -> tuple[str, str]:
     return "B", f"reference epoch at {r['reference_max_snr']:.1f} sigma"
 
 
+def yes(s: pd.Series) -> pd.Series:
+    return s.astype(str).str.strip().str.lower().str.startswith("y")
+
+
+def no(s: pd.Series) -> pd.Series:
+    return s.astype(str).str.strip().str.lower().str.startswith("n")
+
+
+def max_az_pair(f: pd.DataFrame) -> tuple[float, list[str]]:
+    """Largest sun-azimuth difference between two of the frames, and their products."""
+    if len(f) < 2:
+        return math.nan, []
+    az = f["sun_az"].to_numpy(float)
+    d = az_diff(az[:, None], az[None, :])
+    i, j = np.unravel_index(np.argmax(d), d.shape)
+    return float(d[i, j]), [f["product"].iloc[i], f["product"].iloc[j]]
+
+
+def lighting(frames: pd.DataFrame, size_px: float) -> pd.DataFrame:
+    """Adds obj_px (the feature's long side in camera pixels of each frame) and usable (registered within
+    1 px and the feature at least USABLE_PX across)."""
+    f = frames.copy()
+    f["obj_px"] = (size_px * f["grid_m"].astype(float) / f["m_px"].astype(float)).round(2)
+    f["usable"] = (f["residual_px"].astype(float) <= 1.0) & (f["obj_px"] >= USABLE_PX)
+    return f
+
+
+def lighting_summary(frames: pd.DataFrame) -> dict:
+    """Largest azimuth difference over all frames and over usable frames, with the feature size there."""
+    out = {}
+    for key, f in (("all", frames), ("usable", frames[frames["usable"]] if "usable" in frames else frames.iloc[:0])):
+        d, pair = max_az_pair(f)
+        out[f"max_az_diff_{key}"] = round(d, 1) if np.isfinite(d) else None
+        out[f"obj_px_at_max_az_{key}"] = [float(frames.set_index("product").loc[p, "obj_px"]) for p in pair] \
+            if pair and "obj_px" in frames else []
+    return out
+
+
 def tier_structure(r: dict, frames: pd.DataFrame, v: dict) -> tuple[str, str]:
-    """frames: one row per projected clear frame with sun_az, artificial (y/n), height_m."""
+    """frames: one row per projected clear frame (product, time, m_px, grid_m, residual_px, sun_az,
+    height_m and the reviewer's visible / artificial y/n)."""
     if (why := explained(v)):
         return "C", why
     adj = (v.get("adjudicator_class") or "").strip()
     if adj in NATURAL:
         return "C", f"adjudicator: {adj}"
+    size = (v.get("size_px") or "").strip()
+    if not size:
+        return "B", "size not measured"
+    f = lighting(frames, float(size))
+    gone = f[f["usable"] & no(f["visible"])]
+    if len(gone):
+        return "C", (f"absent in {len(gone)} usable frame(s) where it would be >= {USABLE_PX:g} px: "
+                     + ", ".join(f"{p} ({n:.1f} px)" for p, n in zip(gone["product"], gone["obj_px"])))
     why = []
-    art = frames[frames["artificial"].astype(str).str.lower().str.startswith("y")] if len(frames) else frames
+    if float(size) < 3:
+        why.append("smaller than 3 px")
+    art = f[yes(f["artificial"])]
+    d_art = max_az_pair(art)[0]
     if len(art) < 2:
-        why.append(f"artificial-looking in {len(art)} frames")
-    elif az_diff(*np.meshgrid(art["sun_az"], art["sun_az"])).max() < MIN_AZ_DIFF:
-        why.append(f"frames showing it differ by less than {MIN_AZ_DIFF:g} deg in sun azimuth")
+        why.append(f"artificial-looking in {len(art)} frame(s)")
+    elif not d_art >= MIN_AZ_DIFF:
+        sharp = art[art["m_px"].astype(float) <= FRAME_MAX_M_PX]
+        other = f[f["usable"] & (az_diff(f["sun_az"].to_numpy(float)[:, None],
+                                         art["sun_az"].to_numpy(float)[None, :]).min(1) >= MIN_AZ_DIFF)]
+        if pd.to_datetime(sharp["time"]).dt.date.nunique() >= 2 and other.empty:
+            why.append("lighting-limited: seen in sharp frames of different dates under one Sun; "
+                       f"frames under another Sun show it below {USABLE_PX:g} px")
+        else:
+            why.append(f"frames showing it differ by less than {MIN_AZ_DIFF:g} deg in sun azimuth")
     if len(art) >= 2:
         from stack import heights_consistent
 
         if not heights_consistent(art["height_m"].tolist(), HEIGHT_TOL):
-            why.append("shadow heights missing or not within 30%")
+            why.append("heights not measurable or not within 30%")
     if r.get("seam") != "agrees" and (v.get("artifact_verdict") or "").strip().lower() != "none":
         why.append(f"seam check: {r.get('seam')}")
-    size = (v.get("size_px") or "").strip()
-    if not size:
-        why.append("size not measured")
-    elif float(size) < 3:
-        why.append("smaller than 3 px")
     if not adj:
         why.append("no adjudicator label")
     elif adj != "artificial-looking":
         why.append(f"adjudicator: {adj}")
+    if why and why[0].startswith("lighting-limited"):
+        return "B, lighting-limited", "; ".join(why)
     return ("B", "; ".join(why)) if why else ("A", "all structure checks pass")
 
 
@@ -419,7 +480,8 @@ feature_px:
 # size_px: long side of the feature in mosaic pixels. adjudicator_class: the adjudicator's rubric class.
 size_px:
 adjudicator_class:
-# Also for structures: in frames.csv put y/n in 'artificial' per frame, and 'shadow_px' where the automatic length is wrong.
+# Also for structures, in frames.csv: 'visible' y/n (n in a usable frame makes it Tier C), 'artificial' y/n, and
+# 'shadow_px' where the automatic length is wrong. Size and usability per frame follow from size_px.
 """
 
 
@@ -858,8 +920,8 @@ def structure_checks(d: Dossier, folder: Path, r: dict, v: dict) -> tuple[pd.Dat
         lon = (r["lon_c"] + (fs - (n - 1) / 2) * m / (R_KM * math.cos(math.radians(r["lat_c"]))) * 180 / math.pi) % 360
     info |= {"feature_lat": lat, "feature_lon": lon}
     area = d.regional(lat, lon)
-    cols = ["product", "time", "m_px", "sun_az", "sun_el", "grid_m", "shadow_px_auto", "height_m_auto", "seam_r",
-            "artificial", "shadow_px", "height_m"]
+    cols = ["product", "time", "m_px", "residual_px", "sun_az", "sun_el", "grid_m", "shadow_px_auto", "height_m_auto", "seam_r",
+            "visible", "artificial", "shadow_px", "height_m"]
     if area is None or area == "ikapati" or not (DATA / "proj" / area / "index.csv").exists():
         info["seam"] = "not done: no projected frames here"
         return pd.DataFrame(columns=cols), info
@@ -867,7 +929,7 @@ def structure_checks(d: Dossier, folder: Path, r: dict, v: dict) -> tuple[pd.Dat
     line, samp = (int(round(float(x))) for x in grid.to_pix(lat, lon))
     mos = d.maps[f"regional_{area}"][0].window(line - 16, line + 17, samp - 16, samp + 17)
     idx = index_of(area)
-    idx = idx[(idx["filter"] == 1) & (idx["m_px"] <= FRAME_MAX_M_PX) & (idx["line0"] <= line - 16) & (idx["line0"] + idx["h"] > line + 16)
+    idx = idx[(idx["filter"] == 1) & (idx["line0"] <= line - 16) & (idx["line0"] + idx["h"] > line + 16)
               & (idx["samp0"] <= samp - 16) & (idx["samp0"] + idx["w"] > samp + 16)]
 
     def hp(a):
@@ -884,10 +946,11 @@ def structure_checks(d: Dossier, folder: Path, r: dict, v: dict) -> tuple[pd.Dat
         az, el = sun_az_el(lat, lon, f["sun_lat"], f["sun_lon"])
         L = shadow_px(crop, float(az))
         seam_r = float(np.corrcoef(hp(mos), hp(crop))[0, 1]) if az_diff(az, sun_az_mosaic) <= SEAM_AZ else math.nan
-        rows.append({"product": f["product"], "time": f["time"], "m_px": f["m_px"], "sun_az": round(float(az), 1),
-                     "sun_el": round(float(el), 1), "grid_m": grid.m_per_px, "shadow_px_auto": L,
+        rows.append({"product": f["product"], "time": f["time"], "m_px": f["m_px"], "residual_px": f["residual_px"],
+                     "sun_az": round(float(az), 1), "sun_el": round(float(el), 1), "grid_m": grid.m_per_px,
+                     "shadow_px_auto": L,
                      "height_m_auto": round(L * grid.m_per_px * math.tan(math.radians(float(el))), 1) if L > 0 else math.nan,
-                     "seam_r": round(seam_r, 3), "artificial": "", "shadow_px": "", "height_m": math.nan})
+                     "seam_r": round(seam_r, 3), "visible": "", "artificial": "", "shadow_px": "", "height_m": math.nan})
     fr = pd.DataFrame(rows, columns=cols)
     best = fr["seam_r"].max() if fr["seam_r"].notna().any() else math.nan
     info["seam"] = ("agrees" if best >= SEAM_R else f"disagrees (best r {best:.2f} < {SEAM_R})") if np.isfinite(best) \
@@ -902,8 +965,8 @@ def merge_reviewer_columns(new: pd.DataFrame, path: Path) -> pd.DataFrame:
     if not len(new):
         return new
     if path.exists():
-        old = pd.read_csv(path, dtype={"artificial": str, "shadow_px": str}).set_index("product")
-        for c in ("artificial", "shadow_px"):
+        old = pd.read_csv(path, dtype={"visible": str, "artificial": str, "shadow_px": str}).set_index("product")
+        for c in ("visible", "artificial", "shadow_px"):
             if c in old:
                 new[c] = new["product"].map(old[c]).fillna("")
     length = pd.to_numeric(new["shadow_px"], errors="coerce").fillna(new["shadow_px_auto"])
@@ -1043,20 +1106,29 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
             if r["blind_id"] in adj and not v.get("adjudicator_class"):
                 v["adjudicator_class"] = adj[r["blind_id"]]
             row = t.loc[r["tile_id"]].to_dict() | {"tile_id": r["tile_id"]}
-            frames, info = pd.DataFrame(columns=["artificial", "sun_az", "height_m"]), {"seam": "not done"}
+            frames = pd.DataFrame(columns=["product", "time", "m_px", "residual_px", "grid_m", "sun_az", "height_m",
+                                           "visible", "artificial"])
+            info = {"seam": "not done"}
             if dossier:
                 folder = dossier.write(stream, cid, r["lat"], r["lon"], pd.DataFrame([r]))
                 frames, info = structure_checks(dossier, folder, row, v)
                 frames = merge_reviewer_columns(frames, folder / "frames.csv")
+            size = (v.get("size_px") or "").strip()
+            if size and len(frames):
+                frames = lighting(frames, float(size))
+            light = lighting_summary(frames) if len(frames) else {}
+            if dossier:
                 frames.to_csv(folder / "frames.csv", index=False)
-                (folder / "checks.json").write_text(json.dumps(info, indent=1, default=str))
+                (folder / "checks.json").write_text(json.dumps(info | light, indent=1, default=str))
             tier, why = tier_structure(info, frames, v)
             cands.append({"id": cid, "stream": stream, "zone": r["zone"], "lat": r["lat"], "lon": r["lon"],
                           "blind_id": r["blind_id"], "kind": r["kind"], "classes": r["classes"], "notes": r["notes"],
-                          "seam": info.get("seam"), "frames_projected": len(frames), "tier": tier, "reason": why,
-                          "dossier": os.path.relpath(folder, ROOT) if dossier else ""})
+                          "seam": info.get("seam"), "frames_projected": len(frames), "size_px": size, **light,
+                          "tier": tier, "reason": why, "dossier": os.path.relpath(folder, ROOT) if dossier else ""})
     t = finish(stream, [{k: v for k, v in c.items() if k != "_items"} for c in cands], cf, out)
-    return {"candidates": len(t), "tiers": t["tier"].value_counts().reindex(list("ABC"), fill_value=0).to_dict(),
+    return {"candidates": len(t), "tiers": t["tier"].astype(str).str[0].value_counts().reindex(
+                list("ABC"), fill_value=0).to_dict(), **({"lighting_limited": int((t["tier"] == "B, lighting-limited").sum())}
+                                                      if stream == "structures" else {}),
             **stats}
 
 

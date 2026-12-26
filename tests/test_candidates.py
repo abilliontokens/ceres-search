@@ -75,8 +75,12 @@ def test_chance_repeats_match_observed_for_unrelated_frames():
     assert obs > 5 and abs(obs - exp) < 4 * np.sqrt(exp)
 
 
-def frames_table(az, art, heights):
-    return pd.DataFrame({"sun_az": az, "artificial": art, "height_m": heights})
+def frames_table(az, art, heights, m_px=None, visible=None, days=None):
+    n = len(az)
+    return pd.DataFrame({"product": [f"F{i}" for i in range(n)],
+                         "time": [f"2016-06-{d:02d}" for d in (days or range(1, n + 1))],
+                         "m_px": m_px or [35.0] * n, "grid_m": 32.0, "residual_px": 0.2, "sun_az": az,
+                         "height_m": heights, "visible": visible or [""] * n, "artificial": art})
 
 
 def test_structure_tiers():
@@ -84,9 +88,25 @@ def test_structure_tiers():
     ok = frames_table([90, 140], ["y", "y"], [100.0, 110.0])
     assert C.tier_structure({"seam": "agrees"}, ok, full)[0] == "A"
     assert C.tier_structure({"seam": "agrees"}, frames_table([90, 140], ["y", "n"], [100.0, 110.0]), full)[0] == "B"
-    assert C.tier_structure({"seam": "agrees"}, frames_table([90, 100], ["y", "y"], [100.0, 110.0]), full)[0] == "B"
     assert C.tier_structure({"seam": "agrees"}, frames_table([90, 140], ["y", "y"], [100.0, 200.0]), full)[0] == "B"
     assert C.tier_structure({"seam": "agrees"}, ok, full | {"size_px": "2"})[0] == "B"
     assert C.tier_structure({"seam": "agrees"}, ok, full | {"adjudicator_class": "unclear"})[0] == "B"
     assert C.tier_structure({"seam": "agrees"}, ok, full | {"adjudicator_class": "crater"}) == ("C", "adjudicator: crater")
     assert C.tier_structure({"seam": "disagrees"}, ok, full | {"artifact_verdict": "artifact: mosaic seam"})[0] == "C"
+
+
+def test_one_sun_is_lighting_limited_and_absence_in_a_usable_frame_is_tier_c():
+    """Two sharp frames on different dates under one Sun; the only other Sun is a 144 m/px HAMO frame."""
+    one_sun = dict(az=[75, 80, 140], art=["y", "y", ""], heights=[100.0, 105.0, np.nan], m_px=[35.0, 35.0, 144.0])
+    full = {"size_px": "6", "adjudicator_class": "artificial-looking"}  # 1.3 px in the HAMO frame
+    seen = frames_table(**one_sun)
+    assert C.tier_structure({"seam": "agrees"}, seen, full)[0] == "B, lighting-limited"
+    hidden = frames_table(**one_sun, visible=["y", "y", "n"])
+    assert C.tier_structure({"seam": "agrees"}, hidden, full)[0] == "B, lighting-limited"  # too small to test
+    big = full | {"size_px": "20"}  # 4.4 px in the HAMO frame
+    assert C.tier_structure({"seam": "agrees"}, hidden, big)[0] == "C"
+    assert C.tier_structure({"seam": "agrees"}, frames_table(**one_sun | {"m_px": [35.0, 35.0, 35.0]}), full)[0] == "B"
+    same_day = frames_table(**one_sun, days=[3, 3, 5])
+    assert C.tier_structure({"seam": "agrees"}, same_day, full)[0] == "B"
+    summary = C.lighting_summary(C.lighting(seen, 6.0))
+    assert summary["max_az_diff_all"] == 65.0 and summary["max_az_diff_usable"] == 5.0
