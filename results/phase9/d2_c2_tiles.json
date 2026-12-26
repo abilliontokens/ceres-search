@@ -1,0 +1,62 @@
+{
+  "ahuna_summit_px": {
+    "tile_id": "-10.104_316.179",
+    "dist_km": 2.2730325934082956,
+    "sun_az_used": 80.0,
+    "d2": 0.29559878344928797,
+    "n_segments": 102,
+    "n_right": 0,
+    "n_parallel": 3,
+    "d2_z": 1.527431555278095,
+    "n_band_ref": 465,
+    "percentile_le": 89.3030794165316,
+    "percentile_lt": 89.3030794165316,
+    "percentile_le_vs_committed_practice_z": 89.01134521880066
+  },
+  "ahuna_gazetteer": {
+    "tile_id": "-10.650_316.111",
+    "dist_km": 1.5803791286744182,
+    "sun_az_used": 80.0,
+    "d2": 0.37371754637596794,
+    "n_segments": 178,
+    "n_right": 0,
+    "n_parallel": 5,
+    "d2_z": 2.318245507564434,
+    "n_band_ref": 465,
+    "percentile_le": 95.60777957860616,
+    "percentile_lt": 95.60777957860616,
+    "percentile_le_vs_committed_practice_z": 95.3808752025932
+  },
+  "crater_B": {
+    "tile_id": "-08.465_315.276",
+    "dist_km": 0.1981700616632318,
+    "sun_az_used": 70.0,
+    "d2": 0.1520571842539411,
+    "n_segments": 172,
+    "n_right": 0,
+    "n_parallel": 2,
+    "d2_z": 0.002034520073514605,
+    "n_band_ref": 422,
+    "percentile_le": 50.6807131280389,
+    "percentile_lt": 50.6482982171799,
+    "percentile_le_vs_committed_practice_z": 50.405186385737444
+  },
+  "committed": {
+    "ahuna": {
+      "tile_id": "-10.104_316.179",
+      "d2": 0.29559878344928797,
+      "d2_z": 1.527431555278095,
+      "d2_percentile": 89.01134521880064,
+      "n_practice_tiles": 6170,
+      "percentile_step": 0.01620745542949757
+    },
+    "crater_B": {
+      "tile_id": "-08.465_315.276",
+      "d2": 0.1520571842539411,
+      "d2_z": 0.002034520073514605,
+      "d2_percentile": 50.38897893030794,
+      "n_practice_tiles": 6170,
+      "percentile_step": 0.01620745542949757
+    }
+  }
+}

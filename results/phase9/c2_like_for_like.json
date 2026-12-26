@@ -1,0 +1,20 @@
+{
+  "committed_side_proxy": "committed per-control S against Ahuna is not saved (results/claims/c2.json has percentiles only). Proxy: the committed control fields (data/claims/c2_control_fields.npz) scored by the independent similarity against the Ahuna field built at the committed summit (-10.35, 316.05), thresholded at the committed S_B",
+  "S_B_independent_own_summit": 0.9089822525269057,
+  "S_B_independent_at_committed_summit": 0.9095874542670418,
+  "S_B_committed": 0.909614933935366,
+  "p50_independent": 0.5294117647058824,
+  "p50_committed_proxy": 0.5294117647058824,
+  "p50_committed_proxy_at_S_B_px": 0.5294117647058824,
+  "p401_independent": 0.582089552238806,
+  "p401_committed_proxy": 0.582089552238806,
+  "n_ge_independent": 233,
+  "n_ge_committed_proxy": 233,
+  "set_identical": true,
+  "only_independent": [],
+  "only_committed_proxy": [],
+  "set_identical_at_S_B_px": true,
+  "only_independent_at_S_B_px": [],
+  "only_committed_proxy_at_S_B_px": [],
+  "max_abs_dS_independent_vs_committed_fields": 0.009448902569465178
+}
