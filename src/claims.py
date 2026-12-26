@@ -670,10 +670,10 @@ def run_synth(n_pyr=50, n_dome=50, n_blur=12, n_hard=10, n_oof=20, blurs_km=(0.2
                                          and c["shape"] == "dome" and c["meta"]["kind"] == k) for k in DOME_KINDS},
         "blurred_pyramids_by_sigma_km": {str(b): tally("blur", "pyramid", b) for b in blurs_km},
         "hard_full_relief": {"pyramids": tally("hard", "pyramid"), "domes": tally("hard", "dome")},
-        "out_of_family_descriptive": {k: tally("oof", "oof") for k in ("x",)} | {k: {"n": sum(1 for c in cases if c["series"] == "oof" and c["meta"]["kind"] == k),
+        "out_of_family_descriptive": {k: {"n": sum(1 for c in cases if c["series"] == "oof" and c["meta"]["kind"] == k),
             "flagged": sum(c["pyramid_like"] for c in cases if c["series"] == "oof" and c["meta"]["kind"] == k)}
             for k in ("pit", "lobe", "eroded_pyramid")},
-        "flank_slope_deg_5_50_95": [float(v) for v in np.percentile(slopes, [5, 50, 95])],
+        "flank_slope_deg_5_50_95": [float(v) for v in np.percentile(slopes, [5, 50, 95])] if slopes else None,
         "noise": info, "median_case_s": float(np.median([c["runtime_s"] for c in cases])),
         "runtime_s": time.time() - t0, "workers": workers, "cases": cases,
     }
