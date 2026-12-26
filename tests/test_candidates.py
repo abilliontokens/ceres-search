@@ -207,3 +207,23 @@ def test_region_area_keeps_only_ahuna_region():
     df = pd.DataFrame({"lat": [-10.5, -10.5, 5.8], "lon": [316.2, 340.0, 10.8]})  # box, region, Haulani
     out = C.area_cuts(df, C.CutFlow("structures"), "region", open_main=True)
     assert list(out["zone"]) == ["ahuna region"]
+
+
+def _write_entry(args):
+    path, name = args
+    import time
+    for k in range(20):
+        C.update_summary(Path(path), f"{name}", {"round": k})
+        time.sleep(0.001)
+
+
+def test_summary_entries_survive_overlapping_runs(tmp_path):
+    import multiprocessing as mp
+
+    path = tmp_path / "summary.json"
+    names = [f"stream{i}" for i in range(6)]
+    with mp.get_context("fork").Pool(2) as pool:  # two writers at a time, six streams
+        pool.map(_write_entry, [(str(path), n) for n in names])
+    import json
+    s = json.loads(path.read_text())
+    assert sorted(s) == names and all(v == {"round": 19} for v in s.values())

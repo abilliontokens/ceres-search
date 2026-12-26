@@ -1736,14 +1736,32 @@ def main() -> None:
     dossier = None if a.no_dossiers else Dossier(DATA / "dossiers" / kind / a.area, a.open_main, a.max_cutouts,
                                                   a.max_spectra)
     summary_path = out / "summary.json"
-    summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
     for stream in (STREAMS if a.stream == "all" else (a.stream,)):
         try:
-            summary[stream] = main_run(stream, a, out, dossier)
+            result = main_run(stream, a, out, dossier)
         except FileNotFoundError as e:
-            summary[stream] = {"status": f"input missing: {e.filename}"}
-        print(stream, json.dumps(summary[stream], default=str), flush=True)
-    summary_path.write_text(json.dumps(summary, indent=1, default=str))
+            result = {"status": f"input missing: {e.filename}"}
+        print(stream, json.dumps(result, default=str), flush=True)
+        update_summary(summary_path, stream, result)
+
+
+def update_summary(path: Path, stream: str, result: dict) -> None:
+    """Merge one stream's entry into the area's summary.json under an exclusive lock, re-reading the
+    file first, so runs of different streams of one area may overlap without losing entries. The lock
+    file lives under data/locks (git-ignored)."""
+    import fcntl
+    import hashlib
+
+    locks = DATA / "locks"
+    locks.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(str(path.resolve()).encode()).hexdigest()[:16]
+    with open(locks / f"summary_{key}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        summary = json.loads(path.read_text()) if path.exists() else {}
+        summary[stream] = result
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(summary, indent=1, default=str))
+        tmp.replace(path)
 
 
 if __name__ == "__main__":
