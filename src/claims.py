@@ -296,15 +296,16 @@ def _spacings_km(grid, lat):
     return north * float(np.cos(np.radians(lat))), north
 
 
-def extract_window(prod, lat, lon, half_km=23.0, summit_km=8.0):
+def extract_window(prod, lat, lon, half_km=23.0, summit_km=8.0, wrap=False):
     """Square window around a point: (z, px_km, py_km, summit_rc, (line0, samp0)).
 
-    summit_rc is the highest pixel within summit_km of the point."""
+    summit_rc is the highest pixel within summit_km of the point. wrap=True reads a global
+    equirectangular map across the 0/360 edge (C2)."""
     px, py = _spacings_km(prod.grid, lat)
     lc, sc = prod.grid.to_pix(lat, lon)
     nl, ns = 2 * int(np.ceil(half_km / py)) + 1, 2 * int(np.ceil(half_km / px)) + 1
     l0, s0 = int(round(float(lc))) - nl // 2, int(round(float(sc))) - ns // 2
-    z = prod.window(l0, l0 + nl, s0, s0 + ns)
+    z = wrapped_window(prod, l0, l0 + nl, s0, s0 + ns) if wrap else prod.window(l0, l0 + nl, s0, s0 + ns)
     rows, cols = np.indices(z.shape)
     near = np.where((np.hypot((rows - nl // 2) * py, (cols - ns // 2) * px) <= summit_km) & np.isfinite(z),
                     z, -np.inf)
@@ -681,14 +682,30 @@ def run_synth(n_pyr=50, n_dome=50, n_blur=12, n_hard=10, n_oof=20, blurs_km=(0.2
 
 # --- C2 ---------------------------------------------------------------------------------------
 
+def wrapped_window(prod, l0, l1, s0, s1):
+    """prod.window, but on an equirectangular map spanning all 360 degrees column 0 follows the
+    last column, so windows read across the 0/360 edge. Other maps are read as they are."""
+    g, n = prod.grid, prod.grid.shape[1]
+    if g.kind != "equ" or round(360.0 * g.ppd) != n or (s0 >= 0 and s1 <= n):
+        return prod.window(l0, l1, s0, s1)
+    parts, s = [], s0
+    while s < s1:
+        k = s % n
+        e = min(s1, s + n - k)
+        parts.append(prod.window(l0, l1, k, k + e - s))
+        s = e
+    return np.hstack(parts)
+
+
 def sample_grid(prod, lat, lon, half_km, n):
-    """n by n bilinear sample over +-half_km, north up; returns (z, X km east, Y km north)."""
+    """n by n bilinear sample over +-half_km, north up; returns (z, X km east, Y km north).
+    A global map is read across the 0/360 edge."""
     px, py = _spacings_km(prod.grid, lat)
     lc, sc = (float(v) for v in prod.grid.to_pix(lat, lon))
     ax = np.linspace(-half_km, half_km, n)
     X, Y = np.meshgrid(ax, ax[::-1])
     l0, s0 = int(lc - half_km / py) - 3, int(sc - half_km / px) - 3
-    w = prod.window(l0, int(lc + half_km / py) + 4, s0, int(sc + half_km / px) + 4)
+    w = wrapped_window(prod, l0, int(lc + half_km / py) + 4, s0, int(sc + half_km / px) + 4)
     z = ndimage.map_coordinates(w, [lc - Y / py - l0, sc + X / px - s0], order=1, mode="constant", cval=np.nan)
     return z, X, Y
 
@@ -705,7 +722,7 @@ def mountain_field(prod, lat, lon, crater_b=None, db_km=None):
 
     With crater_b given, pixels within 0.9 D_B of it are set missing in the field:
     they hold Crater B's cavity, not Ahuna."""
-    _, _, _, rc, (l0, s0) = extract_window(prod, lat, lon, summit_km=8.0)
+    _, _, _, rc, (l0, s0) = extract_window(prod, lat, lon, summit_km=8.0, wrap=True)
     slat, slon = (float(v) for v in prod.grid.to_latlon(l0 + rc[0], s0 + rc[1]))
     big, X, Y = sample_grid(prod, slat, slon, 22.0, 221)
     ann = np.isfinite(big) & (np.hypot(X, Y) >= 13.0) & (np.hypot(X, Y) <= 20.0)

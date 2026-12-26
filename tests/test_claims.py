@@ -67,6 +67,29 @@ def test_c2_finds_a_mirrored_rotated_copy():
     assert s > 0.99 and cfg["mirror"] and cfg["rotation_deg"] in (90, 270) and cfg["scale"] == 1.0
 
 
+def test_c2_reads_a_global_dtm_across_the_0_360_edge():
+    """A crater (and a mountain) straddling lon 0 gives the same field as the same shape moved to lon 180."""
+    ppd, n = 60.0, 21600
+    grid = Grid("equ", ppd, 180.0, 200.0, n / 2, (401, n))  # global map, lon 180 at column 10800
+    km = np.radians(1.0) * 470.0 / ppd
+    rows, cols = np.indices((401, 600))
+    X, Y = (cols - 300) * km, (200 - rows) * km
+    bowl = (-2000 * np.clip(1 - np.hypot(X, Y) ** 2 / 9.5 ** 2, 0, None)
+            + 300 * np.exp(-((X - 3) ** 2 + Y ** 2) / 6) + 15 * X)  # lopsided and tilted
+    at_180 = np.zeros((401, n), np.float32)
+    at_180[:, n // 2 - 300:n // 2 + 300] = bowl
+    at_0 = np.roll(at_180, n // 2, axis=1)  # columns 21300..21599 and 0..299
+    phantom = (7.0, -16.0, 12.0)
+    f0, v0 = claims.crater_field(Product(at_0, grid, -32768.0, {}), 0.0, 0.0, 19.0, neighbour=phantom)
+    f180, v180 = claims.crater_field(Product(at_180, grid, -32768.0, {}), 0.0, 180.0, 19.0, neighbour=phantom)
+    assert f0 is not None and np.isfinite(f0).sum() > 2000
+    assert np.allclose(f0, f180, atol=1e-2, equal_nan=True) and abs(v0 - v180) < 1e-4 * v180
+    m0, i0 = claims.mountain_field(Product(-at_0, grid, -32768.0, {}), 0.0, 0.0)
+    m180, i180 = claims.mountain_field(Product(-at_180, grid, -32768.0, {}), 0.0, 180.0)
+    assert np.isfinite(m0).all() and np.allclose(m0, m180, atol=1e-2)
+    assert abs(i0["volume_m_km2"] - i180["volume_m_km2"]) < 1e-4 * i180["volume_m_km2"]
+
+
 def test_edge_directions_of_a_rotated_square_are_map_angles():
     y, x = np.mgrid[-60:61, -60:61]
     y = -y  # north up
