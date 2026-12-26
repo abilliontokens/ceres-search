@@ -27,12 +27,14 @@ import pandas as pd
 import requests
 from astropy.time import Time
 
+from frames import hash_mod
 from pds import DATA, ROOT, R_KM
 
 TAP = "https://casda.csiro.au/casda_vo_tools/tap/sync"
 HORIZONS = "https://ssd.jpl.nasa.gov/api/horizons.api"
 RESULTS = ROOT / "results"
 SNAPSHOTS = RESULTS / "radio_snapshots.csv"
+PLACEBOS = RESULTS / "radio_placebos.csv"
 TARGETS = {"Ceres": "1;", "Saturn": "699", "Mars": "499", "Vesta": "4;", "Pallas": "2;", "Hygiea": "10;"}
 POSITIVE = {"Saturn": 58232.0, "Mars": 3390.0}  # disk radius, km
 POSITIVE_T_B = 200.0  # K, rough disk value used only to rank control snapshots by expected strength
@@ -45,6 +47,7 @@ K_B = 1.380649e-23
 FIELD = re.compile(r"(RACS|VAST)_\d{4}[+-]\d{2}[A-Z]?")
 COLLECTIONS = "('The Rapid ASKAP Continuum Survey','VAST')"
 N_RANDOM = 200
+TYPICAL_RMS_MJY = {887.5: 0.25, 943.5: 0.25, 1367.5: 0.2, 1655.5: 0.2}  # to rank planet snapshots before measuring
 SEED = 20261226
 
 
@@ -161,7 +164,18 @@ def search() -> pd.DataFrame:
     df = df[cols].round({"ra": 6, "dec": 6, "ra_start": 6, "dec_start": 6, "ra_end": 6, "dec_end": 6,
                          "delta_au": 5, "sep_deg": 3, "motion_arcsec": 1, "t_min": 6, "t_max": 6})
     write_csv(df, SNAPSHOTS)
+    write_csv(placebos(df), PLACEBOS)
     return df
+
+
+def placebos(snaps: pd.DataFrame) -> pd.DataFrame:
+    """20 asteroid snapshots by the hash rule: 4 Vesta, 2 Pallas, then 14 of the other Vesta, Pallas and Hygiea."""
+    pool = snaps[snaps.target.isin(["Vesta", "Pallas", "Hygiea"])]
+    pool = pool.loc[sorted(pool.index, key=lambda i: hash_mod(
+        f"{pool.target[i]}:{pool.sbid[i]}:{pool.field[i]}", 10**12))]
+    first = pd.concat([pool[pool.target == "Vesta"].head(4), pool[pool.target == "Pallas"].head(2)])
+    chosen = pd.concat([first, pool.drop(first.index).head(14)])
+    return chosen[["target", "sbid", "field", "mid_utc", "freq_mhz"]]
 
 
 def write_csv(df: pd.DataFrame, path: Path) -> None:
@@ -494,20 +508,26 @@ def value_at(casda, image, row) -> float:
     return out
 
 
+def expected_snr(row) -> float:
+    """Predicted disk flux of a planet over the survey's typical rms."""
+    flux = thermal_mjy(row.delta_au, row.freq_mhz, POSITIVE_T_B) * (POSITIVE[row.target] / R_KM) ** 2
+    return flux / TYPICAL_RMS_MJY[row.freq_mhz]
+
+
 def measure(open_main: bool) -> None:
+    """Planet controls first (the two brightest usable snapshots of each), then the placebo list, then
+    Ceres only if at least 3 of the 4 planet snapshots reach 10 sigma within one beam."""
     casda = casda_session()
     snaps = pd.read_csv(SNAPSHOTS)
     images = observations()
-    if not open_main:
-        snaps = snaps[snaps.target != "Ceres"]
-    rows = []
     done = RESULTS / "radio_images.csv"
-    if done.exists():
-        rows = pd.read_csv(done).to_dict("records")
-    seen = {(r["target"], r["sbid"], r["field"]) for r in rows}
-    for row in snaps.itertuples():
-        if (row.target, row.sbid, row.field) in seen:
-            continue
+    rows = pd.read_csv(done).to_dict("records") if done.exists() else []
+    seen = {(r["target"], r["sbid"], r["field"]): r for r in rows}
+
+    def one(row) -> dict:
+        key = (row.target, row.sbid, row.field)
+        if key in seen:
+            return seen[key]
         out = {"target": row.target, "sbid": row.sbid, "field": row.field, "mid_utc": row.mid_utc,
                "freq_mhz": row.freq_mhz}
         out["sensitivity"] = sensitivity(casda, row, row)
@@ -516,8 +536,8 @@ def measure(open_main: bool) -> None:
         else:
             out.update(fetch_and_measure(casda, row, row))
         if out["status"] == "used":
-            band = out.get("header_band_mhz", row.bandwidth_mhz)
             if row.target == "Ceres":
+                band = out.get("header_band_mhz", row.bandwidth_mhz)
                 thermal, s_tx, eirp = limits(row._replace(bandwidth_mhz=band), 5 * out["rms_mjy"])
                 out.update(image_s_lim_mjy=round(5 * out["rms_mjy"], 3), thermal_mjy=thermal,
                            image_s_tx_lim_mjy=s_tx, image_eirp_lim_w=eirp)
@@ -528,8 +548,36 @@ def measure(open_main: bool) -> None:
                        if m["status"] == "used"]
             out.update(reference_epochs=len(ref_snr), reference_max_snr=max(ref_snr, default=None))
         rows.append(out)
+        seen[key] = out
         write_csv(pd.DataFrame(rows), done)
         print(out, flush=True)
+        return out
+
+    controls = []
+    for planet in POSITIVE:
+        ranked = sorted(snaps[snaps.target == planet].itertuples(), key=expected_snr, reverse=True)
+        used = 0
+        for row in ranked:
+            out = one(row)
+            if out["status"] == "used":
+                controls.append(out)
+                used += 1
+            if used == 2:
+                break
+    hits = sum(c["snr"] >= 10 for c in controls)
+    gate = hits >= 3
+    print(f"image gate: {hits} of {len(controls)} planet snapshots at >= 10 sigma within one beam: "
+          f"{'pass' if gate else 'FAIL'}", flush=True)
+    for p in pd.read_csv(PLACEBOS).itertuples():
+        match = snaps[(snaps.target == p.target) & (snaps.sbid == p.sbid) & (snaps.field == p.field)]
+        one(next(match.itertuples()))
+    if not open_main:
+        return
+    if not gate:
+        print("image gate failed: no Ceres image limit is measured or written", file=sys.stderr)
+        return
+    for row in snaps[snaps.target == "Ceres"].itertuples():
+        one(row)
 
 
 def main() -> int:
