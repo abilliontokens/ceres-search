@@ -14,9 +14,9 @@ File and line refer to commit `e2f505c` (plus `a3c3693` for `src/dryrun.py`). Ow
 2. **Review sets replace the detector route** (section 10): Ahuna box = all 784 tiles + 150 fakes; Occator = all 400 crater-box tiles + 60 fakes; Ahuna region = all non-overlapping global tiles, reviewed by eye, + 150 fakes; no global review. Fakes follow a fixed size ladder, not detector recall. Limits are per type and size from both-reviewer recall. Code to change: fake sizes from detector recall (`src/sheets.py:93-103`), dependence on `structures_recall_ahuna.csv` (`:185`), budgets (`:190`, `src/run_structures.py:48`); the region set and the non-overlapping tile selection do not exist yet. **The ladder sizes and the region tile count must be written into section 10 from the code.**
 3. **Tier wording** comes from the Candidates agent (`src/candidates.py`, not committed yet); section 10 must be updated from it. The matching radius for repeats at the same ground point is still being derived (AuditPower).
 4. **Reviewers:** A = css/claude-opus-5-5, B = muse-code/muse-ember-1.1; a batch with an invented ID is void and redone by anthropic/claude-sonnet-5-6; adjudicator = anthropic/claude-sonnet-5-6, run as a different agent from any replacement reviewer. The merge currently rejects a whole reviewer, not a batch (`src/sheets.py:260-273`).
-5. **C1 verdict DTM:** the DLR DTM decides; if the HAMO run gives a different verdict, C1 is "inconclusive" (`src/claims.py:1063-1065`, `:1179`, `:413-416`).
+5. **C1 verdict DTM: done in code** (commit `8199f31`). `c1` runs both DTMs; the DLR DTM decides, a HAMO disagreement makes C1 "inconclusive"; `--dtm` is gone.
 6. **C2 controls keep the 40 km exclusion** around Ahuna (`src/claims.py:748-753`): Ahuna stayed closed during practice, and control windows that near would contain the mountain. Decided; no code change.
-7. **C2 D2 percentiles** of Ahuna's and Crater B's tiles are computed against the 6,170 practice tiles, as for C3 (`src/claims.py:1072-1100`).
+7. **C2 D2 percentiles: done in code** (commit `8199f31`): `c2` reports the D2 percentiles of Ahuna's and Crater B's tiles against the 6,170 practice tiles.
 8. **Radio image-route planet gate: closed** (commits `420c5f9`, `2f5f606`). The gate and the 20 placebo snapshots are coded; section 6.11 describes them. The gate is untested on images until the CASDA login exists.
 9. **Dry run:** `src/dryrun.py` (Haulani, Ahuna-box route) passes if at least 10 of 20 planted 12 px blocks reach Tier B or better. Result (`results/practice/dryrun.json`) still to come.
 10. **Practice data in main runs:** processed but labelled, and left out of main counts and thresholds. Heat main currently includes the 111 practice cubes unlabelled (`src/vir_heat.py:165-170`); lights main already excludes the 175 practice frames (`src/lights.py:300-302`).
@@ -245,11 +245,13 @@ Jobs run through `src/jobs.sh` with `nice -n 15`, at most 4 workers, OMP_NUM_THR
 
 ## 9. Phase 6 sensitivity in the real data
 
-- Structures: no detector step, so overall recall = both-reviewer recall, measured on the fakes inside each area's own sheets (box 150, region 150, Occator 60) on a fixed size ladder (sizes: Open A2). Limits are stated per fake type and size. With zero Tier A finds, the 95% upper limit on the number of such structures in the area is 3.0 / recall for that type and size.
+- Structures: no detector step, so overall recall = both-reviewer recall, measured on the fakes inside each area's own sheets (box 150, region 150, Occator 60) on a fixed size ladder (sizes: Open A2). With about 6 fakes per type and size, one size cannot carry a limit alone (6 found of 6 only shows recall above 0.61), so limits are given **per type, pooling every size from a stated minimum size upward**; a table gives the found/planted counts for each type and size.
 - Lights: 1 fake per frame per power in the main run (about 1,888 per power).
 - Heat: every usable pixel per temperature and filled fraction.
 - Gamma: 200 per amplitude, 7 amplitudes.
-- Change and glint: `stack.py sensitivity --area ahuna`.
+- Change and glint: `stack.py sensitivity --area ahuna` (and `--area occator`).
+
+**Rule for every upper limit (structures, lights, heat, gamma).** With zero Tier A finds, the quoted limit on the number of such objects in the searched area is N_max = 3.0 / recall_low, where recall_low is the one-sided 95% Clopper-Pearson lower bound of the measured recall (k found of n planted). The point value 3.0 / recall is given beside it as the less careful number, because it treats a recall measured on a few dozen fakes as exact. Where recall_low < 0.1 no limit is given; the entry reads "not limited". Each limit holds for the searched area (and, for lights, heat and gamma, the frames, cubes or time covered) and assumes that real objects resemble the fakes.
 
 ## 10. Phase 7 review budgets, candidates and tiers
 
@@ -282,16 +284,17 @@ Every stream gets a cut-flow table with the number removed at each step and why,
 - Pyramid criteria: cross-validated RMS gain 1 − CV(M2)/CV(M1) ≥ 0.20, and edge ratio ≥ 3.0, where the edge ratio is the mean |Laplacian| of the DTM smoothed with σ = 2 grid px (0.5 km) on the fitted face edges, over that on the other pixels of the fitted flank band (cone height 0.12 to 0.88, below the flat top), excluding 2 px around the edges.
 - **Matched-pyramid test, run inside `c1` and `domes`:** target roughness = the larger of the high-pass rms (Gaussian σ 2 km, masked) in the annulus and of the residual about the better model on its flank band; the Haulani noise patches are scaled to it. 50 synthetic 4- or 5-face pyramids with the fitted cone's base area, elongation, apex height and flat top are run with sharp edges, then 30 each with edge blur σ 0.125, 0.25, 0.375, 0.5, 0.75, 1.0 km until fewer than 50% are flagged (seed 731000000). Edge widths where the rate falls below 90% and 50% are reported.
 - **Verdict:** "pyramid-like" if both criteria pass; "dome-like" if they do not and ≥ 90% of the sharp matched pyramids are flagged; otherwise "inconclusive".
-- **Which DTM decides:** the DLR DTM. The same analysis runs on the HAMO DTM; if its verdict differs from the DLR verdict, C1 is "inconclusive" (code pending, Open A5).
+- **Which DTM decides:** the DLR DTM. `c1` runs the same analysis on the HAMO DTM as a check; if its verdict differs from the DLR verdict, C1 is "inconclusive" (commit `8199f31`).
 - Reference domes: Lughnasa Tholus, Dalien Tholus, Wangala Tholus, Liberalia Mons, Cosecha Tholus, Kwanzaa Tholus, Aymuray Tholi, Hosil Tholus, Mikeli Tholus, Yamor Mons, on the HAMO DTM, each rescaled horizontally by its gazetteer diameter / 20 km.
 
 ### C2, is Ahuna an inverted Crater B
 
 - HAMO DTM. Ahuna field: 64 × 64 over ±14 km around the summit, height above the C1 base plane. Crater field: −(height − robust plane through 0.6 D to 0.9 D) over ±14 km × D / 19 km, 64 × 64; valid only if the DTM is complete out to 0.95 D and over the whole field box.
 - S = largest Pearson r over rotations 0 to 355° in 5° steps, mirror on or off, scales 0.8, 0.9, 1.0, 1.1, 1.25, with ≥ 500 overlapping pixels.
-- Controls: database craters with 14 ≤ D ≤ 24 km, |lat| ≤ 60, more than 40 km from Ahuna and more than 5 km from Crater B; 393 of 401 valid. The 40 km exclusion kept Ahuna closed during practice, and control windows that near would contain the mountain.
+- Controls: database craters with 14 ≤ D ≤ 24 km, |lat| ≤ 60, more than 40 km from Ahuna and more than 5 km from Crater B; 393 of 401 valid. The 40 km exclusion kept Ahuna closed during practice, and control windows that near would contain the mountain; it removes 1 crater (Claims, commit `8199f31`).
+- With N controls the smallest possible p is 1 / (1 + N), so "unusual" (p ≤ 0.05) needs N ≥ 19; 393 exist.
 - p = (1 + controls with S ≥ S_B) / (1 + 393). **"Unusual" if p ≤ 0.05**, otherwise "not unusual".
-- Also reported, no verdict attached: S_B on the DLR DTM; the volume ratio of Ahuna to Crater B's cavity and Ahuna's percentile among the control cavities; S of Ahuna against 200 smoothed-noise fields (σ 3 px), since smoothed noise alone reaches S ≈ 0.3; the D2 percentiles of the global tiles nearest Ahuna and Crater B among the 6,170 practice tiles, computed as for C3 (code pending, Open A7).
+- Also reported, no verdict attached: S_B on the DLR DTM; the volume ratio of Ahuna to Crater B's cavity and Ahuna's percentile among the control cavities; S of Ahuna against 200 smoothed-noise fields (σ 3 px), since smoothed noise alone reaches S ≈ 0.3; the D2 percentiles of the global tiles nearest Ahuna and Crater B among the 6,170 practice tiles, computed as for C3.
 
 ### C3, is the Occator square a geometric outlier
 
@@ -333,10 +336,10 @@ Each item gives the change, the reason and where the evidence is.
 ## 13. What a null result can and cannot say
 
 **Can say, with the stated recall and conditions:**
-- **Structures in the Ahuna box, the Ahuna region and the Occator crater box:** no shape of the five tested kinds, at the tested sizes and contrasts, that both reviewers (two different AI models) call artificial-looking and that survives the frame checks. For each type and size the number of such structures in the area is below 3.0 / recall at 95% confidence. In practice both reviewers agreed on 61% of fakes ≥ 8 px (256 m at 32 m/px); pads were found 3 times in 16. The region is reviewed on the 35 m/px global mosaic in 256 px tiles, without a second frame panel, so its recall is measured separately.
-- **Lights:** no lamp above the measured power limit, per frame class, in the night pixels of the frames searched, at the moments they were taken. Practice: about 1 kW for 50% recall over all frames, 30 W in frames finer than 50 m/px.
-- **Heat:** no daytime hot spot above the measured area at each temperature, in the pixels VIR saw at incidence ≤ 70°, at those times.
-- **Gamma:** no steady point source above about 4 to 6 counts/s at 385 km (in 0.5 to 2.7 MeV) during LAMO and XMO1; not a flux, since no effective area is known.
+- **Structures in the Ahuna box, the Ahuna region and the Occator crater box:** no shape of the five tested kinds, at the tested sizes and contrasts, that both reviewers (two different AI models) call artificial-looking and that survives the frame checks. Per type, from the stated minimum size upward, the number of such structures in that area is below N_max = 3.0 / recall_low at 95% confidence (section 9), with 3.0 / recall beside it; a type with recall_low < 0.1 is "not limited". For scale: in practice both reviewers agreed on 61% of fakes ≥ 8 px (256 m at 32 m/px), and pads were found 3 times in 16 (recall_low about 0.05: not limited). The region is reviewed on the 35 m/px global mosaic in 256 px tiles, without a second frame panel, so its recall is measured separately.
+- **Lights:** no lamp above the power where recall_low reaches the quoted value, per frame class, in the night pixels of the frames searched, at the moments they were taken; N_max = 3.0 / recall_low lamps of that power. Practice point values: about 1 kW for 50% recall over all frames, 30 W in frames finer than 50 m/px.
+- **Heat:** no daytime hot spot above the measured area at each temperature, in the pixels VIR saw at incidence ≤ 70°, at those times; N_max by the same rule.
+- **Gamma:** no steady point source above about 4 to 6 counts/s at 385 km (in 0.5 to 2.7 MeV) during LAMO and XMO1; N_max by the same rule from the 200 fakes per amplitude; not a flux, since no effective area is known.
 - **Radio:** if image limits exist, no in-band emission above S_lim at Ceres in those 11 snapshots, converted to EIRP for an isotropic transmitter filling the band; otherwise only the SB51199 catalogue limit.
 - **C1, C2, C3:** a verdict under the fixed rules: "dome-like" only if matched pyramids on Ahuna's own roughness would have been flagged ≥ 90% of the time; "not unusual" against 393 craters by S; "not an outlier" against 6,170 practice tiles and 200 random spots.
 
@@ -347,6 +350,8 @@ Each item gives the change, the reason and where the evidence is.
 - Natural causes stay the default: a Tier A finding would be "an unexplained feature", not evidence of technology.
 - The reviewers are AI models (css/claude-opus-5-5 and muse-code/muse-ember-1.1), not people. Two different models reduce shared errors but do not remove them: both may miss, or both may see, the same kind of shape.
 - C3 is not blind: the square was seen before the freeze. C2 answers one similarity measure, not every notion of resemblance.
+- Any limit outside the searched areas, or for objects unlike the fakes.
+- The Lean proofs (`lean/README.md`) show that each formula follows from its stated hypotheses (h = L s tan e, EIRP = 4π d² S B, the thermal flux, the zero-detection limit, lamp radiance, the p value). They do not check the data, the code, the measured inputs such as recall, or whether the physical assumptions hold.
 
 ## 14. Planned outputs and commands
 
@@ -367,8 +372,7 @@ Server, repo root `~/et-study/ceres-search`. `J` = `src/jobs.sh run <name> <mem>
 | Reviews merged | `P src/sheets.py merge --key data/review_keys/<area>.csv --reviews review/<A>,review/<B>` | `data/review_keys/<area>_merged.csv` |
 | Occator stack cache, change and glint | `J stcacheo 6G -- P src/stack.py cache --area occator --open-main`, then `change` and `glint` with `--area occator --open-main` | `results/main/stack_change_occator.csv`, `results/main/stack_glint_occator.csv` |
 | Dry run (practice, before the tag) | `P src/dryrun.py prepare`, `shadow`, reviews, `sheets.py merge`, `asreal`, `candidates.py structures --area haulani`, `dryrun.py report` (sequence in the `src/dryrun.py` docstring) | `results/practice/dryrun.json` |
-| C1 on the DLR DTM | `J c1 4G -- P src/claims.py c1 --open-main` | `results/claims/c1.json` |
-| C1 on the HAMO DTM | `J c1h 4G -- P src/claims.py c1 --open-main --dtm hamo --out results/claims/c1_hamo.json` | `results/claims/c1_hamo.json` |
+| C1 (DLR DTM decides, HAMO check in the same run) | `J c1 4G -- P src/claims.py c1 --open-main` | `results/claims/c1.json` |
 | C2 | `J c2 4G -- P src/claims.py c2 --open-main` | `results/claims/c2.json` |
 | Reference domes | `J domes 4G -- P src/claims.py domes --open-main` | `results/claims/domes.json` |
 | C3 | `J c3 4G -- P src/claims.py c3 --open-main` (D2 reference `data/scores/practice.csv`) | `results/claims/c3.json` |
