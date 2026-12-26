@@ -313,6 +313,7 @@ def recall(c: dict, lo: float, hi: float) -> np.ndarray:
             rad = c["band"].with_hot_spot(c["rad"][use], c["t"][use], t_hot, fill)
             dt = c["band"].temperature(rad) - model
             out[i, j] = np.mean((dt > hi) | ((dt > lo) & near))
+    return out
 
 
 def fake_dt(c: dict, t_hot: float, fill: float) -> tuple[np.ndarray, np.ndarray]:
