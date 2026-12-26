@@ -2,6 +2,7 @@
 
 Usage:
     python src/sheets.py practice                       # 160 practice tiles + 80 fakes
+    python src/sheets.py practice2                      # after the rubric revision: 160 random + 80 fakes, new tiles
     python src/sheets.py review --area global|region|ahuna|occator --open-main
     python src/sheets.py merge --key data/review_keys/practice.csv --reviews review/r1,review/r2
 
@@ -70,6 +71,11 @@ def make_sheets(items: list[dict], name: str) -> pd.DataFrame:
             rows.append({"blind_id": bid, "sheet": sheet_name,
                          **{k: v for k, v in item.items() if k not in ("images", "m_per_px")}})
         sheet.save(out / sheet_name)
+        # Quarter sheets at twice the size, so that every reviewer sees small details equally well.
+        for q in range(4):
+            y, x = divmod(q, 2)
+            part = sheet.crop((x * 512, y * 512, x * 512 + 512, y * 512 + 512))
+            part.resize((1024, 1024), Image.BICUBIC).save(out / sheet_name.replace(".png", f"_q{q + 1}.png"))
     key = pd.DataFrame(rows)
     KEY_DIR.mkdir(parents=True, exist_ok=True)
     key.to_csv(KEY_DIR / f"{name}.csv", index=False)
@@ -108,21 +114,27 @@ def _fake_plan(rows: list[dict], n: int, recall: pd.DataFrame | None, rng) -> li
 
 
 def build_practice(seed: int = 26) -> pd.DataFrame:
+    """Round 1: 80 top, 80 random, 80 fakes. Round 2 (after the rubric was revised): 160 random and
+    80 fakes on tiles that were not in round 1, so that the false-flag rate is measured better."""
     from run_structures import real_scores
 
     s = real_scores("practice")
     s = s[s["missing_frac"] < 0.5]
     s["max_z"] = s[[d + "_z" for d in DETECTORS]].max(axis=1)
-    top = s.nlargest(80, "max_z")
+    top, n_random, name = s.nlargest(80, "max_z"), 80, "practice"
+    if seed != 26:
+        used = pd.read_csv(KEY_DIR / "practice.csv")["tile_id"].astype(str)
+        s = s[~s["tile_id"].astype(str).isin(used)]
+        top, n_random, name = s.iloc[:0], 160, "practice2"
     rest = s.drop(top.index)
-    random = rest.sample(80, random_state=seed)
+    random = rest.sample(n_random, random_state=seed)
     other = rest.drop(random.index).to_dict("records")
     maps = Maps()
     items = [{"images": [get_tile(r, maps)], "m_per_px": r["m_per_px"], "tile_id": r["tile_id"], "kind": "real",
               "pick": pick} for pick, part in (("top", top), ("random", random)) for r in part.to_dict("records")]
     for row, combo in _fake_plan(other, 80, None, np.random.default_rng(seed)):
         items.append(_fake_item(row, combo, [get_tile(row, maps)], [(row["sun_az"], row["sun_el"])]))
-    return make_sheets(items, "practice")
+    return make_sheets(items, name)
 
 
 # ---------------------------------------------------------------- Ahuna-box second panel
@@ -294,7 +306,7 @@ def _read_reviews(folders: str) -> dict[str, pd.DataFrame]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["practice", "review", "merge"])
+    ap.add_argument("cmd", choices=["practice", "practice2", "review", "merge"])
     ap.add_argument("--area", choices=["global", "region", "ahuna", "occator"])
     ap.add_argument("--open-main", action="store_true")
     ap.add_argument("--key", type=Path)
@@ -314,7 +326,7 @@ def main() -> None:
             raise SystemExit("review sets use main-sample tiles; pass --open-main (after the freeze)")
         key, name = build_review(a.area), a.area
     else:
-        key, name = build_practice(), "practice"
+        key, name = build_practice(27 if a.cmd == "practice2" else 26), a.cmd
     print(f"{len(key)} tiles ({key['kind'].value_counts().to_dict()}) on {key['sheet'].nunique()} sheets")
     print(f"sheets: {SHEET_ROOT / name}  key: {KEY_DIR / (name + '.csv')}")
 
