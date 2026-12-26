@@ -313,7 +313,7 @@ def session_for_agent(agent: str, where) -> Path | None:
 
 
 def check_session(path, expect: str | None = None, mode: str = "write",
-                  rubric: str | None = None, max_open: int = IMAGES_PER_SHEET) -> dict:
+                  rubric: str = "docs/review_rubric.md", max_open: int = IMAGES_PER_SHEET) -> dict:
     """What an omp reviewer session file proves: its models, image trouble, broken rules.
 
     `expect` is the model named for the batch's slot. Flags (each one sends the batch back):
@@ -411,7 +411,7 @@ def check_session(path, expect: str | None = None, mode: str = "write",
                             if mode == "write" and open_since_write > max_open:
                                 breaches.append(f"{open_since_write} images open before a CSV write "
                                                 f"(at most {max_open})")
-                        elif rubric is None or arg_path != rubric:
+                        elif not arg_path.replace("\\", "/").endswith(rubric.replace("\\", "/")):
                             breaches.append(f"opened something else: {arg_path}")
                     elif name in ("write", "edit"):
                         target = arg_path or args.get("input") or ""
@@ -468,10 +468,17 @@ def reply_csvs(final_reply: str) -> dict[str, str]:
     out = {}
     parts = re.split(r"(?m)^=== (sheet\d{3}\.csv)\s*$", final_reply)
     for name, body in zip(parts[1::2], parts[2::2]):
-        body = re.sub(r"(?m)^```[a-z]*\s*$", "", body).strip("\n")
-        body = body.split("\n```")[0].strip()
-        if body.startswith(CSV_HEADER):
-            out[name] = body + "\n"
+        rows = []
+        for line in body.strip("\n").splitlines():
+            if line.startswith("```"):
+                if rows:
+                    break
+                continue
+            if not line.strip():  # a blank line ends the block
+                break
+            rows.append(line)
+        if rows and rows[0].strip() == CSV_HEADER:
+            out[name] = "\n".join(rows) + "\n"
     return out
 
 
