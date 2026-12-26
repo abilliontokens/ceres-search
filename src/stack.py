@@ -19,6 +19,7 @@ Results: results/practice/stack_*_<area>.csv (main areas: results/main/).
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 import shutil
@@ -30,11 +31,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
+from skimage.registration import phase_cross_correlation
 
 from diskguard import ensure_room, wait_for_memory
-from frames import index as geom_index, select_all
+from frames import AREAS, index as geom_index, select_all
 from isis import IsisError, isis, shape_model
-from isis_map import REGION, block_mean, load
+from isis_map import REGION, block_mean, highpass, load
 from lights import background, psf, source_at
 from pds import DATA, read_frame, read_map
 
@@ -45,14 +50,16 @@ CACHE = DATA / "stackcache"
 MIN_DAYS = 30.0
 GEOM_TOL = 10.0          # degrees, incidence / emission / phase
 RESID_MAX = 0.5          # grid px, for change pairs
-MAX_PAIRS = 3            # later frames kept per earlier frame (closest geometry)
+NOISE_TILE = 32          # reduced px; side of the squares the local change noise is measured in
 LOCAL_INC_MAX = 80.0     # degrees; masked out
 CHANGE_Z = 6.0
-CONFIRM_Z = 3.0          # mean z over the blob in a third frame, same sign
-MAX_THIRD = 50           # strongest blobs per pair that get a third-frame check
+CONFIRM_Z = 3.0          # mean z over the blob's own size that counts as "differs" in a further frame
+MERGE_PX = 3             # change blobs this close, in any pair, are one place
+SIDE_FRAMES = 4          # further frames compared per time range (before, between, after the pair)
 GLINT_Z = 8.0
 GLINT_MAX_PX = 16        # a point source (FWHM <= 3 px) cannot cover more
 MAX_RAW = 100            # strongest compact blobs per frame that get the raw-frame check
+RAW_NSIGMA = 5.0         # peak over the 9 x 9 median in the raw frame, as for the night lights
 MIN_BLOB_PX = 4
 BETA_GRID = np.linspace(0.0, 0.04, 17)   # per degree of phase
 BLOCK = 256              # reduced px
@@ -200,22 +207,38 @@ def geometry_close(a: dict, b: dict) -> bool:
             and max(a["m_px"], b["m_px"]) / min(a["m_px"], b["m_px"]) <= 1.3)
 
 
-def eligible_pairs(df: pd.DataFrame, max_per_frame: int | None = None) -> list[tuple[dict, dict]]:
-    """Clear-filter pairs >=30 days apart within the geometry limits, optionally only the
-    max_per_frame closest-geometry later frames for each earlier one."""
+def eligible_pairs(df: pd.DataFrame, shares_ground) -> list[tuple[dict, dict]]:
+    """Clear-filter pairs >=30 days apart, within the geometry limits, for which shares_ground(a, b)."""
     f = df[(df["filter"] == 1) & (df["residual_px"] <= RESID_MAX)].sort_values("time")
     rows = f.to_dict("records")
-    pairs = []
-    for i, a in enumerate(rows):
-        cand = [b for b in rows[i + 1:] if (b["time"] - a["time"]).days >= MIN_DAYS and geometry_close(a, b)]
-        cand.sort(key=lambda b: sum(abs(b[k] - a[k]) for k in ("inc", "emi", "pha")))
-        pairs += [(a, b) for b in cand[:max_per_frame]]
-    return pairs
+    return [(a, b) for i, a in enumerate(rows) for b in rows[i + 1:]
+            if (b["time"] - a["time"]).days >= MIN_DAYS and geometry_close(a, b) and shares_ground(a, b)]
+
+
+def same_scale_overlap(a: dict, b: dict) -> bool:
+    return a["factor"] == b["factor"] and overlap(a, b) is not None
 
 
 def _design(u, v, w):
     u, v, w = u / 90.0, v / 90.0, w / 90.0
     return np.stack([np.ones_like(u), u, v, w, u * u, v * v, w * w, u * v, u * w, v * w])
+
+
+def local_noise(r: np.ndarray) -> np.ndarray:
+    """1.4826 x median |r| in squares of NOISE_TILE px, interpolated; never below the whole map's value.
+
+    Rough ground scatters more than plains, so one value per frame pair would flag every steep slope."""
+    whole = 1.4826 * np.nanmedian(np.abs(r))
+    t = NOISE_TILE
+    h, w = -(-r.shape[0] // t), -(-r.shape[1] // t)
+    pad = np.full((h * t, w * t), np.nan, np.float32)
+    pad[:r.shape[0], :r.shape[1]] = np.abs(r)
+    cells = pad.reshape(h, t, w, t).swapaxes(1, 2).reshape(h, w, -1)
+    few = np.isfinite(cells).sum(-1) < t * t // 8
+    cells[few] = whole / 1.4826
+    tiles = np.maximum(1.4826 * np.nanmedian(cells, axis=-1), whole)
+    yy, xx = np.mgrid[:r.shape[0], :r.shape[1]].astype(np.float32)
+    return ndimage.map_coordinates(tiles, [(yy + 0.5) / t - 0.5, (xx + 0.5) / t - 0.5], order=1, mode="nearest")
 
 
 def change_map(a: dict, b: dict) -> np.ndarray:
@@ -239,70 +262,161 @@ def change_map(a: dict, b: dict) -> np.ndarray:
         s = 1.4826 * np.median(np.abs(r[keep] - med)) or 1e-6
         keep = np.abs(r - med) < 3 * s
     r = y - coef @ X
-    med = np.median(r)
-    sig = 1.4826 * np.median(np.abs(r - med))
-    if sig > 0:
-        z[ok] = (r - med) / sig
-    return z
+    z[ok] = r - np.median(r)
+    noise = local_noise(z)
+    return np.where(noise > 0, z / np.where(noise > 0, noise, 1), np.nan)
 
 
-def third_frame(area: str, early: dict, late: dict, rows: list[dict], c: dict, l0: int, s0: int) -> str:
-    """'confirmed', 'refuted' or 'no third frame' for one blob at (line, samp) of a window at l0, s0."""
-    cl, cs = int(round(c["line"])) + l0, int(round(c["samp"])) + s0
+def pair_shift(a: np.ndarray, b: np.ndarray) -> np.ndarray | None:
+    """(line, sample) shift in reduced px that puts b onto a; None when under 2,048 px are shared."""
+    both = np.isfinite(a) & np.isfinite(b)
+    if both.sum() < 2048:
+        return None
+    hp = [highpass(np.where(both, x, np.nan), 8.0) for x in (a, b)]
+    lim = 1.5 * np.percentile(np.abs(hp[0][both]), 99)
+    return phase_cross_correlation(*(np.clip(x, -lim, lim) for x in hp), upsample_factor=20, normalization=None)[0]
+
+
+def move(b: dict, s: np.ndarray) -> dict:
+    """b with its radiance shifted; the angles belong to the grid and stay."""
+    return b | {"dn": ndimage.shift(b["dn"], s, order=1, cval=np.nan)}
+
+
+def align(a: dict, b: dict, factor: int) -> tuple[dict, float, float]:
+    """b moved onto a, and the offset between them before and after, in grid px (NaN: too little overlap).
+
+    The index's residual_px compares a frame with the mosaic by the same correlation that set its
+    shift, so it does not say how well two frames agree; this does."""
+    s = pair_shift(a["dn"], b["dn"])
+    if s is None:
+        return b, np.nan, np.nan
+    moved = move(b, s)
+    left = pair_shift(a["dn"], moved["dn"])
+    return moved, float(np.hypot(*s)) * factor, np.nan if left is None else float(np.hypot(*left)) * factor
+
+
+def step_verdict(before_like: list, after_like: list, early, late) -> str:
+    """Verdict from the times of further frames that look like the early or like the late frame.
+
+    A real change is one step: everything before it looks like the early frame, everything after it
+    like the late one. An early frame that is itself odd makes older frames look like the late one."""
+    if not before_like and not after_like:
+        return "no further frame"
+    if any(t < early for t in after_like) or any(t > late for t in before_like):
+        return "refuted"
+    if before_like and after_like:
+        return "confirmed" if max(before_like) < min(after_like) else "refuted"
+    return "one side only"
+
+
+def confirm_task(task: tuple) -> dict:
+    """Compare one changed place with the further frames that cover it. A sixth item (size, contrast)
+    plants a change there in the late frame and everything after it (used by the sensitivity test)."""
+    area, c, early, late, rows, *plant = task
+    cl, cs, sign = int(round(c["line"])), int(round(c["samp"])), np.sign(c["peak_z"])
     win = (cl - 64, cl + 64, cs - 64, cs + 64)
-    seen = False
-    for r in rows:
-        if (r["product"] in (early["product"], late["product"]) or r["factor"] != early["factor"]
-                or (r["time"] - early["time"]).days < MIN_DAYS or not geometry_close(early, r)
-                or not overlaps_block(r, cl - 2, cl + 3, cs - 2, cs + 3)):
-            continue
-        z = change_map(window(area, early, *win), window(area, r, *win))[62:67, 62:67]
-        if not np.isfinite(z).any():
-            continue
-        seen = True
-        if np.nanmean(z) * np.sign(c["peak_z"]) >= CONFIRM_Z:
-            return "confirmed"
-    return "refuted" if seen else "no third frame"
+    k = max(2, int(round(math.sqrt(c["npix"]))))
+
+    def cut(r):
+        w = window(area, r, *win)
+        return w | {"dn": inject_blob(w["dn"], (64, 64), *plant[0])} if plant and r["time"] >= late["time"] else w
+
+    def differs(ref, r, flip):
+        """Mean signed z over k x k px, the best within 1 px of the place; NaN when not measurable."""
+        other, _, left = align(ref, cut(r), r["factor"])
+        if not left <= RESID_MAX:
+            return np.nan
+        z = change_map(ref, other)[64 - k - 2:64 + k + 3, 64 - k - 2:64 + k + 3]
+        return float(ndimage.uniform_filter(flip * sign * z, k)[k + 1:k + 4, k + 1:k + 4].max())
+
+    use = [r for r in rows if r["product"] not in (early["product"], late["product"])
+           and r["factor"] == early["factor"] and geometry_close(early, r) and geometry_close(r, late)
+           and overlaps_block(r, cl - 2, cl + 3, cs - 2, cs + 3)]
+    use.sort(key=lambda r: sum(abs(r[k] - early[k]) + abs(r[k] - late[k]) for k in ("inc", "emi", "pha")))
+    first, last = cut(early), cut(late)
+    looks: dict[str, list] = {"before": [], "after": []}
+    unclear = 0
+    for side in (lambda t: t < early["time"], lambda t: early["time"] < t < late["time"], lambda t: t > late["time"]):
+        for r in [r for r in use if side(r["time"])][:SIDE_FRAMES]:
+            from_early, to_late = differs(first, r, 1.0), differs(last, r, -1.0)
+            if from_early >= CONFIRM_Z > to_late:
+                looks["after"].append(r["time"])
+            elif to_late >= CONFIRM_Z > from_early:
+                looks["before"].append(r["time"])
+            else:
+                unclear += 1
+    verdict = step_verdict(looks["before"], looks["after"], early["time"], late["time"])
+    if verdict == "no further frame" and unclear:
+        verdict = "unclear in further frames"
+    return c | {"status": verdict, "n_before": len(looks["before"]), "n_after": len(looks["after"]), "n_unclear": unclear}
 
 
 def change_task(task: tuple) -> tuple[list[dict], list[dict]]:
     """(blobs, one row per pair) for a batch of pairs."""
-    area, pairs, rows = task
+    area, pairs = task
     wait_for_memory()
     out, info = [], []
     for early, late in pairs:
         w = overlap(early, late)
-        z = change_map(window(area, early, *w), window(area, late, *w)) if w else np.empty((0, 0))
-        found = blobs(np.abs(z) >= CHANGE_Z, z) if w else []
+        first = window(area, early, *w)
+        second, before, left = align(first, window(area, late, *w), early["factor"])
+        z = change_map(first, second) if left <= RESID_MAX else np.full((1, 1), np.nan)
+        found = blobs(np.abs(z) >= CHANGE_Z, z)
         info.append({"early": early["product"], "late": late["product"], "factor": early["factor"],
+                     "offset_before_px": before, "offset_after_px": left,
                      "valid_px": int(np.isfinite(z).sum()), "blobs": len(found)})
-        for k, c in enumerate(sorted(found, key=lambda c: -abs(c["peak_z"]))):
-            status = third_frame(area, early, late, rows, c, w[0], w[2]) if k < MAX_THIRD else "not checked"
-            out.append(c | {"line": c["line"] + w[0], "samp": c["samp"] + w[2], "factor": early["factor"],
-                            "early": early["product"], "late": late["product"], "status": status})
+        out += [c | {"line": c["line"] + w[0], "samp": c["samp"] + w[2], "factor": early["factor"],
+                     "early": early["product"], "late": late["product"]} for c in found]
     return out, info
+
+
+def merge_places(hits: pd.DataFrame) -> pd.DataFrame:
+    """One row per place and sign (blobs linked within MERGE_PX): the strongest blob, with the pair count."""
+    if hits.empty:
+        return hits.assign(n_pairs=[])
+    out = []
+    for _, g in hits.groupby(["factor", hits["peak_z"] > 0]):
+        near = cKDTree(g[["line", "samp"]].to_numpy()).query_pairs(MERGE_PX, output_type="ndarray")
+        links = coo_matrix((np.ones(len(near)), near.T), shape=(len(g), len(g)))
+        g = g.assign(place=connected_components(links, directed=False)[1])
+        best = g.loc[g["peak_z"].abs().groupby(g["place"]).idxmax()].set_index("place")
+        out.append(best.assign(n_pairs=g.groupby("place").size()))
+    return pd.concat(out, ignore_index=True)
 
 
 def run_change(area: str) -> tuple[pd.DataFrame, dict]:
     df = cached_index(area)
     rows = df[(df["filter"] == 1) & (df["residual_px"] <= RESID_MAX)].to_dict("records")
-    capped = eligible_pairs(df, MAX_PAIRS)
-    pairs = [(a, b) for a, b in capped if a["factor"] == b["factor"]]
-    print(f"{area}: {len(pairs)} pairs (at most {MAX_PAIRS} later frames per earlier frame)", flush=True)
-    tasks = [(area, pairs[i:i + 8], rows) for i in range(0, len(pairs), 8)]
+    pairs = eligible_pairs(df, same_scale_overlap)
+    print(f"{area}: {len(pairs)} pairs", flush=True)
     with ProcessPoolExecutor(WORKERS) as ex:
-        parts = list(ex.map(change_task, tasks))
+        parts = list(ex.map(change_task, [(area, pairs[i:i + 8]) for i in range(0, len(pairs), 8)]))
     hits = pd.DataFrame([h for p in parts for h in p[0]],
-                        columns=["line", "samp", "npix", "peak_z", "factor", "early", "late", "status"])
-    info = pd.DataFrame([i for p in parts for i in p[1]], columns=["early", "late", "factor", "valid_px", "blobs"])
+                        columns=["line", "samp", "npix", "peak_z", "factor", "early", "late"])
+    info = pd.DataFrame([i for p in parts for i in p[1]], columns=["early", "late", "factor", "offset_before_px",
+                                                                   "offset_after_px", "valid_px", "blobs"])
+    info.to_csv(CACHE / area / "change_pairs.csv", index=False)
+    places = merge_places(hits)
+    print(len(hits), "blobs at", len(places), "places; checking each in further frames", flush=True)
+    by = {r["product"]: r for r in rows}
+    with ProcessPoolExecutor(WORKERS) as ex:
+        done = list(ex.map(confirm_task, [(area, c, by[c["early"]], by[c["late"]], rows)
+                                          for c in places.to_dict("records")], chunksize=8))
+    places = pd.DataFrame(done, columns=[*places.columns, "status", "n_before", "n_after", "n_unclear"])
     used = info[info["valid_px"] > 0]
+    measured = info.dropna(subset=["offset_after_px"])
     flow = {"clear_frames": int((df["filter"] == 1).sum()), "clear_frames_residual_ok": len(rows),
-            "eligible_pairs": len(eligible_pairs(df)), "after_pair_cap": len(capped), "same_factor": len(pairs),
-            "pairs_without_usable_overlap": len(info) - len(used), "pairs_searched": len(used),
-            "pairs_over_third_frame_limit": int((info["blobs"] > MAX_THIRD).sum()),
+            "pairs_sharing_ground": len(pairs), "pairs_with_too_little_overlap": len(info) - len(measured),
+            "pairs_over_0.5_px_after_alignment": int((measured["offset_after_px"] > RESID_MAX).sum()),
+            "pairs_searched": len(used),
+            "offset_before_px_by_factor": {int(f): {"pairs": len(g), "median": round(float(g.median()), 3),
+                                                    "p90": round(float(g.quantile(0.9)), 3), "max": round(float(g.max()), 3),
+                                                    "share_within_1px": round(float((g <= 1).mean()), 3),
+                                                    "share_within_0.5px": round(float((g <= 0.5).mean()), 3)}
+                                           for f, g in measured.groupby("factor")["offset_before_px"]},
             "blobs_per_pair_median": float(used["blobs"].median()) if len(used) else None,
-            "blobs": len(hits), "status": hits["status"].value_counts().to_dict()}
-    return hits, flow
+            "blobs": len(hits), "places": len(places), "status": places["status"].value_counts().to_dict()}
+    return places, flow
 
 
 def add_latlon(df: pd.DataFrame, area: str) -> pd.DataFrame:
@@ -317,8 +431,9 @@ def add_latlon(df: pd.DataFrame, area: str) -> pd.DataFrame:
 # --- glints ---------------------------------------------------------------------------------------
 
 def glint_stack(frames: list[dict]) -> list[list[dict]]:
-    """Per pixel: amplitude x Lommel-Seeliger x exp(-beta*phase), one beta per block, medians and MAD
-    over frames. Returns for each frame its excess blobs with z >= 8 (shape rule not yet applied)."""
+    """Per pixel: amplitude x Lommel-Seeliger x exp(-beta*phase), one beta per block and one brightness
+    factor per frame and block, medians and MAD over frames. Returns for each frame its excess blobs
+    with z >= 8 against both the pixel's scatter over time and the frame's own scatter in the block."""
     if len(frames) < 5:
         return [[] for _ in frames]
     y = np.stack([f["dn"] for f in frames]).astype(np.float32)
@@ -339,7 +454,12 @@ def glint_stack(frames: list[dict]) -> list[list[dict]]:
     sample = (slice(None), slice(None, None, 4), slice(None, None, 4))
     scores = [np.nanmedian(fit(b, sample)[1][enough[sample[1:]]]) if enough[sample[1:]].any() else np.inf
               for b in BETA_GRID]
-    resid, sig = fit(BETA_GRID[int(np.nanargmin(scores))], (slice(None),))
+    beta = BETA_GRID[int(np.nanargmin(scores))]
+    model = y - fit(beta, (slice(None),))[0]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        gain = [np.nanmedian(a[np.isfinite(a)]) if np.isfinite(a).any() else 1.0 for a in y / model]
+    y = y / np.array(gain, np.float32)[:, None, None]
+    resid, sig = fit(beta, (slice(None),))
     # A MAD from a dozen values is often far too small: no pixel gets less than the block's typical
     # relative noise.
     level = nanmed(y)
@@ -351,6 +471,9 @@ def glint_stack(frames: list[dict]) -> list[list[dict]]:
     out = []
     for i in range(len(frames)):
         z = resid[i] / sig
+        v = z[np.isfinite(z)]
+        if v.size:
+            z = z / max(1.0, 1.4826 * float(np.median(np.abs(v - np.median(v)))))
         found = blobs(z >= GLINT_Z, z, min_px=1)
         out.append(found)
     return out
@@ -358,13 +481,19 @@ def glint_stack(frames: list[dict]) -> list[list[dict]]:
 
 def raw_check(img: np.ndarray, line: int, samp: int) -> dict | None:
     """The point-source rule of lights.py (FWHM 0.8-3 px, centre <= 70% of 3x3) on a raw-frame crop,
-    at the brightest pixel within 2 px of (line, samp). None when it fails (cosmic ray or extended)."""
+    at the brightest pixel within 2 px of (line, samp), which must stand RAW_NSIGMA above the 9 x 9
+    median. None when it fails (cosmic ray, extended, or nothing there)."""
     a0, b0 = max(line - 2, 3), max(samp - 2, 3)
     sub = img[a0:line + 3, b0:samp + 3]
-    if sub.size == 0 or not np.isfinite(sub).any():
+    if sub.size == 0:
         return None
-    dl, ds = np.unravel_index(np.nanargmax(sub), sub.shape)
-    hit = source_at(img, background(img), int(a0 + dl), int(b0 + ds))
+    bg = background(img)
+    over = img - bg
+    dl, ds = np.unravel_index(np.argmax(sub), sub.shape)
+    y, x = int(a0 + dl), int(b0 + ds)
+    if over[y, x] <= max(0.0, RAW_NSIGMA * 1.4826 * float(np.median(np.abs(over - np.median(over))))):
+        return None
+    hit = source_at(img, bg, y, x)
     return None if hit is None else {"centre_frac": hit[0], "fwhm": hit[1]}
 
 
@@ -382,10 +511,17 @@ def raw_positions(area: str, product: str, lat, lon, work: Path) -> tuple[Path, 
                  coordlist=pts, coordtype="ground", allowoutside="false", allowerror="true", cwd=work)
         except IsisError:
             continue
-        t = pd.read_csv(flat)
-        s, ln = pd.to_numeric(t["Sample"], errors="coerce"), pd.to_numeric(t["Line"], errors="coerce")
-        if s.notna().any():
-            return cub, [None if np.isnan(a) or np.isnan(b) else (a, b) for a, b in zip(s, ln)]
+        # Points off the frame get longer lines than the header, which pandas refuses.
+        with open(flat, newline="") as f:
+            got = list(csv.DictReader(f))
+        pos = []
+        for g in got:
+            try:
+                pos.append((float(g["Sample"]), float(g["Line"])))
+            except ValueError:  # NULL for a point the camera did not see
+                pos.append(None)
+        if len(pos) == len(lat) and any(pos):
+            return cub, pos
     return cub, [None] * len(lat)
 
 
@@ -601,14 +737,19 @@ def sensitivity(area: str) -> pd.DataFrame:
     def near(found, li, si, tol):
         return any(abs(c["line"] - li) <= tol and abs(c["samp"] - si) <= tol for c in found)
 
-    pairs = [(a, b) for a, b in eligible_pairs(df, 1) if a["factor"] == b["factor"] and overlap(a, b)]
+    pairs = eligible_pairs(df, same_scale_overlap)
+    rows_ok = df[(df["filter"] == 1) & (df["residual_px"] <= RESID_MAX)].to_dict("records")
     for factor in sorted(df["factor"].unique()):
         mine = [p for p in pairs if p[0]["factor"] == factor]
         for k in rng.choice(len(mine), min(20, len(mine)), replace=False) if mine else []:
             a, b = mine[int(k)]
             w = overlap(a, b)
             fa, fb = window(area, a, *w), window(area, b, *w)
-            z0 = change_map(fa, fb)
+            aligned, _, left = align(fa, fb, factor)
+            if not left <= RESID_MAX:
+                continue
+            s = pair_shift(fa["dn"], fb["dn"])
+            z0 = change_map(fa, aligned)
             before = blobs(np.abs(z0) >= CHANGE_Z, z0)
             for size in (1, 2, 3, 4, 6, 8, 12):
                 for contrast in (-0.30, -0.15, -0.05, 0.05, 0.15, 0.30, 0.50):
@@ -616,11 +757,20 @@ def sensitivity(area: str) -> pd.DataFrame:
                     dn = fb["dn"]
                     for p in where:
                         dn = inject_blob(dn, p, size, contrast)
-                    z = change_map(fa, fb | {"dn": dn})
+                    z = change_map(fa, move(fb | {"dn": dn}, s))
                     found = blobs(np.abs(z) >= CHANGE_Z, z)
                     for li, si in where:
                         tol = size / 2 + 1
                         add("change", factor, size, contrast, near(found, li, si, tol), near(before, li, si, tol))
+            # Does a planted lasting change survive the further-frame test? Contrast 0 plants nothing.
+            for size in (2, 4, 8):
+                for contrast in (0.0, 0.15, 0.30):
+                    for li, si in spots(np.isfinite(z0), 2, rng):
+                        place = {"line": li + w[0], "samp": si + w[2], "npix": size * size, "peak_z": 1.0}
+                        verdict = confirm_task((area, place, a, b, rows_ok, (size, contrast)))["status"]
+                        add("change confirmed", factor, size, contrast, verdict == "confirmed", np.nan)
+                        add("change confirmed or one side", factor, size, contrast,
+                            verdict in ("confirmed", "one side only"), np.nan)
         clear = df[(df["filter"] == 1) & (df["factor"] == factor)].to_dict("records")
         if len(clear) < 8:
             continue
@@ -678,9 +828,21 @@ def cmd_pairs(a) -> None:
     df = df[df["area"] == a.area].copy()
     df["residual_px"] = 0.0
     df["time"] = pd.to_datetime(df["time"])
-    pairs = eligible_pairs(df)
-    print(a.area, "frames", len(df), "clear", int((df["filter"] == 1).sum()), "eligible pairs", len(pairs),
-          "with the cap", len(eligible_pairs(df, MAX_PAIRS)))
+    lat0, lat1, west, east = AREAS[a.area]
+
+    def box(r):
+        """Footprint box inside the area, longitudes counted from the area's western edge."""
+        w = (r["lon_w"] - west + 180.0) % 360.0 - 180.0
+        return (max(r["lat_min"], lat0), min(r["lat_max"], lat1), max(w, 0.0),
+                min(w + (r["lon_e"] - r["lon_w"]) % 360.0, (east - west) % 360.0))
+
+    def shares_ground(p, q):
+        u, v = box(p), box(q)
+        return min(u[1], v[1]) - max(u[0], v[0]) > 0.125 and min(u[3], v[3]) - max(u[2], v[2]) > 0.125
+
+    pairs = eligible_pairs(df, shares_ground)
+    print(a.area, "frames", len(df), "clear", int((df["filter"] == 1).sum()),
+          "pairs in geometry", len(eligible_pairs(df, lambda p, q: True)), "that share ground", len(pairs))
 
 
 def cmd_cache(a) -> None:
@@ -710,7 +872,7 @@ def write_stream(name: str, area: str, hits: pd.DataFrame, flow: dict, keep: pd.
 
 def cmd_change(a) -> None:
     hits, flow = run_change(a.area)
-    write_stream("change", a.area, hits, flow, hits["status"].isin(["confirmed", "no third frame"]))
+    write_stream("change", a.area, hits, flow, hits["status"] != "refuted")
 
 
 def cmd_glint(a) -> None:

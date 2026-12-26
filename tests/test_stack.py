@@ -52,6 +52,29 @@ def test_single_hot_pixel_rejected_by_raw_rule():
     assert stack.raw_check(img, 30, 50) is None
 
 
+def test_dark_or_flat_spot_is_no_raw_source_and_does_not_crash():
+    img = stack_of(1)[0]["dn"]
+    img[25:36, 45:56] = 0.0
+    assert stack.raw_check(img, 30, 50) is None
+
+
+def test_step_verdict_needs_one_step_in_time():
+    # early frame at t=10, late frame at t=20
+    assert stack.step_verdict([5, 12], [18, 25], 10, 20) == "confirmed"
+    assert stack.step_verdict([], [18, 25], 10, 20) == "one side only"
+    assert stack.step_verdict([], [5, 25], 10, 20) == "refuted"      # the early frame is the odd one
+    assert stack.step_verdict([5, 25], [], 10, 20) == "refuted"      # the late frame is the odd one
+    assert stack.step_verdict([5, 18], [12, 25], 10, 20) == "refuted"  # back and forth
+
+
+def test_blobs_of_one_place_are_merged():
+    row = {"npix": 5, "factor": 1, "early": "a", "late": "b"}
+    hits = pd.DataFrame([row | {"line": 10.0, "samp": 10.0, "peak_z": 7.0}, row | {"line": 11.0, "samp": 11.0, "peak_z": 9.0},
+                         row | {"line": 10.0, "samp": 10.0, "peak_z": -7.0}, row | {"line": 50.0, "samp": 10.0, "peak_z": 7.0}])
+    got = stack.merge_places(hits)
+    assert sorted(zip(got["peak_z"], got["n_pairs"])) == [(-7.0, 1), (7.0, 1), (9.0, 2)]
+
+
 def test_shadow_height_and_consistency():
     # A 202 m block at 35 m/px under a 30 degree Sun casts a 10 px shadow (plan verification).
     assert abs(stack.shadow_height(10, 35.0, 30.0) - 202.07) < 1.0
@@ -70,7 +93,7 @@ def test_pair_selection_rules():
     rows = [{"product": f"P{i}", "filter": 1, "time": t0 + pd.Timedelta(days=days), "inc": inc, "emi": 10, "pha": 35,
              "m_px": m, "residual_px": 0.2}
             for i, (days, inc, m) in enumerate([(0, 40, 35), (10, 40, 35), (40, 45, 35), (50, 70, 35), (60, 40, 150)])]
-    got = {(a["product"], b["product"]) for a, b in stack.eligible_pairs(pd.DataFrame(rows))}
+    got = {(a["product"], b["product"]) for a, b in stack.eligible_pairs(pd.DataFrame(rows), lambda a, b: True)}
     assert ("P0", "P2") in got
     assert ("P0", "P1") not in got   # too soon
     assert ("P0", "P3") not in got   # incidence differs by more than 10 degrees
