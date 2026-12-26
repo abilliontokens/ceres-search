@@ -1,0 +1,32 @@
+import CeresSearch
+open CeresSearch
+#print axioms height_of_ray
+#print axioms shadow_height
+#print axioms shadow_length_iff
+#print axioms shadow_height_pos
+#print axioms shadow_height_strictMono
+#print axioms fake_block_shadow
+#print axioms eirp_of_flux
+#print axioms eirp_mono_dist
+#print axioms eirp_mono_flux
+#print axioms eirp_mono_band
+#print axioms eirp_check
+#print axioms thermal_flux_eq
+#print axioms thermal_flux_pos
+#print axioms thermal_check
+#print axioms solid_angle_small_angle
+#print axioms poisson_zero
+#print axioms zero_detection_iff
+#print axioms zero_detection_poisson
+#print axioms log_twenty_bounds
+#print axioms three_over_recall
+#print axioms exp_neg_three_lt
+#print axioms lampRadiance_eq
+#print axioms lamp_code_form
+#print axioms visible_iff
+#print axioms minPower_scale
+#print axioms minPower_double_side
+#print axioms minPower_mono_area
+#print axioms pvalue_bounds
+#print axioms pvalue_of_scores
+#print axioms min_pvalue_le_iff
