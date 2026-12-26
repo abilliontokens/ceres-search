@@ -48,3 +48,4 @@
 - **Audit of the structure checks.** Sharp clear frames of Ahuna show the Sun from nearly one direction (spread at one point at most 12.2 degrees), so Tier A is out of reach for structures under roughly 300 to 600 m. The rule was not loosened. Absence in a frame counts against a candidate only if planted copies would have been seen there, and only frames that could count against a candidate can count for it.
 - **Limits per size.** An early version pooled fake sizes, which let large fakes carry claims about small ones. Each size now stands on its own fakes.
 - **Lean.** 30 theorems build; the axiom audit lists only propext, Classical.choice and Quot.sound.
+- **A second radio route.** VLASS images are down at NRAO but served without a login by CADC. Four single-epoch snapshots hold Ceres (3 GHz, 2020 to 2025). All 15 planet controls are detected at 20 to 77 sigma. Ceres' position was not measured. Details in `docs/radio_access.md`.
