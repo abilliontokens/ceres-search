@@ -762,7 +762,7 @@ def tier_a(records: list[dict], hot: dict[str, set[int]], open_main: bool) -> di
     if len(df):
         sun = select_night().set_index("product")[["sun_lat", "sun_lon"]]
         df = df.assign(sun_lat=df["frame"].map(sun.sun_lat), sun_lon=df["frame"].map(sun.sun_lon),
-                       on_dtm=np.isfinite(df.lat), parallax_emi=0.0)
+                       on_dtm=np.isfinite(df.lat), emi=0.0, parallax_emi=0.0)  # DTM points: no parallax
         df = df[np.isfinite(df.lat) & night_rule(df.lat, df.lon, df.res_m, df.sun_lat, df.sun_lon)]
         df = df[[not near_hot(int(h.line), int(h.samp), hot[h.camera], 1024) for h in df.itertuples()]]
     m = MATCH["lights"]
