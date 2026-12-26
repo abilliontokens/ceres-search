@@ -281,6 +281,7 @@ def colour_distances(meds: dict[str, np.ndarray]) -> np.ndarray:
     feats = []
     m = {int(float(str(k).lstrip("Ff"))): v for k, v in meds.items()}
     ref = m[REF_FILTER]
+    for fk in COLOUR_FILTERS:
         with np.errstate(invalid="ignore", divide="ignore"):
             feats.append(np.log(np.where((m[fk] > 0) & (ref > 0), m[fk] / np.where(ref > 0, ref, 1), np.nan)))
     X = np.stack(feats, -1).reshape(-1, len(feats))
