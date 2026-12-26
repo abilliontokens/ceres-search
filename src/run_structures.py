@@ -7,7 +7,9 @@ Usage (on the server, through src/jobs.sh):
     python src/run_structures.py inject --area practice [--tiles-per-combo 20]
     python src/run_structures.py cut --area practice
     python src/run_structures.py summary
-Main areas (global, ahuna, occator, region) need --open-main:
+Main areas (global, ahuna, occator, region) need --open-main, and their own banks first:
+    python src/run_structures.py build-bank --bank global --open-main
+    python src/run_structures.py build-bank --bank regional --open-main
     python src/run_structures.py score --area global --open-main     (also covers region)
     python src/run_structures.py score --area ahuna --open-main
     python src/run_structures.py score --area occator --open-main
@@ -72,7 +74,9 @@ def area_table(area: str) -> pd.DataFrame:
 
 
 def bank_name(area: str) -> str:
-    return "regional" if area in REGIONAL else "global"
+    """Practice banks hold practice tiles only; main areas use the banks drawn from all tiles."""
+    name = "regional" if area in REGIONAL else "global"
+    return name + "_main" if area in MAIN_AREAS else name
 
 
 def real_scores(area: str) -> pd.DataFrame:
@@ -150,15 +154,14 @@ def _chunks(parts, n: int, run, label: str) -> pd.DataFrame:
 # ---------------------------------------------------------------- commands
 
 def cmd_build_bank(a) -> None:
-    """Bank of up to 2,000,000 patches from practice tiles (plan: practice tiles only until the freeze).
-
-    regional: up to 20,000 global practice tiles cut into 4 subtiles of 128 px, each embedded at 2x."""
+    """Bank of up to 2,000,000 patches: from practice tiles, or with --open-main from 20,000 random
+    global tiles (saved as <bank>_main). regional: tiles cut into 4 subtiles of 128 px, embedded at 2x."""
     ensure_room(400_000_000)
     t0 = time.time()
-    rows = area_table("practice")
+    name = a.bank + ("_main" if a.open_main else "")
+    rows = load_table("global") if a.open_main else area_table("practice")
     rows = rows[rows["missing_frac"] < 0.5]
-    cap = 20_000 if a.bank == "regional" else len(rows)
-    rows = rows.sample(min(a.limit or cap, len(rows)), random_state=26).to_dict("records")
+    rows = rows.sample(min(a.limit or 20_000, len(rows)), random_state=26).to_dict("records")
     per_tile = 4 if a.bank == "regional" else 1
     total = len(rows) * per_tile * 256
     keep_frac = min(1.0, 2_000_000 / total)
@@ -198,8 +201,8 @@ def cmd_build_bank(a) -> None:
         print(f"bank {a.bank}: tiles {min(k + 256, len(rows))}/{len(rows)} {time.time() - t0:.0f}s", flush=True)
     patches = np.concatenate(patches)
     bank.build(patches, np.concatenate(lats), np.concatenate(lons))
-    bank.save(a.bank)
-    print(f"bank {a.bank}: {len(patches)} patches from {len(rows)} tiles in {time.time() - t0:.0f}s")
+    bank.save(name)
+    print(f"bank {name}: {len(patches)} patches from {len(rows)} tiles in {time.time() - t0:.0f}s")
 
 
 def cmd_score(a) -> None:

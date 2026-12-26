@@ -1,0 +1,102 @@
+{
+ "practice": {
+  "n_real": 6170,
+  "cut": {
+   "d1_z": 3.9812513358745383,
+   "d2_z": 5.373254053362294,
+   "d3_z": 12.486350131510115
+  },
+  "frac_0.0022": {
+   "gate_recall": 0.037,
+   "all_recall": 0.021,
+   "real_tiles_passing": 0.0066
+  },
+  "frac_0.01": {
+   "gate_recall": 0.125,
+   "all_recall": 0.081,
+   "real_tiles_passing": 0.0282
+  },
+  "frac_0.05": {
+   "gate_recall": 0.537,
+   "all_recall": 0.297,
+   "real_tiles_passing": 0.1284
+  },
+  "frac_0.1": {
+   "gate_recall": 0.738,
+   "all_recall": 0.47,
+   "real_tiles_passing": 0.2392
+  },
+  "best_combos": {
+   "glint|1|10.0": 0.8,
+   "grid|18|0.3": 0.15,
+   "grid|18|0.5": 0.15,
+   "glint|1|3.0": 0.1,
+   "block|12|0.5": 0.07,
+   "block|4|0.3": 0.05,
+   "block|12|0.15": 0.05,
+   "block|12|0.3": 0.05,
+   "block|16|-0.3": 0.05,
+   "block|16|-0.15": 0.05,
+   "grid|10|0.5": 0.05,
+   "grid|18|-0.5": 0.05
+  },
+  "recall_by_type": {
+   "block": 0.015,
+   "glint": 0.45,
+   "grid": 0.056,
+   "lshape": 0.0,
+   "pad": 0.009,
+   "road": 0.004
+  }
+ },
+ "haulani": {
+  "n_real": 1600,
+  "cut": {
+   "d1_z": 3.1661097052081235,
+   "d2_z": 5.588737109292807,
+   "d3_z": 14.0312631470332
+  },
+  "frac_0.0022": {
+   "gate_recall": 0.025,
+   "all_recall": 0.031,
+   "real_tiles_passing": 0.0075
+  },
+  "frac_0.01": {
+   "gate_recall": 0.325,
+   "all_recall": 0.196,
+   "real_tiles_passing": 0.0281
+  },
+  "frac_0.05": {
+   "gate_recall": 0.675,
+   "all_recall": 0.533,
+   "real_tiles_passing": 0.1319
+  },
+  "frac_0.1": {
+   "gate_recall": 0.775,
+   "all_recall": 0.656,
+   "real_tiles_passing": 0.2475
+  },
+  "best_combos": {
+   "glint|1|10.0": 1.0,
+   "grid|18|-0.3": 0.2,
+   "grid|18|0.3": 0.2,
+   "pad|12|-0.3": 0.2,
+   "block|12|0.5": 0.15,
+   "block|3|-0.5": 0.1,
+   "block|4|0.3": 0.1,
+   "block|6|0.5": 0.1,
+   "grid|10|-0.5": 0.1,
+   "grid|18|-0.5": 0.1,
+   "lshape|6|-0.3": 0.1,
+   "lshape|6|0.3": 0.1
+  },
+  "recall_by_type": {
+   "block": 0.024,
+   "glint": 0.5,
+   "grid": 0.075,
+   "lshape": 0.05,
+   "pad": 0.025,
+   "road": 0.004
+  }
+ }
+}
