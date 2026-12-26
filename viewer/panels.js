@@ -43,15 +43,17 @@
     find.addEventListener("input", () => { if (names.includes(find.value)) C.findPlace(find.value); });
     find.addEventListener("keydown", (e) => { if (e.key === "Enter") C.findPlace(find.value); });
     page.append(el("label", { className: "find" }, "Find a place", find, list));
+    const noteOf = {};
 
     const mapRows = el("div"), practice = el("div"), main = el("div"), boxes = [];
     const hatch = el("i"); hatch.style.cssText = "background:var(--hatch);outline:1px solid #15191b";
     mapRows.append(row({ id: "areas", name: "Study areas", note: "White outlines. Stripes mark the areas whose results are sealed.", icon: hatch, on: true, count: DATA.areas.length, change: C.showAreas }));
     for (const l of C.layers) {
       let link = null;
-      if (l.id.endsWith("_haulani")) { link = el("button", { type: "button", className: "link", textContent: "Go to Haulani" }); link.addEventListener("click", () => C.goArea("haulani")); }
+      if (l.group !== "map") { link = el("button", { type: "button", className: "link", textContent: "Go to these" }); link.addEventListener("click", () => C.flyToLayer(l.id)); }
       const r = row({ id: l.id, name: l.name, count: num(l.points.length), note: [l.note, l.hidden].filter(Boolean).join(" "), icon: mark(l), on: l.on, change: (on) => l.show(on), link });
       if (l.group !== "map") boxes.push(r.querySelector("input"));
+      noteOf[l.id] = r.querySelector("p");
       (l.group === "map" ? mapRows : l.group === "practice" ? practice : main).append(r);
     }
     const blue = el("i"); blue.style.cssText = "background:linear-gradient(90deg,#0f1f33,#1f8c9e,#ffe680)";
@@ -61,7 +63,18 @@
     const all = el("button", { type: "button", className: "link", textContent: "Show all practice results" }), none = el("button", { type: "button", className: "link", textContent: "Hide them" });
     const set = (on) => boxes.forEach((b) => { if (b.checked !== on) b.click(); });
     all.addEventListener("click", () => set(true)); none.addEventListener("click", () => set(false));
-    page.append(h("Practice results"), p("These come from testing the tools on ground outside the two target areas. They show how often the tools raise a false alarm. None is a discovery. Faint marks failed a check."), el("div", { className: "row" }, all, none), practice);
+    page.append(h("Practice results"), p("These come from testing the tools on ground outside the two target areas. They show how often the tools raise a false alarm. None is a discovery. Faint marks failed a check. Turn a layer on and the count beside it says how many of its marks are in the current view."), el("div", { className: "row" }, all, none), practice);
+    const where = (l) => l.points.length && l.points.every((q) => q[1] >= -3 && q[1] <= 17 && q[0] >= 0 && q[0] <= 20) ? "Haulani" : "elsewhere on Ceres";
+    C.onFrame(() => {
+      for (const l of C.layers) {
+        const noteEl = noteOf[l.id]; if (!noteEl) continue;
+        const base = noteEl.dataset.base ??= noteEl.textContent;
+        if (!l.on) { noteEl.textContent = base; continue; }
+        let n = 0;
+        for (const q of l.points) if (C.project(q[1], q[0])) n++;
+        noteEl.textContent = n ? base + " " + num(n) + " in this view." : base + " None in this view \u2014 they are at " + where(l) + ".";
+      }
+    });
     return page;
   }
 
@@ -182,9 +195,108 @@
     return page;
   }
 
+  // ------------------------------------------------------------------ tiles
+  function tilesPage() {
+    const page = el("div"), T = DATA.tiles;
+    if (!T) { page.append(p("No practice tiles in this export.")); return page; }
+    const tbl = el("table"), summary = [num(T.shown) + " tiles"];
+    page.append(h("Practice tiles"), p("Every tile the computer scored while practising. None of them is in the sealed areas; the exporter checks every one. Scores are how unusual or straight-edged each tile looked; 0 is typical."), src(T.source));
+    const search = el("input", { type: "text", id: "tilesearch", placeholder: "Type part of a tile id, e.g. -12.4" });
+    search.setAttribute("aria-label", "Search tile id");
+    const sortSel = el("select", { id: "tilesort" }, ...[["d1", "Unusual-looking"], ["d2", "Straight edges"], ["d3", "Bright or dark spots"]].map(([v, t]) => el("option", { value: v, textContent: t })));
+    sortSel.setAttribute("aria-label", "Sort by");
+    const bout = el("input", { type: "checkbox", id: "tile-outlines" });
+    page.append(el("label", { className: "find", textContent: "Search by tile id" }, search),
+      el("div", { className: "row" }, el("label", {}, "Sort by ", sortSel)));
+    const status = el("p");
+    page.append(el("label", {}, bout, " Draw tile outlines (at most 200 at a time)"), status, tbl);
+    let shown = [], pageNo = 0;
+    const rank = (v) => v == null ? "\u2014" : (Math.round((1 - v) * 1000) / 10).toFixed(1) + "%";
+    const csd = (v) => v == null ? "\u2014" : (v > 0 ? "+" : "\u2212") + Math.abs(v).toFixed(1);
+    function renderList() {
+      const q = search.value.trim().toLowerCase();
+      shown = T.rows.filter((r) => !q || r.id.toLowerCase().includes(q));
+      const k = sortSel.value;
+      shown.sort((a, b) => (b[k] ?? -1e9) - (a[k] ?? -1e9));
+      tbl.replaceChildren(
+        el("thead", {}, el("tr", {}, ...["Tile", "Unusual-looking", "Straight edges", "Spots"].map((x) => el("th", { textContent: x })))),
+        el("tbody", {}, ...shown.slice(pageNo * 200, pageNo * 200 + 200).map((r) => {
+          const a = el("button", { type: "button", className: "link tile_id", textContent: r.id });
+          a.addEventListener("click", () => selectTile(r, true));
+          return el("tr", {}, el("td", {}, a), el("td", { textContent: rank(r.r1) }), el("td", { textContent: rank(r.r2) }), el("td", { textContent: rank(r.r3) }));
+        })));
+      const total = shown.length, from = total ? pageNo * 200 + 1 : 0, to = Math.min(total, pageNo * 200 + 200);
+      status.textContent = num(from) + "\u2013" + num(to) + " of " + num(total) + (q ? " matches" : " tiles") + ".";
+      drawOutlines();
+    }
+    function drawOutlines() {
+      if (!bout.checked) { C.setTileOutlines([]); return; }
+      const n = C.setTileOutlines(shown.map((r) => ({ lat: r.lat, lon: r.lon, hLat: r.hlat, hLon: r.hlon })).filter((t) => C.project(t.lat, t.lon)));
+      if (!n) status.textContent += " No tile outlines in this view.";
+    }
+    function selectTile(r, fly) {
+      if (fly) C.flyTo({ lat: r.lat, lon: r.lon, dist: 130, tilt: 0, head: 0 });
+      C.setTileOutlines([{ lat: r.lat, lon: r.lon, hLat: r.hlat, hLon: r.hlon }]);
+      C.showCard({ title: "Tile " + r.id, tag: "Practice tile", rows: [
+        ["Centre", Math.abs(r.lat).toFixed(2) + "\u00b0 " + (r.lat < 0 ? "south" : "north") + ", " + r.lon.toFixed(2) + "\u00b0 east"],
+        ["Unusual-looking score", csd(r.d1) + " (" + rank(r.r1) + " from the top)"],
+        ["Straight-edges score", csd(r.d2) + " (" + rank(r.r2) + " from the top)"],
+        ["Spot score", csd(r.d3) + " (" + rank(r.r3) + " from the top)"],
+        ...(r.reviews ? [["Practice reviewers", r.reviews.replaceAll(";", "; ")]] : []),
+        ...(r.fakes ? [["Fakes planted on this tile", r.fakes]] : []),
+      ], source: T.source });
+    }
+    const pager = el("div", { className: "pager" });
+    const prev = el("button", { type: "button", className: "link", textContent: "\u2039 Earlier" }), next = el("button", { type: "button", className: "link", textContent: "Later \u203a" });
+    prev.addEventListener("click", () => { pageNo = Math.max(0, pageNo - 1); renderList(); });
+    next.addEventListener("click", () => { pageNo++; renderList(); });
+    pager.append(prev, next);
+    page.append(pager);
+    search.addEventListener("input", () => { pageNo = 0; renderList(); });
+    sortSel.addEventListener("change", () => { pageNo = 0; renderList(); });
+    bout.addEventListener("change", drawOutlines);
+    renderList();
+    page.append(h("Tiles in the sealed areas (counts only)"));
+    for (const a of T.sealed_counts ?? []) page.append(p(a.name + ": " + num(a.tiles) + " tiles. No scores or records are listed here."));
+    return page;
+  }
+
+  // ------------------------------------------------------------------ events
+  function eventsPage() {
+    const page = el("div");
+    page.append(h("Practice events as a list"), p("Every practice mark, strongest checks first. Click one to fly there and open its card. If the marks are hard to spot on the map, this list is the way in."));
+    for (const l of C.layers.filter((x) => x.group === "practice")) {
+      const body = el("div");
+      let pageNo = 0;
+      const order = l.points.map((q, i) => [q, i]).sort((a, b) => b[0][2] - a[0][2]);
+      const status = el("p");
+      function render() {
+        body.replaceChildren(...order.slice(pageNo * 200, pageNo * 200 + 200).map(([q, i]) => {
+          const b = el("button", { type: "button", className: "ev" },
+            el("span", { className: q[2] ? "main" : "", textContent: q[3] }),
+            " " + Math.abs(q[1]).toFixed(1) + "\u00b0 " + (q[1] < 0 ? "S" : "N") + ", " + q[0].toFixed(1) + "\u00b0 E" + (q[2] ? "" : " (did not pass all checks)"));
+          b.addEventListener("click", () => {
+            const box = document.querySelector("#layer-" + l.id); if (box && !box.checked) box.click();
+            C.flyTo({ lat: q[1], lon: q[0], dist: 130, tilt: 0, head: 0 });
+            C.itemCard(l, i);
+          });
+          return b;
+        }));
+        const total = order.length, from = total ? pageNo * 200 + 1 : 0, to = Math.min(total, pageNo * 200 + 200);
+        status.textContent = num(from) + "\u2013" + num(to) + " of " + num(total) + ".";
+      }
+      render();
+      const prev = el("button", { type: "button", className: "link", textContent: "\u2039 Earlier" }), next = el("button", { type: "button", className: "link", textContent: "Later \u203a" });
+      prev.addEventListener("click", () => { pageNo = Math.max(0, pageNo - 1); render(); });
+      next.addEventListener("click", () => { pageNo++; render(); });
+      page.append(h(l.name), status, body, el("div", { className: "pager" }, prev, next), src(l.source));
+    }
+    return page;
+  }
+
   // ------------------------------------------------------------------ tabs
   const tabs = document.querySelector("#tabs"), pages = document.querySelector("#pages");
-  const list = [["Layers", layerPage], ["Progress", progressPage], ["Tests", testsPage], ["Limits", limitsPage], ["Claims", claimsPage], ["Radio", radioPage]];
+  const list = [["Layers", layerPage], ["Progress", progressPage], ["Tests", testsPage], ["Limits", limitsPage], ["Claims", claimsPage], ["Radio", radioPage], ["Tiles", tilesPage], ["Events", eventsPage]];
   function open(i, focus) {
     [...tabs.children].forEach((b, k) => { b.setAttribute("aria-selected", k === i); b.tabIndex = k === i ? 0 : -1; });
     [...pages.children].forEach((d, k) => { d.hidden = k !== i; });

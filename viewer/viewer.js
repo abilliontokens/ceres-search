@@ -312,18 +312,23 @@ window.Ceres = (() => {
   };
   const styleOf = (id) => STYLE[id.split("_")[0]] ?? ["#ffffff", 0];
   const POINT_VERT = `${PLACE}
-    attribute float main; uniform float uSize, uDpr, uLift; varying float vMain;
-    void main() { vMain = main; gl_Position = projectionMatrix * viewMatrix * vec4(place(position, uLift), 1.0);
-      gl_PointSize = uSize * uDpr * mix(.62, 1.0, main); }`;
+    attribute float prom; uniform float uSize, uDpr, uLift; varying float vProm; varying float vFace;
+    void main() { vProm = prom; vec3 wp = place(position, uLift);
+      vFace = dot(normalize(wp), normalize(cameraPosition - wp));
+      gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      gl_PointSize = uSize * uDpr * mix(.62, 1.0, prom); }`;
   const POINT_FRAG = `
-    uniform vec3 uColor; uniform int uKind; varying float vMain;
+    uniform vec3 uColor; uniform int uKind; varying float vProm; varying float vFace;
     void main() {
       vec2 p = gl_PointCoord * 2. - 1.; float d;
       if (uKind == 1) d = abs(length(p) - .68) + .62; else if (uKind == 2) d = abs(p.x) + abs(p.y);
       else if (uKind == 3) d = max(abs(p.x) * 1.15 - p.y * .58 + .28, p.y + .22) + .12; else if (uKind == 4) d = max(abs(p.x), abs(p.y)) + .18;
       else if (uKind == 5) d = min(abs(p.x - p.y), abs(p.x + p.y)) * 1.2 + max(length(p) - .1, 0.) * .72; else d = length(p) + .06;
-      float a = 1. - smoothstep(.86, 1., d); if (a < .02) discard;
-      gl_FragColor = vec4(mix(vec3(.02), uColor, 1. - smoothstep(.6, .74, d)), a * mix(.6, 1., vMain));
+      float a = 1. - smoothstep(.86, 1., d);
+      if (a < .02 || vFace <= .02) discard;
+      vec3 col = mix(vec3(.04), uColor, smoothstep(.42, .72, d));
+      if (uKind == 0 && length(p) < .34) col = mix(col, vec3(1.), .55);
+      gl_FragColor = vec4(col, a * mix(.62, 1., vProm));
     }`;
 
   class Layer {
@@ -337,9 +342,9 @@ window.Ceres = (() => {
       d.points.forEach((p, i) => { this.pos[i * 3] = p[0] * RAD; this.pos[i * 3 + 1] = p[1] * RAD; main[i] = p[2]; });
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.BufferAttribute(this.pos, 3));
-      geo.setAttribute("main", new THREE.BufferAttribute(main, 1));
+      geo.setAttribute("prom", new THREE.BufferAttribute(main, 1));
       this.dots = new THREE.Points(geo, new THREE.ShaderMaterial({ vertexShader: POINT_VERT, fragmentShader: POINT_FRAG, transparent: true, depthWrite: false,
-        uniforms: { ...shared, uColor: { value: new THREE.Color(color) }, uKind: { value: kind }, uSize: { value: d.id === "names" ? 5 : d.id === "photos" ? 9 : 15 } } }));
+        uniforms: { ...shared, uColor: { value: new THREE.Color(color) }, uKind: { value: kind }, uSize: { value: d.id === "names" ? 6 : d.id === "photos" ? 10 : 18 } } }));
       this.dots.frustumCulled = false; this.dots.renderOrder = 2;
       this.objects = [this.dots];
       if (d.id === "controls") this.rings();
@@ -449,7 +454,7 @@ window.Ceres = (() => {
 
   const marker = new THREE.Points(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(3), 3)).setAttribute("main", new THREE.BufferAttribute(new Float32Array([1]), 1)),
     new THREE.ShaderMaterial({ vertexShader: POINT_VERT, fragmentShader: POINT_FRAG, transparent: true, depthTest: false, depthWrite: false,
-      uniforms: { ...shared, uColor: { value: new THREE.Color("#ffffff") }, uKind: { value: 1 }, uSize: { value: 30 } } }));
+      uniforms: { ...shared, uColor: { value: new THREE.Color("#ffffff") }, uKind: { value: 1 }, uSize: { value: 34 } } }));
   marker.frustumCulled = false; marker.renderOrder = 3; marker.visible = false;
   scene.add(marker);
   function mark(lat, lon) {
@@ -602,7 +607,7 @@ window.Ceres = (() => {
     dirty = false; stats.frames++;
     choosePatch();
     placeCamera();
-    shared.uLift.value = view.dist * .0025;
+    shared.uLift.value = view.dist * .003 + shared.uEx.value * .15;
     look.uFar.value = clamp((view.dist - 260) / 420, 0, 1);
     renderer.render(scene, camera);
     drawLabels(); drawScale();
@@ -613,8 +618,49 @@ window.Ceres = (() => {
       if (hit) { tip.textContent = hit.layer.points[hit.i][3]; tip.style.transform = `translate(${Math.min(hoverAt[0] + 14, canvas.clientWidth - 220)}px, ${hoverAt[1] + 16}px)`; }
     }
     $("#tools [data-view=tilt]").setAttribute("aria-pressed", view.tilt > 15);
+    const vk = [view.lat, view.lon, view.dist, view.tilt, view.head].map((v) => v.toFixed(2)).join("/");
+    if (vk !== frame._vk) { frame._vk = vk; for (const f of viewListeners) f(); }
     const at = view.dist < 480 ? boxAt(view.lat, view.lon) : "globe";
     document.querySelectorAll("#places button").forEach((b) => { b.setAttribute("aria-current", b.dataset.key === at); });
+  }
+
+
+  const viewListeners = [];
+  function onFrame(fn) { viewListeners.push(fn); }
+  function visiblePoint(lat, lon) { // on screen and not hidden by the ground in front of it
+    if (!project(lat, lon)) return false;
+    const to = point(lat, lon, shared.uLift.value).sub(camera.position), d = to.length();
+    return hitGround(camera.position, to.normalize(), d * .985) == null;
+  }
+  function flyToLayer(id) {
+    const l = layers.find((x) => x.id === id); if (!l || !l.points.length) return;
+    const main = l.points.filter((p) => p[2]), use = main.length ? main : l.points, lon0 = use[0][0];
+    const xs = use.map((p) => [p[1], lon0 + wrap(p[0] - lon0)]);
+    const lat = xs.reduce((a, p) => a + p[0], 0) / xs.length, lon = (xs.reduce((a, p) => a + p[1], 0) / xs.length + 360) % 360;
+    const c = new THREE.Vector3(...sphere(lat, lon));
+    const spread = Math.max(...use.map((p) => new THREE.Vector3(...sphere(p[1], p[0])).angleTo(c))) * R0;
+    flyTo({ lat, lon, dist: clamp(spread * 2.4, 130, 1700), tilt: spread < 180 ? 38 : 0, head: 0 });
+  }
+  const tileLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.ShaderMaterial({ uniforms: { ...shared, uColor: { value: new THREE.Color("#ffb020") } },
+    vertexShader: `${PLACE} uniform float uLift; void main() { gl_Position = projectionMatrix * viewMatrix * vec4(place(position, uLift), 1.0); }`,
+    fragmentShader: "uniform vec3 uColor; void main() { gl_FragColor = vec4(uColor, 1.); }" }));
+  tileLines.frustumCulled = false; tileLines.renderOrder = 2; tileLines.visible = false;
+  scene.add(tileLines);
+  function setTileOutlines(list) { // list: {lat, lon, hLat, hLon}; at most 200
+    const sel = list.slice(0, 200), pos = [];
+    for (const t of sel) {
+      const ring = [], N = 6;
+      const c = [[t.lat - t.hLat, t.lon - t.hLon], [t.lat - t.hLat, t.lon + t.hLon], [t.lat + t.hLat, t.lon + t.hLon], [t.lat + t.hLat, t.lon - t.hLon]];
+      for (let i = 0; i < 4; i++) for (let k = 0; k < N; k++) { const f = k / N, a = c[i], b = c[(i + 1) % 4]; ring.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]); }
+      for (let i = 0; i < ring.length; i++) {
+        const a = ring[i], b = ring[(i + 1) % ring.length];
+        pos.push(a[1] * RAD, a[0] * RAD, height(a[0], a[1]), b[1] * RAD, b[0] * RAD, height(b[0], b[1]));
+      }
+    }
+    tileLines.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+    tileLines.visible = sel.length > 0;
+    draw();
+    return sel.length;
   }
 
   // ------------------------------------------------------------------ start
@@ -627,7 +673,7 @@ window.Ceres = (() => {
   });
   const fit = () => Math.max(1, .92 * canvas.clientHeight / canvas.clientWidth);
 
-  const api = { DATA, el, showCard, hideCard, flyTo, goArea, cover, stretch, areaCard, view, stats, patches, project, groundAt, height, radius, camera, renderer, itemCard,
+  const api = { DATA, el, showCard, hideCard, flyTo, goArea, cover, stretch, areaCard, view, stats, patches, project, groundAt, height, radius, camera, renderer, scene, itemCard, visiblePoint, flyToLayer, setTileOutlines, onFrame,
     get layers() { return layers; }, get patch() { return patch; }, get flying() { return !!flight; },
     showAreas(on) { look.uAreas.value = on ? 1 : 0; draw(); },
     findPlace(name) { const n = nameLabels.find((p) => p.text.toLowerCase() === name.trim().toLowerCase()); if (n) { n.click(); flyTo({ lat: n.lat, lon: n.lon, dist: clamp(n.km * 4, 60, 900), tilt: 0, head: 0 }); } return !!n; },

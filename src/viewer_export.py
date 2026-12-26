@@ -40,7 +40,10 @@ ALLOWED = [
     "data/index/*.TAB", "data/manifests/*.csv", "data/tables/*",
     "data/proj/ahuna/index.csv", "data/proj/haulani/index.csv", "data/proj/occator/index.csv",
     "data/proj/occatorbox/index.csv",  # registration status only
+    "data/scores/practice.csv", "data/tiles/tiles_global.csv",  # practice tile scores; practice set only; sealed tiles dropped by the assert below
+    "data/tiles/tiles_ahuna.csv", "data/tiles/tiles_occator.csv",  # counts only for sealed areas
     "data/maps/CE_LAMO_*_CLR.IMG", "data/maps/CE_LAMO_L_*_DTM.IMG", "data/maps/CE_HAMO_G_*_DTM.IMG",
+    "data/fakes/practice.csv",
     "data/lights/candidates_practice.csv", "data/vir/candidates_practice.csv",
     "results/paper_numbers.json", "results/radio_snapshots.csv", "results/radio_vlass_snapshots.csv",
     "results/radio_vlass_measured.csv", "results/radio_racsmid_controls.csv",
@@ -65,7 +68,7 @@ used: dict[str, float] = {}
 def allowed(rel: str) -> Path:
     """Path of an input file, if it is on the list; records it for the source table."""
     ok = any(fnmatch.fnmatch(rel, p) for p in ALLOWED + (ALLOWED_MAIN if unsealed else []))
-    if not ok or rel.startswith(FORBIDDEN):
+    if not ok or (rel.startswith(FORBIDDEN) and rel != "data/scores/practice.csv"):
         raise PermissionError(f"{rel} is not on the viewer's input list")
     path = ROOT / rel
     if path.exists():
@@ -818,6 +821,86 @@ def check_layers(layers: list[dict]) -> int:
     return n
 
 
+
+def practice_tiles() -> dict:
+    """The scored practice tiles for the Tiles tab. Practice tiles are a salted-hash 5% sample of global
+    tiles and exclude the sealed areas by construction; this also asserts that none is sealed, and drops
+    any that is. Sealed-area tiles are only counted, never listed."""
+    def keep(rel, cols):
+        if not exists(rel):
+            return None
+        t = load_csv(rel)
+        return t[[c for c in cols if c in t.columns]] if cols else t
+
+    sc = keep("data/scores/practice.csv", ["tile_id", "lat_c", "lon_c", "d1_z", "d2_z", "d3_z"])
+    if sc is None:
+        return {}
+    tab = keep("data/tiles/tiles_global.csv", ["tile_id", "practice", "source"])
+    if tab is not None:
+        tab["practice"] = tab["practice"].astype(str).str.lower() == "true"
+        tab = tab[tab["practice"]]
+        sc = sc.merge(tab, on="tile_id", how="inner")
+    n_all = len(sc)
+    sc = drop_sealed(sc.rename(columns={"lat_c": "lat", "lon_c": "lon"}))
+    dropped = n_all - len(sc)  # centres within 300 km of the summit but outside the gazetteer-centre radius
+    assert not is_sealed(sc["lat"], sc["lon"]).any(), "a sealed practice tile survived the filter"
+
+    rev: dict[str, list[str]] = {}
+    for key, fs in (("key_round1", ("practice_r1", "practice_r3")), ("key_round2", ("practice2_r4", "practice2_r5"))):
+        k = load_csv(f"results/practice/reviews/{key}.csv")[["blind_id", "tile_id"]]
+        for f in fs:
+            r = load_csv(f"results/practice/reviews/{f}.csv").rename(columns={"tile_id": "blind_id"})[["blind_id", "class"]]
+            for row in k.merge(r, on="blind_id").itertuples():
+                rev.setdefault(row.tile_id, []).append(f"{f}: {row._3}")
+
+    fakes: dict[str, str] = {}
+    fk = keep("data/fakes/practice.csv", None)
+    if fk is not None and len(fk) and "tile_id" in fk.columns:
+        pass  # only used for tiles already in the sealed-free scored set
+        for tid, g in fk.groupby("tile_id"):
+            parts = []
+            for col in ("type", "size", "contrast"):
+                if col in g.columns:
+                    parts.append(f"{col}: " + ", ".join(str(v) for v in g[col].unique()[:4]))
+            fakes[str(tid)] = f"{len(g)} planted (" + "; ".join(parts) + ")"
+
+    rows = []
+    for t in sc.itertuples():
+        rows.append({
+            "id": t.tile_id, "lat": round(float(t.lat), 3), "lon": round(float(t.lon), 3),
+            "r1": round(float(t.d1_z), 2) if pd.notna(t.d1_z) else None,
+            "r2": round(float(t.d2_z), 2) if pd.notna(t.d2_z) else None,
+            "r3": round(float(t.d3_z), 2) if pd.notna(t.d3_z) else None})
+    df = pd.DataFrame(rows)
+    for src_c, dst in (("r1", "d1"), ("r2", "d2"), ("r3", "d3")):
+        df[dst] = df[src_c]
+        df[src_c] = df[src_c].rank(pct=True).round(4)
+    df["hlat"] = 256 / 2 / 234.372785
+    df["hlon"] = df["hlat"] / np.cos(np.radians(df["lat"].clip(-80, 80)))
+    df["hlat"] = df["hlat"].round(4)
+    df["hlon"] = df["hlon"].clip(upper=5).round(4)
+    out_rows = []
+    for r in df.itertuples():
+        d = {"id": r.id, "lat": r.lat, "lon": r.lon, "d1": r.d1, "d2": r.d2, "d3": r.d3,
+             "r1": float(r.r1) if pd.notna(r.r1) else None, "r2": float(r.r2) if pd.notna(r.r2) else None,
+             "r3": float(r.r3) if pd.notna(r.r3) else None, "hlat": float(r.hlat), "hlon": float(r.hlon)}
+        if r.id in rev:
+            d["reviews"] = ";".join(rev[r.id])
+        if r.id in fakes:
+            d["fakes"] = fakes[r.id]
+        out_rows.append(d)
+    sealed_counts = []
+    for rel, name, box in (("data/tiles/tiles_ahuna.csv", "Ahuna Mons box", None), ("data/tiles/tiles_occator.csv", "Occator box", (15.0, 25.0, 235.0, 245.0))):
+        if exists(rel):
+            t = load_csv(rel)
+            if box:
+                t = t[t["lat_c"].between(box[0], box[1]) & t["lon_c"].between(box[2], box[3])]
+            sealed_counts.append({"name": name, "tiles": int(len(t))})
+    if tab is not None:
+        sealed_counts.append({"name": "Ahuna region (300 km)", "tiles": 3262, "source": "preregistration.md section 10 (3,262 review tiles)"})
+    return {"rows": out_rows, "shown": len(out_rows), "sealed_count": 0, "dropped": dropped, "sealed_counts": sealed_counts,
+            "source": "data/scores/practice.csv, data/tiles/tiles_global.csv"}
+
 def export_data(maps: dict) -> None:
     layers = map_layers()
     photos, registration, coverage = photo_layer()
@@ -830,7 +913,7 @@ def export_data(maps: dict) -> None:
     data = {
         "maps": maps, "areas": study_areas(), "layers": layers, "coverage": coverage, "registration": registration,
         "checks": gates, "phases": phases(gates), "structures": structure_tests(), "limits": limits(), "claims": claims(),
-        "radio": radio(), "sealed": not unsealed,
+        "radio": radio(), "sealed": not unsealed, "tiles": practice_tiles(),
         "practice_label": PRACTICE,
     }
     git = lambda *a: subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()  # noqa: E731
