@@ -32,7 +32,7 @@ from diskguard import wait_for_memory
 from fetch import BASE, download, volume_md5
 from frames import AREAS, overlaps
 from isis import ENV, ISISDATA, IsisError, isis, read_cube, shape_model
-from lights import blind_mask
+from lights import blind_mask, cluster_limit
 from pds import DATA, ROOT, read_geom_index, read_label
 
 VOLUMES = {"DWNCHVIR_I1B": "HAMO", "DWNCLVIR_I1B": "LAMO", "DWNC6VIR_I1B": "XMO6", "DWNC7VIR_I1B": "XMO7"}
@@ -331,8 +331,9 @@ def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], 
     limits = {}
     for phase in sorted({c["phase"] for c in cubes}):
         mine = [c for c in cubes if c["phase"] == phase]
-        weight = [c["use"].sum() for c in mine]
-        r = np.average([recall(c, lo, hi) for c in mine], axis=0, weights=weight)
+        weight = np.array([c["use"].sum() for c in mine], float)
+        per_cube = np.array([recall(c, lo, hi) for c in mine])  # [cube, T_hot, fill]
+        r = np.average(per_cube, axis=0, weights=weight)
         area = float(np.median(np.concatenate(
             [c["res"][c["use"]] ** 2 / np.cos(np.radians(c["emi"][c["use"]])) for c in mine])))
         limits[phase] = {
@@ -342,6 +343,9 @@ def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], 
             **{f"area_m2_at_{q}pct": {str(t): (round(area * FILL[np.argmax(r[i] >= q / 100)], 2)
                                                if (r[i] >= q / 100).any() else None)
                                       for i, t in enumerate(HOT_K)} for q in (50, 90)},
+            # every usable pixel holds one fake; the pixels of a cube share its fit, so cubes are the clusters
+            "limits": {str(t): {f"{f * area:.3g} m2": cluster_limit(per_cube[:, i, j] * weight, weight)
+                                for j, f in enumerate(FILL)} for i, t in enumerate(HOT_K)},
         }
     share = np.array([c["share"] for c in cubes], float)
     out = {

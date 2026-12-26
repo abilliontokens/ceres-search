@@ -44,6 +44,7 @@ from diskguard import wait_for_memory
 from fetch import BASE, download, volume_md5
 from frames import AHUNA_LATLON, AREAS, REGION_KM, hash_mod, select_night
 from isis import isis, read_cube
+from limits import limit
 from pds import DATA, R_KM, ROOT, gc_km, read_label, read_map
 
 POWERS = [1, 3, 10, 30, 100, 300, 1000, 3000, 10000]  # W in band
@@ -489,8 +490,8 @@ def summary(records: list[dict], hot: dict[str, set[int]]) -> tuple[dict, pd.Dat
         cl = classes(r)
         for f in r["fakes"]:
             found = f["found"] and not near_hot(f["line"], f["samp"], hot[cam], 1024)
-            fakes.append({**cl, "power": f["power"], "found": found})
-    f = pd.DataFrame(fakes, columns=["filter", "m_px", "exposure_ms", "smear_px", "power", "found"])
+            fakes.append({**cl, "power": f["power"], "found": found, "product": r["product"]})
+    f = pd.DataFrame(fakes, columns=["filter", "m_px", "exposure_ms", "smear_px", "power", "found", "product"])
     n_src = pd.Series([c["product"] for c in cands], dtype=object).value_counts()
     per_frame = np.array([n_src.get(r["product"], 0) for r in ok])
     out = {
@@ -511,8 +512,35 @@ def summary(records: list[dict], hot: dict[str, set[int]]) -> tuple[dict, pd.Dat
                            **g.groupby("power")["found"].mean().round(3).to_dict()}
                   for c, g in f.groupby(key)}
             for key in ("filter", "m_px", "exposure_ms", "smear_px")},
+        "limits": {str(p): clustered_limit(g["found"], g["product"]) for p, g in f.groupby("power")},
+        "limits_by_pixel_class": {str(c): {str(p): clustered_limit(gp["found"], gp["product"])
+                                           for p, gp in g.groupby("power")} for c, g in f.groupby("m_px")},
     }
     return out, pd.DataFrame(cands)
+
+
+def clustered_limit(found, cluster) -> dict:
+    """limits.limit with the fakes of one frame (or cube) counted as a cluster. Fakes of one frame share its
+    noise level, exposure and smear, so they are not independent trials: the planted count is cut to the
+    effective sample size N / design effect, with the design effect from the spread of the per-frame found
+    fractions (cluster-robust variance over binomial variance, at least 1). When every fake or none is found
+    the spread says nothing, and the number of frames is used."""
+    g = pd.DataFrame({"found": np.asarray(found, bool), "c": np.asarray(cluster)}).groupby("c")["found"]
+    return cluster_limit(g.sum().to_numpy(float), g.size().to_numpy(float))
+
+
+def cluster_limit(f_c: np.ndarray, n_c: np.ndarray) -> dict:
+    """clustered_limit from per-cluster found and planted counts (found may be fractional)."""
+    f_c, n_c = np.asarray(f_c, float), np.asarray(n_c, float)
+    n, k = n_c.sum(), len(n_c)
+    p = f_c.sum() / n
+    if p <= 0.0 or p >= 1.0 or k < 2:
+        n_eff = float(k)
+    else:
+        v_cluster = k / (k - 1) * ((f_c - p * n_c) ** 2).sum() / n**2
+        n_eff = n / max(1.0, v_cluster / (p * (1 - p) / n))
+    planted = max(1, int(np.floor(min(n, n_eff))))
+    return limit(int(np.floor(p * planted + 1e-9)), planted) | {"fakes": int(n), "frames": k}
 
 
 def report(open_main: bool) -> dict:

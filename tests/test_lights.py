@@ -5,9 +5,20 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
-from lights import BAND_NM, DTM, PSF_SIGMA, detect, lamp_radiance, on_dtm, psf, sunlit, track_kernel, unit  # noqa: E402
+from lights import (BAND_NM, DTM, PSF_SIGMA, clustered_limit, detect, lamp_radiance, on_dtm, psf, sunlit,  # noqa: E402
+                    track_kernel, unit)
 
 needs_dtm = pytest.mark.skipif(not DTM.exists(), reason="HAMO DTM not downloaded")
+
+
+def test_fakes_of_one_frame_count_as_one_cluster():
+    frames = np.repeat(np.arange(10), 10)
+    # whole frames found or missed: ten fakes per frame carry the information of about one
+    together = clustered_limit(frames < 5, frames)
+    assert together["planted"] <= 12 and together["found"] == together["planted"] // 2
+    # half of every frame found: frames agree, so all 100 fakes count
+    spread = clustered_limit(np.tile(np.arange(10) % 2 == 0, 10), frames)
+    assert spread["planted"] == 100 and spread["found"] == 50
 
 
 @needs_dtm

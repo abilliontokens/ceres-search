@@ -28,6 +28,7 @@ import pandas as pd
 from scipy.special import sph_harm_y
 
 from frames import AHUNA_LATLON
+from limits import limit
 from pds import DATA, ROOT, R_KM
 
 L1B = DATA / "grand" / "l1b" / "DWNCGRD_1B" / "DATA"
@@ -308,6 +309,8 @@ def inject(phases, betas, mus, info, threshold, rng, n=FAKES, step=STEP_DEG) -> 
             "recovered_fraction": float(hit.mean()),
             "median_amplitude_at_true_place": round(float(np.median(a[near, np.arange(n)])), 5),
             "median_position_error_deg_recovered": round(float(np.median(err[hit])), 2) if hit.any() else None,
+            # each fake is its own injection and refit, so the fakes are independent trials over the shared data
+            "limit": limit(int(hit.sum()), n),
         })
         print(out[-1], flush=True)
     return out
