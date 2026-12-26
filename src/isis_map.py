@@ -2,18 +2,21 @@
 
     python src/isis_map.py --area ahuna|haulani|occator [--workers 4] [--only PRODUCT]
 
-Per frame: dawnfc2isis -> spiceinit (web SPICE, DLR DTM as shape) -> cam2map; angles come from
-geometry.py on the same grid.
-Output data/proj/<area>/<product>.npz: radiance, phase, emission, incidence, local emission, local
-incidence (read with load()); line0, samp0 on the DLR grid; shift (registration, applied);
-residual_px; corr. data/proj/<area>/index.csv has one row per frame with a status.
+Per frame: dawnfc2isis -> spiceinit (web SPICE, DLR DTM as shape) -> cam2map.
+Output data/proj/<area>/<product>.npz: dn (radiance, rounded to 12 significant bits, under 0.025%
+error against about 1% pixel noise), line0, samp0 on the DLR grid; shift (registration, applied);
+residual_px; corr. load() adds phase, emission, incidence, local emission and local incidence,
+recomputed with geometry.py from the frame's index row. data/proj/<area>/index.csv has one row per
+frame with a status.
 """
 from __future__ import annotations
 
 import argparse
 import shutil
 import tempfile
+import zipfile
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +25,7 @@ from scipy import ndimage
 from skimage.registration import phase_cross_correlation
 
 from diskguard import ensure_room, wait_for_memory
-from frames import occator_box, select_all
+from frames import index as geom_index, occator_box, select_all
 from geometry import angles, region_surface
 from isis import IsisError, isis, map_file, offset_on, read_cube, shape_model
 from pds import DATA, read_map
@@ -157,18 +160,8 @@ def one(row: dict, area: str) -> dict:
         moved = ndimage.shift(np.where(ok, dn, 0), sh, order=1, cval=0)
         good = ndimage.shift(ok.astype(np.float32), sh, order=1, cval=0) > 0.999
         moved[~good] = np.nan
-        ang = np.empty((len(BANDS) - 1, *dn.shape), np.float16)
-        for y in range(0, dn.shape[0], 512):  # strips keep a full-grid window within a few hundred MB
-            y1 = min(y + 512, dn.shape[0])
-            part = angles(*region_surface(f"CE_LAMO_L_{REGION[area]}_EQU_DTM", l0 + y, l0 + y1, s0, s0 + dn.shape[1]), row)
-            for i, k in enumerate(BANDS[1:]):
-                ang[i, y:y1] = part[k]
         out.parent.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix(".tmp.npz")
-        # Angles need 0.01 degree at most; float16 keeps the archive small.
-        np.savez_compressed(tmp, dn=moved.astype(np.float32, copy=False), ang=ang,
-                            line0=l0, samp0=s0, shift=sh, residual_px=resid, corr=corr)
-        tmp.replace(out)
+        save(out, moved, line0=l0, samp0=s0, shift=sh, residual_px=resid, corr=corr)
         return rec | {"status": "ok" if resid <= 1.0 else "residual over 1 px"}
     except Exception as e:  # recorded per frame; the caller reports the count
         return rec | {"status": f"error: {type(e).__name__}: {e}"[:300]}
@@ -176,10 +169,39 @@ def one(row: dict, area: str) -> dict:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def load(area: str, product: str) -> dict:
+def save(out: Path, dn: np.ndarray, **meta) -> None:
+    """Atomic npz with dn rounded to 11 mantissa bits (zero low bits deflate well) at the fastest level."""
+    rounded = ((dn.astype(np.float32, copy=False).view(np.uint32) + 0x800) & 0xFFFFF000).view(np.float32)
+    tmp = out.with_suffix(".tmp.npz")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        for name, value in {"dn": rounded, **meta}.items():
+            with z.open(f"{name}.npy", "w", force_zip64=True) as f:
+                np.lib.format.write_array(f, np.asanyarray(value), allow_pickle=False)
+    tmp.replace(out)
+
+
+@lru_cache(1)
+def frame_rows() -> pd.DataFrame:
+    return geom_index().drop_duplicates("product").set_index("product")
+
+
+def frame_angles(area: str, row, line0: int, samp0: int, shape: tuple[int, int]) -> dict[str, np.ndarray]:
+    """The five angle bands of a window, in strips so that a full grid needs only a few hundred MB extra."""
+    out = {k: np.empty(shape, np.float32) for k in BANDS[1:]}
+    for y in range(0, shape[0], 512):
+        y1 = min(y + 512, shape[0])
+        part = angles(*region_surface(f"CE_LAMO_L_{REGION[area]}_EQU_DTM", line0 + y, line0 + y1, samp0,
+                                      samp0 + shape[1]), row)
+        for k in out:
+            out[k][y:y1] = part[k]
+    return out
+
+
+def load(area: str, product: str, with_angles: bool = True) -> dict:
     with np.load(DATA / "proj" / area / f"{product}.npz") as z:
-        d = {k: z[k] for k in z.files}
-    d |= dict(zip(BANDS[1:], d.pop("ang").astype(np.float32)))
+        d = {k: z[k] for k in z.files if k != "ang"}
+    if with_angles:
+        d |= frame_angles(area, frame_rows().loc[product], int(d["line0"]), int(d["samp0"]), d["dn"].shape)
     return d
 
 
@@ -206,8 +228,10 @@ def main() -> None:
         futs = [ex.submit(one, r, a.area) for r in todo]
         for k, f in enumerate(as_completed(futs), 1):
             done.append(f.result())
+            tmp = idx.with_suffix(".tmp")
+            pd.DataFrame(done).to_csv(tmp, index=False)
+            tmp.replace(idx)
             if k % 25 == 0 or k == len(futs):
-                pd.DataFrame(done).to_csv(idx, index=False)
                 print(k, "/", len(futs), flush=True)
     out = pd.DataFrame(done)
     print(out[out["product"] == a.only].T.to_string() if a.only

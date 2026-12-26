@@ -695,7 +695,7 @@ def cmd_cutout(a) -> None:
     crops = []
     cover = df[(df["line0"] <= line) & (df["line0"] + df["h"] > line) & (df["samp0"] <= samp) & (df["samp0"] + df["w"] > samp)]
     for r in cover.to_dict("records"):
-        d = load(a.area, r["product"])
+        d = load(a.area, r["product"], with_angles=False)
         crop = np.full((n, n), np.nan, np.float32)
         y0, x0 = l0 - int(d["line0"]), s0 - int(d["samp0"])
         src = d["dn"][max(y0, 0):y0 + n, max(x0, 0):x0 + n]
