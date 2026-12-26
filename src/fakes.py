@@ -5,10 +5,11 @@ Usage:
 
 Each fake sits at a random place in the central half of the tile with a random rotation,
 both set by `seed`, so the same seed gives the same fake in a mosaic tile and in a frame
-crop of it. Shape pixels are set to local level x (1 + contrast) (glint: local x factor).
-Shadows sweep the footprint away from the Sun by h / tan(elevation) and multiply the
-ground by 0.25. The change is blurred with a Gaussian PSF of sigma 0.6 px; missing pixels
-stay missing.
+crop of it. Each pixel moves towards local level x (1 + contrast) (glint: local x factor) by the
+fraction of its area the shape covers (4 x 4 subsamples), so thin rotated shapes stay continuous.
+Shadows sweep the footprint (pixels at least half covered) away from the Sun by h / tan(elevation)
+and multiply the ground by 0.25. The change is blurred with a Gaussian PSF of sigma 0.6 px;
+missing pixels stay missing.
 """
 from __future__ import annotations
 
@@ -87,6 +88,12 @@ def _footprint(shape, c: dict, cy: float, cx: float, angle: float) -> np.ndarray
     return mask
 
 
+def _coverage(shape, c: dict, cy: float, cx: float, angle: float, n: int = 4) -> np.ndarray:
+    """Fraction of each pixel's area inside the footprint, from n x n subsamples."""
+    offs = (np.arange(n) + 0.5) / n - 0.5
+    return np.mean([_footprint(shape, c, cy - oy, cx - ox, angle) for oy in offs for ox in offs], axis=0)
+
+
 def _sweep(mask: np.ndarray, length_px: float, sun_az_deg: float) -> np.ndarray:
     """Pixels covered by the footprint swept away from the Sun (north up), minus the footprint."""
     az = math.radians(sun_az_deg)
@@ -127,14 +134,15 @@ def render_fake(tile: np.ndarray, c: dict, sun_az: float, sun_el: float, m_per_p
         return tile.copy()
     base = np.where(ok, tile, np.median(tile[ok])).astype(np.float64)
     cy, cx, angle = placement(tile.shape, seed)
-    mask = _footprint(tile.shape, c, cy, cx, angle)
+    cov = _coverage(tile.shape, c, cy, cx, angle)
+    mask = cov >= 0.5
     local = float(np.median(base[max(int(cy) - 24, 0):int(cy) + 24, max(int(cx) - 24, 0):int(cx) + 24]))
     factor = c["contrast"] if c["type"] == "glint" else 1.0 + c["contrast"]
-    delta = np.where(mask, local * factor - base, 0.0)
+    delta = cov * (local * factor - base)
     height = height_m(c, m_per_px)
     if height:
         length = shadow_length_px(height, max(sun_el, MIN_SUN_EL), m_per_px)
         shade = _sweep(mask, length, sun_az)
-        delta[shade] = (SHADOW_FACTOR - 1.0) * base[shade]
+        delta[shade] += (1.0 - cov[shade]) * (SHADOW_FACTOR - 1.0) * base[shade]
     out = base + ndimage.gaussian_filter(delta, SIGMA_PSF)
     return np.where(ok, out, np.nan).astype(np.float32)

@@ -74,6 +74,23 @@ def test_shadow_points_away_from_the_sun():
         assert step @ np.array([dy, dx], float) > 0.8 * np.hypot(*step) * np.hypot(dy, dx)
 
 
+def test_thin_rotated_road_has_no_gaps():
+    # A 1 px road at an oblique angle must darken every point along its axis, not break into dashes.
+    from scipy import ndimage
+
+    from fakes import placement
+
+    combo = {"type": "road", "size": 60, "aspect": 1.0, "contrast": -0.3, "width": 1}
+    for seed in range(6):
+        tile = np.full((128, 128), 100.0, np.float32)
+        fake = render_fake(tile, combo, sun_az=90.0, sun_el=30.0, m_per_px=35.0, seed=seed)
+        cy, cx, angle = placement(tile.shape, seed)
+        t = np.arange(-25.0, 25.01, 0.25)
+        along = ndimage.map_coordinates(fake, [cy + t * math.sin(angle), cx + t * math.cos(angle)], order=1)
+        dark = 100.0 - along
+        assert dark.min() > 0.6 * dark.max()
+
+
 def test_sun_direction_recovered():
     # a cone lit from the east: bright east flank, dark west flank
     yy, xx = np.mgrid[-64:64, -64:64]
