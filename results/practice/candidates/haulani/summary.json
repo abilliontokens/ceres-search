@@ -39,5 +39,53 @@
    "height_km": 0.0,
    "min_det_sep_px": 0.0
   }
+ },
+ "glints": {
+  "candidates": 111,
+  "tiers": {
+   "A": 0,
+   "B": 106,
+   "C": 5
+  },
+  "pass_1_3": 4,
+  "searched_km2": 26548.1,
+  "exposure_km2": 676219.7,
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 0.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  }
+ },
+ "change": {
+  "candidates": 2928,
+  "tiers": {
+   "A": 0,
+   "B": 2848,
+   "C": 80
+  },
+  "pass_1_3": 6,
+  "searched_km2": 21917.8,
+  "exposure_km2": 93749.3,
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 0.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  }
+ },
+ "colour": {
+  "candidates": 39,
+  "tiers": {
+   "A": 0,
+   "B": 39,
+   "C": 0
+  },
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 2.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  }
  }
 }

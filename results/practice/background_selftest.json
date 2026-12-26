@@ -3,8 +3,8 @@
  "note": "searched km2 and exposure split in the same thirds as the box",
  "change": {
   "items": {
-   "west_third": 1713,
-   "east_two_thirds": 1630
+   "west_third": 1457,
+   "east_two_thirds": 1471
   },
   "pass_1_3": {
    "west_third": 2,

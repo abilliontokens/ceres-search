@@ -1,8 +1,8 @@
 stream,kind,step,n_in,removed,n_out,reason
-colour,start,colour clusters,38,0.0,38,>= 4 px above the Haulani 99.99th percentile of the distance
-colour,cut,area haulani,38,0.0,38,outside the area
-colour,cut,blind areas,38,0.0,38,Ahuna region/box or Occator: closed until the freeze
-colour,group,same ground point,38,0.0,38,items of different frames within 0 km + 2 px
-colour,tier,Tier A,38,,0,
-colour,tier,Tier B,38,,38,
-colour,tier,Tier C,38,,0,
+colour,start,colour clusters,39,0.0,39,>= 4 px above the Haulani 99.99th percentile of the distance
+colour,cut,area haulani,39,0.0,39,outside the area
+colour,cut,blind areas,39,0.0,39,Ahuna region/box or Occator: closed until the freeze
+colour,group,same ground point,39,0.0,39,items of different frames within 0 km + 2 px
+colour,tier,Tier A,39,,0,
+colour,tier,Tier B,39,,39,
+colour,tier,Tier C,39,,0,
