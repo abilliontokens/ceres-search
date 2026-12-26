@@ -226,12 +226,20 @@ def build_review(area: str, seed: int = 26) -> pd.DataFrame:
 MAX_CORRECTED = 0.02  # share of misread IDs above which a reviewer is rejected
 
 
+def one_slip(a: str, b: str) -> bool:
+    """One wrong character, or two neighbouring characters swapped."""
+    d = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+    if len(a) != len(b):
+        return False
+    return len(d) == 1 or (len(d) == 2 and d[1] == d[0] + 1 and a[d[0]] == b[d[1]] and a[d[1]] == b[d[0]])
+
+
 def fix_ids(ids: pd.Series, want: set[str]) -> tuple[pd.Series, dict[str, str]]:
-    """Repair misread IDs: one wrong character, and exactly one missing ID it can be (and vice versa).
+    """Repair misread IDs: one slip, and exactly one missing ID it can be (and vice versa).
 
     An invented ID has a chance of about 1 in 10,000 of landing that close to any of 1,000 real ones."""
     bad, missing = sorted(set(ids) - want), sorted(want - set(ids))
-    near = {b: [m for m in missing if len(m) == len(b) and sum(x != y for x, y in zip(m, b)) == 1] for b in bad}
+    near = {b: [m for m in missing if one_slip(m, b)] for b in bad}
     claimed = [m for ms in near.values() for m in ms]
     fixed = {b: ms[0] for b, ms in near.items() if len(ms) == 1 and claimed.count(ms[0]) == 1}
     return ids.replace(fixed), fixed

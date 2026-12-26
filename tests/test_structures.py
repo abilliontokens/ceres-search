@@ -95,6 +95,8 @@ def test_misread_ids_are_repaired_only_when_unambiguous():
     from sheets import fix_ids, merge_reviews
 
     assert fix_ids(pd.Series(["AAAAAX"]), {"AAAAAA"})[1] == {"AAAAAX": "AAAAAA"}
+    assert fix_ids(pd.Series(["ABDCEF"]), {"ABCDEF"})[1] == {"ABDCEF": "ABCDEF"}  # neighbours swapped
+    assert fix_ids(pd.Series(["CBADEF"]), {"ABCDEF"})[1] == {}  # two separate errors
     assert fix_ids(pd.Series(["AAAAAX"]), {"AAAAAA", "AAAAAB"})[1] == {}  # two possible tiles
     assert fix_ids(pd.Series(["AAAAAX", "AAAAAY"]), {"AAAAAA"})[1] == {}  # two rows for one tile
     names = [f"{a}{b}{a}{b}{a}{b}" for a in "ABCDEFGHJK" for b in "MNPQRSTUVW"]
