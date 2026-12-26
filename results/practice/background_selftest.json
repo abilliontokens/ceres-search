@@ -1,0 +1,60 @@
+{
+ "split_lon": 6.666666666666667,
+ "note": "searched km2 and exposure split in the same thirds as the box",
+ "change": {
+  "items": {
+   "west_third": 1713,
+   "east_two_thirds": 1630
+  },
+  "pass_1_3": {
+   "west_third": 2,
+   "east_two_thirds": 4
+  },
+  "west_third_as_background": {
+   "observed": 4,
+   "background_count": 2,
+   "expected_by_area": 4.0,
+   "expected_by_exposure": 4.0,
+   "expected_background": 4.0,
+   "expected_from": "the larger of area and exposure",
+   "poisson_p_at_least": 0.566529879633291
+  },
+  "east_two_thirds_as_background": {
+   "observed": 2,
+   "background_count": 4,
+   "expected_by_area": 2.0,
+   "expected_by_exposure": 2.0,
+   "expected_background": 2.0,
+   "expected_from": "the larger of area and exposure",
+   "poisson_p_at_least": 0.5939941502901616
+  }
+ },
+ "glints": {
+  "items": {
+   "west_third": 22,
+   "east_two_thirds": 89
+  },
+  "pass_1_3": {
+   "west_third": 0,
+   "east_two_thirds": 4
+  },
+  "west_third_as_background": {
+   "observed": 4,
+   "background_count": 0,
+   "expected_by_area": 0.0,
+   "expected_by_exposure": 0.0,
+   "expected_background": 0.0,
+   "expected_from": "the larger of area and exposure",
+   "poisson_p_at_least": 0.0
+  },
+  "east_two_thirds_as_background": {
+   "observed": 0,
+   "background_count": 4,
+   "expected_by_area": 2.0,
+   "expected_by_exposure": 2.0,
+   "expected_background": 2.0,
+   "expected_from": "the larger of area and exposure",
+   "poisson_p_at_least": 1.0
+  }
+ }
+}

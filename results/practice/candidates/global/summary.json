@@ -54,7 +54,14 @@
   "halves": [
    "CSH1",
    "CSH2"
-  ]
+  ],
+  "targeted": {
+   "name": "Haulani (stand-in)",
+   "lat": 5.76,
+   "lon": 10.77,
+   "ts": 0.09922313690185547,
+   "passes_ts_9": false
+  }
  },
  "radio": {
   "candidates": 0,
