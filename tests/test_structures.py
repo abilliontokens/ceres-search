@@ -63,7 +63,7 @@ def test_d2_rectangle_beats_noise():
     rng = np.random.default_rng(0)
     noise = [d2_score(rng.normal(100, 5, (128, 128)).astype(np.float32), sun_az=135.0) for _ in range(100)]
     rect = rng.normal(100, 5, (128, 128)).astype(np.float32)
-    rect[44:84, 40:88] = 160.0
+    rect[60:69, 30:95] = 160.0  # a 9 x 65 px rectangle: two long parallel edges
     assert d2_score(rect, sun_az=135.0) > np.quantile(noise, 0.99)
 
 
