@@ -24,7 +24,7 @@ from skimage.registration import phase_cross_correlation
 from diskguard import ensure_room, wait_for_memory
 from frames import occator_box, select_all
 from geometry import angles, region_surface
-from isis import isis, map_file, offset_on, read_cube, shape_model
+from isis import IsisError, isis, map_file, offset_on, read_cube, shape_model
 from pds import DATA, read_map
 
 REGION = {"ahuna": "AHUNAMONS", "haulani": "HAULANI", "occator": "OCCATOR", "ikapati": "IKAPATI"}
@@ -38,12 +38,21 @@ def project(img: Path, area: str, work: Path, window: tuple[int, int, int, int])
     window = (line0, line1, samp0, samp1) limits the output."""
     name = f"CE_LAMO_L_{REGION[area]}_EQU"
     grid = read_map(DATA / "maps" / f"{name}_DTM.IMG").grid
-    dem = shape_model(f"{name}_DTM")
     a, c, m = work / "a.cub", work / "c.cub", work / "grid.map"
     isis("dawnfc2isis", from_=img, to=a, cwd=work)
-    isis("spiceinit", from_=a, web="true", shape="user", model=dem, cwd=work, tries=5)
     map_file(grid, m, window)
-    isis("cam2map", from_=a, map=m, to=c, pixres="map", defaultrange="map", trim="true", cwd=work)
+
+    def run(dem: Path) -> None:
+        isis("spiceinit", from_=a, web="true", shape="user", model=dem, cwd=work, tries=5)
+        isis("cam2map", from_=a, map=m, to=c, pixres="map", defaultrange="map", trim="true", cwd=work)
+
+    try:
+        run(shape_model(f"{name}_DTM"))
+    except IsisError as e:
+        # A frame whose centre lies off the regional DEM (it only clips the grid) makes cam2map fail.
+        if "non-Null special pixel" not in str(e):
+            raise
+        run(shape_model("CE_HAMO_G_00N_180E_EQU_DTM"))
     arr, info = read_cube(c)
     l0, s0 = offset_on(grid, info)
     ok = np.isfinite(arr[0])
