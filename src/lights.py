@@ -642,8 +642,10 @@ def covered(seen: pd.DataFrame, n_points: int) -> np.ndarray:
     fine = np.bincount(seen.loc[seen.res_m <= LIGHT_FINE_M, "point"], minlength=n_points)
     mid = np.bincount(seen.loc[seen.res_m <= LIGHT_MID_M, "point"], minlength=n_points)
     return (fine >= 2) | (mid >= 3)
+
+
 PLANTED = 400  # steady lamp ground points per set (practice) or per area (main)
-GROUND = 35.0  # a ground point counts as seen here when it lies within this many km of the frame centre
+FOOT = 0.75  # candidate points lie within FOOT x 1024 frame pixels of the frame centre (half-diagonal 0.71)
 
 
 def planted_path(open_main: bool) -> Path:
@@ -707,7 +709,8 @@ def plant(img, mask, g, sigma, filt, smear, work, on, product, points: pd.DataFr
     if not len(points):
         return []
     row = select_night().set_index("product").loc[product]
-    near = points[gc_km(points.lat, points.lon, row.lat_c, row.lon_c) < GROUND].reset_index(drop=True)
+    near = points[gc_km(points.lat, points.lon, row.lat_c, row.lon_c) < FOOT * 1024 * row.m_px / 1000.0]
+    near = near.reset_index(drop=True)
     if not len(near):
         return []
     sc, radii = view(work / "a.cub", work, on)
@@ -715,26 +718,25 @@ def plant(img, mask, g, sigma, filt, smear, work, on, product, points: pd.DataFr
     err = spice_error(rng)
     val = np.isfinite(g["lat"]) & np.isfinite(g["lon"])
     ll, ss = np.nonzero(val)
-    v = unit(g["lat"][val], g["lon"][val])
-    xs = unit(near.lat.to_numpy(), near.lon.to_numpy())
+    glat, glon = g["lat"][val], g["lon"][val]
+    xs = unit(near.lat.to_numpy(), near.lon.to_numpy()).T
+    tol_deg = 2.0 * row.m_px / 1000.0 / R_KM * 180.0 / np.pi  # two frame pixels
     out = []
     for k, p in enumerate(xs):
         gp = p * (R_KM + terrain(np.array([p * R_KM]))[3][0] / 1000.0)
-        d = (gp - sc) / np.linalg.norm(gp - sc)
-        den = (d / radii) ** 2
-        b = (gp * d / den).sum()
-        c_ = ((gp ** 2) / den).sum() - 1.0
-        disc = b * b - c_
+        d = (gp - sc) / np.linalg.norm(gp - sc)  # line of sight, spacecraft to ground
+        # first crossing of the line of sight with the ellipsoid that ISIS uses for lat/lon
+        A, B, C = ((d / radii) ** 2).sum(), (gp * d / radii**2).sum(), ((gp / radii) ** 2).sum() - 1.0
+        disc = B * B - A * C
         if disc < 0:
             continue
-        q = gp + d * (-b + np.sqrt(disc))
+        q = gp + d * (-B - np.sqrt(disc)) / A
         r = np.linalg.norm(q)
         la_q, lo_q = np.degrees(np.arcsin(q[2] / r)), np.degrees(np.arctan2(q[1], q[0])) % 360.0
-        dst = (la_q - g["lat"][val]) ** 2 + (((lo_q - g["lon"][val] + 180) % 360 - 180)
-                                             * np.cos(np.radians(la_q))) ** 2
+        dst = (la_q - glat) ** 2 + (((lo_q - glon + 180) % 360 - 180) * np.cos(np.radians(la_q))) ** 2
         m = int(np.argmin(dst))
         line, samp = int(ll[m]), int(ss[m])
-        if not mask[line, samp] or dst[m] > 4:
+        if not mask[line, samp] or dst[m] > tol_deg**2:
             continue
         res_m = float(g["res"][line, samp])
         for power in POWERS:
