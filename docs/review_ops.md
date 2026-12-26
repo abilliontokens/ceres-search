@@ -10,14 +10,15 @@ have the same model in both slots. A structure candidate needs both slots to say
 Sheet counts from `sheets.py plan` (`preregistration.md`, opening notes): Ahuna box 118
 sheets of 8 tiles (two panels), Ahuna region 214 sheets of 16 tiles, Occator box 58 sheets
 of 8 tiles. A launch opens no more images than omp lets the model keep in one request (next
-section), which for both slot models means one sheet and its four quarters per launch:
+section): five sheets and their quarters per launch on slot A, one sheet and its four
+quarters on slot B, so the two slots are chunked separately:
 
-| Set | Sheets | Tiles per sheet | Launches per slot | Launches, both slots |
-|---|---|---|---|---|
-| Ahuna box | 118 | 8 | 118 | 236 |
-| Ahuna region | 214 | 16 | 214 | 428 |
-| Occator box | 58 | 8 | 58 | 116 |
-| Total | 390 | | 390 | 780, plus redos |
+| Set | Sheets | Tiles per sheet | Launches, slot A | Launches, slot B | Launches, both slots |
+|---|---|---|---|---|---|
+| Ahuna box | 118 | 8 | 24 | 118 | 142 |
+| Ahuna region | 214 | 16 | 43 | 214 | 257 |
+| Occator box | 58 | 8 | 12 | 58 | 70 |
+| Total | 390 | | 79 | 390 | 469, plus redos |
 
 Why the care: the end-to-end dry run needed 15 launches, 4 killed batches and 1 void batch
 for 20 sheets (`results/practice/dryrun.json`, key `glitches`). Batches of several sheets
@@ -46,28 +47,49 @@ line 136 (`totalImages - providerImageBudget(model.provider)`).
 
 | Model | Budget (images per request) | Why | K (image reads per launch) | Sheets per launch | M (sheets with quarters) |
 |---|---|---|---|---|---|
-| `css/claude-opus-5-5` (slot A) | 5 | custom gateway: no catalog rule, no `imageCountBudget` in models.yml | 5 | 1 | 1 |
-| `muse-code/muse-ember-1.1` (slot B) | 5 | no `image-count-budget` rule for muse-code | 5 | 1 | 1 |
+| `css/claude-opus-5-5` (slot A) | 64 | `imageCountBudget: 64` in `~/.omp/agent/models.yml`, set 2026-12-26 from the probe below | 30 | 5 | 5 |
+| `muse-code/muse-ember-1.1` (slot B) | 5 | no `image-count-budget` rule for muse-code, no models.yml entry | 5 | 1 | 1 |
 | `anthropic/claude-sonnet-5-6` (redo, adjudicator) | 90 (600 on the official endpoint) | anthropic rule `image-count-budget 90` | 30 | 5 | 5 |
 
 There is also a byte budget, but only on official endpoints (Anthropic: 120,000,000 base64
 characters), far above a review launch. Rules (`max_image_reads`, `sheets_per_launch`,
 `quarter_sheets` in `src/review_ops.py`):
 - K = min(budget, 5 sheets x 5 images + 5 re-opens): never above the budget, so omp never has
-  an image to drop. For slots A and B, K equals the budget: one sheet and its four quarters,
-  nothing to spare for a re-open (a re-open would be the 6th image and push the sheet image
-  out).
-- A launch holds as many sheets as fit with all their quarters inside K (both slots get the
-  same chunks, sized by the smaller K): one sheet for A and B.
+  an image to drop. Slot A and the redo model get K = 30: five full sheets plus five
+  re-opens. Slot B's K equals its budget: one sheet and its four quarters, nothing to spare
+  for a re-open (a re-open would be the 6th image and push the sheet image out).
+- A launch holds as many sheets as fit with all their quarters inside K, chunked per slot:
+  five sheets for A (the last chunks hold four when the count does not divide by five), one
+  for B.
 - M = how many of the launch's sheets may have their quarters opened within K.
 - Both numbers are written into every reviewer's task as a hard rule ("Hard image cap for
-  this launch: K = 5 image reads in total (re-opens included); M = 1 ..."), and the session
+  this launch: K = 30 image reads in total (re-opens included); M = 5 ..."), and the session
   check counts the images actually given and flags a launch over K (`too_many_images`).
 
-The one lever that would allow bigger launches: an `imageCountBudget` on the model in
-`~/.omp/agent/models.yml` (the model entry wins over the catalog). That is the user's config
-and needs the gateway's real limit first; if it changes, change `IMAGE_BUDGETS` in
-`src/review_ops.py` to match before planning.
+The budget for slot A is the user's `~/.omp/agent/models.yml` (the model entry wins over the
+catalog; backup `models.yml.bak-20261226`). If it changes, change `IMAGE_BUDGETS` in
+`src/review_ops.py` to match before planning. omp resolves it: `omp --mode rpc --model
+css/claude-opus-5-5`, commands `get_state` and `get_available_models`, both report
+`imageCountBudget: 64` for css/claude-opus-5-5 (and none for muse-code/muse-ember-1.1).
+
+### Gateway image probe (2026-12-26)
+
+Throwaway requests sent straight to each provider endpoint, not through omp: N different
+64 x 64 random-noise PNGs plus the prompt "How many images are attached to this message?
+Reply with only the number.", N stepped 5, 10, 20, 40, 80, 120, stopping at the first error
+or wrong count. Input tokens grew by about 12 (css) and 11 (muse-code) per image at every N,
+so every image sent was delivered; the wrong counts are the model's own miscounts.
+
+| Model (wire) | N = 5 | 10 | 20 | 40 | 80 | 120 | Largest N with a right count | Budget set |
+|---|---|---|---|---|---|---|---|---|
+| `css/claude-opus-5-5` (anthropic-messages, the css gateway) | 5 | 10 | 20 | 40 | 80 | 118 | 80 | 64 (80 less 20%) |
+| `muse-code/muse-ember-1.1` (openai-responses, api.meta.ai) | 5 | 10 | 20 | 40 | 83 | not sent | 40 | none: stays at omp's floor 5 (no approval to change it; 40 less 20% would be 32) |
+
+Cells are the counts the model replied.
+
+Every request returned HTTP 200. On css the first N = 80 try with `max_tokens` 64 came back
+with no text (the gateway's adaptive thinking used the whole allowance); the ladder was rerun
+from N = 5 with `max_tokens` 4096 and is the row above.
 
 ## One set, step by step
 
@@ -82,7 +104,7 @@ Run the sets one at a time (Ahuna box first). Everything below is after the free
 2. **Plan the batches** (server):
    `python src/review_ops.py plan --set ahuna --sheet-dir review/sheets/ahuna --per-sheet 8`
    (region: `--per-sheet 16`.) This writes `data/review_ops/ahuna/manifest.json`: for each
-   slot the same chunks of sheets sized by K (one sheet for slots A and B), one batch per
+   slot its own chunks of sheets sized by its K (five sheets for slot A, one for slot B), one batch per
    launch, with a batch id (`ahuna-A007`), an agent name (`RevAhunaA007`), the model and agent
    type, its K (`max_image_reads`) and M (`quarter_sheets`), and its own output folder
    `data/review_ops/ahuna/batches/ahuna-A007`.
@@ -173,9 +195,9 @@ missing (`image_self_report`) and the calls breaking the one-sheet-at-a-time rul
 `tests/fixtures/` (image data, signatures and long tool output cut; every record the checker
 reads kept, image blocks included):
 
-| Fixture | What happened in the dry run | Images given (K) | Flags raised |
+| Fixture | What happened in the dry run (budget then 5) | Images given (K now) | Flags raised now |
 |---|---|---|---|
-| ReviewA7 | silently fell back from claude-opus-5-5 to muse-ember-1.1 after ECONNRESET | 15 (5) | `fallback`, `wrong_model`, `too_many_images` |
-| ReviewA2 | 10-sheet batch; images dropped, reviewer quoted `[1 image omitted: provider image limit]`, up to 35 images open before a write, aborted | 237 (5) | `too_many_images`, `image_notice`, `image_self_report`, `rule_breach`, `no_final_reply` |
-| ReviewA3 | images omitted, reviewer noticed and restarted sheets | 52 (5) | `too_many_images`, `image_self_report` |
+| ReviewA7 | silently fell back from claude-opus-5-5 to muse-ember-1.1 after ECONNRESET | 15 (30) | `fallback`, `wrong_model` |
+| ReviewA2 | 10-sheet batch; images dropped, reviewer quoted `[1 image omitted: provider image limit]`, up to 35 images open before a write, aborted | 237 (30) | `too_many_images`, `image_notice`, `image_self_report`, `rule_breach`, `no_final_reply` |
+| ReviewA3 | images omitted, reviewer noticed and restarted sheets | 52 (30) | `too_many_images`, `image_self_report` |
 | ReviewS3 | clean claude-sonnet-5-6 `reviewer` run, 3 sheets, CSVs in its reply | 15 (30) | none (passes) |

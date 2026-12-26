@@ -5,9 +5,9 @@ The review sets hold about 390 contact sheets (Ahuna box 118, Ahuna region 214, 
 showed four ways this goes wrong (`results/practice/dryrun.json`, key "glitches"):
 
 - every agent launch on slot A or B that opened more than 5 images had images dropped: omp
-  sends at most 5 images per request to these two models (see "Image budget" below), keeps the
-  newest 5 and replaces older ones, and reviewers then wrote rows for pictures they could no
-  longer see;
+  then sent at most 5 images per request to these two models (see "Image budget" below), kept
+  the newest 5 and replaced older ones, and reviewers then wrote rows for pictures they could
+  no longer see;
 - a reviewer silently fell back to another model, so sheets were labelled by a model nobody
   named for that slot (and possibly by the same model in both slots);
 - one invented ID voided every sheet of a reviewer, because one merge folder then held many
@@ -26,9 +26,11 @@ developer and tool-result messages of the conversation and, when the count excee
 budget (`if (u <= a) return o;`), drops the oldest down to it (in steps of 25% of the budget).
 The budget is `model.imageCountBudget` from models.yml, else the catalog rule
 `image-count-budget` of the provider, else the floor 5 (`var Ee = 5`; source
-`packages/snapcompact/src/snapcompact.ts`, `DEFAULT_PROVIDER_IMAGE_BUDGET = 5`). css (a custom
-gateway, no imageCountBudget in `~/.omp/agent/models.yml`) and muse-code (no rule) get 5;
-anthropic gets 90 (600 on the official endpoint). The byte budget applies only to official
+`packages/snapcompact/src/snapcompact.ts`, `DEFAULT_PROVIDER_IMAGE_BUDGET = 5`). muse-code (no
+rule, no models.yml entry) gets 5; anthropic gets 90 (600 on the official endpoint); css
+claude-opus-5-5 gets 64 from `imageCountBudget: 64` in `~/.omp/agent/models.yml`, added
+2026-12-26 after probing the gateway (80 images counted right, 120 miscounted; 64 = 80 less a
+20% margin; `docs/review_ops.md`). The byte budget applies only to official
 endpoints (Anthropic: 120,000,000 base64 characters), far above a review launch. The older
 npm install (`~/.bun/install/global/node_modules/@oh-my-pi`, 18.8.7) has the same 5 floor
 (snapcompact.ts lines 543-556; provider-image-budget.ts line 136). So a reviewer launch may
@@ -88,7 +90,7 @@ REPLY_TYPES = {"reviewer"}  # no write tool: their CSV comes back in the final r
 IMAGES_PER_SHEET = 5  # the sheet plus its four quarters
 # Most images omp lets one request to the model carry (see "Image budget" in the docstring);
 # a model with no budget known here gets omp's floor.
-IMAGE_BUDGETS = {"css/claude-opus-5-5": 5, "muse-code/muse-ember-1.1": 5,
+IMAGE_BUDGETS = {"css/claude-opus-5-5": 64, "muse-code/muse-ember-1.1": 5,
                  "anthropic/claude-sonnet-5-6": 90}
 OMP_IMAGE_FLOOR = 5
 SPARE_READS = 5  # re-opens allowed on top of 5 full sheets, when the budget has room
@@ -180,24 +182,26 @@ def new_batch(set_name: str, slot: str, n: int, sheets: list[str], model: str,
 
 def plan_batches(set_name: str, sheets: list[str], per_sheet: int,
                  models: dict | None = None, pc_root: str = PC_ROOT) -> dict:
-    """Deterministic manifest: the same sheet chunks for both slots, one folder per launch.
+    """Deterministic manifest: each slot's sheets in chunks its own model can open, one folder
+    per launch.
 
-    A chunk holds as many sheets as the slot model with the smaller image cap can open with
-    their quarters (one sheet for css and muse-code, whose budget is 5 images)."""
+    A chunk holds as many sheets as the slot's model can open with their quarters within K:
+    five for css (budget 64) and one for muse-code (budget 5), so the slots' chunks differ."""
     models = {**SLOT_MODELS, **(models or {})}
     for m in models.values():
         if m not in AGENT_TYPES or m not in IMAGE_BUDGETS:
             raise ValueError(f"no agent type or image budget for model {m}; known: {sorted(AGENT_TYPES)}")
-    size = min(sheets_per_launch(models[slot]) for slot in SLOTS)
-    chunks = split_batches(list(sheets), size)
+    sizes = {slot: sheets_per_launch(models[slot]) for slot in SLOTS}
+    chunks = {slot: split_batches(list(sheets), sizes[slot]) for slot in SLOTS}
     batches = [new_batch(set_name, slot, i + 1, chunk, models[slot])
-               for slot in SLOTS for i, chunk in enumerate(chunks)]
+               for slot in SLOTS for i, chunk in enumerate(chunks[slot])]
     return {"set": set_name, "per_sheet": per_sheet, "pc_root": pc_root,
             "sheet_dir": f"{pc_root}/review/sheets/{set_name}",
             "rubric": f"{pc_root}/docs/review_rubric.md",
             "ops_dir": f"{pc_root}/data/review_ops/{set_name}",
-            "sheets": list(sheets), "batches_per_slot": len(chunks),
-            "max_batch_sheets": size, "batches": batches}
+            "sheets": list(sheets),
+            "batches_per_slot": {slot: len(c) for slot, c in chunks.items()},
+            "max_batch_sheets": sizes, "batches": batches}
 
 
 def ops_dir(set_name: str) -> Path:
@@ -822,8 +826,10 @@ def main() -> None:
             raise SystemExit("plan needs --sheet-dir or --sheets N")
         man = plan_batches(a.set, names, a.per_sheet or 8)
         p = save_manifest(man)
-        print(f"{a.set}: {len(names)} sheets, {man['batches_per_slot']} batches per slot of at most "
-              f"{man['max_batch_sheets']} sheet(s), {len(man['batches'])} launches planned -> {p}")
+        print(f"{a.set}: {len(names)} sheets; batches per slot "
+              + ", ".join(f"{s} {man['batches_per_slot'][s]} of at most {man['max_batch_sheets'][s]} sheet(s)"
+                          for s in SLOTS)
+              + f"; {len(man['batches'])} launches planned -> {p}")
         return
 
     man = load_manifest(a.set)
