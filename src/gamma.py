@@ -282,7 +282,8 @@ def split_halves(ph: Phase) -> list[Phase]:
 
 
 def add_fake(ph: Phase, a: float, lat: float, lon: float, rng) -> np.ndarray:
-
+    m = templates(ph, np.array([lat]), np.array([lon]))[:, 0]
+    return ph.y + rng.poisson(a * m * ph.live)
 
 def inject(phases, betas, mus, info, threshold, rng, n=FAKES, step=STEP_DEG) -> list[dict]:
     """Poisson fakes at random places; recovered = the scan's highest peak is above threshold and within
