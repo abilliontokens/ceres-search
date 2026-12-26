@@ -260,14 +260,20 @@ def _auto_checks(folder: Path, r: pd.Series) -> dict:
     if checks.exists():
         c = json.loads(checks.read_text())
         fl, fs = (int(v) for v in c["feature_px"].split(","))
-        out |= {"seam": c.get("seam"), "auto_feature_px_from_block": round(math.hypot(fl - r["fake_row"], fs - r["fake_col"]), 1)}
+        out |= {"seam": c.get("seam"), "max_az_diff_all": c.get("max_az_diff_all"),
+                "max_az_diff_usable": c.get("max_az_diff_usable"),
+                "auto_feature_px_from_block": round(math.hypot(fl - r["fake_row"], fs - r["fake_col"]), 1)}
     frames = folder / "frames.csv"
     if frames.exists():
         fr = pd.read_csv(frames)
-        h_true = height_m({"type": "block", "size": SIZE}, r["m_per_px"])
+        h_true = height_m({"type": "block", "size": SIZE}, float(fr["grid_m"].iloc[0]))  # 0.5 x 12 px x 32 m
         h = fr["height_m_auto"].dropna()
-        out |= {"projected_clear_frames": len(fr), "frames_with_auto_shadow": int(len(h)),
-                "true_height_m": h_true, "auto_height_m_median": round(float(h.median()), 1) if len(h) else None,
+        sharp = fr[(fr["m_px"] <= MAX_FRAME_M)]
+        out |= {"projected_clear_frames": len(fr), "sharp_frames": len(sharp),
+                "sharp_frames_with_auto_shadow": int(sharp["height_m_auto"].notna().sum()),
+                "true_height_m": h_true,
+                "auto_height_m_median_sharp": (round(float(sharp["height_m_auto"].median()), 1)
+                                               if sharp["height_m_auto"].notna().any() else None),
                 "auto_heights_within_30pct_of_true": int((abs(h - h_true) <= 0.3 * h_true).sum())}
     return out
 
