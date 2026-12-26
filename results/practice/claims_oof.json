@@ -1,0 +1,589 @@
+{
+ "seed0": 515000000,
+ "holdout_noise_windows": true,
+ "thresholds": {
+  "cv_improvement": 0.2,
+  "edge_ratio": 3.0
+ },
+ "n_starts": 20,
+ "pyramids": {
+  "n": 0,
+  "flagged": 0,
+  "gain_passed": 0,
+  "edge_passed": 0,
+  "median_gain": null,
+  "median_edge_ratio": null
+ },
+ "domes": {
+  "n": 0,
+  "flagged": 0,
+  "gain_passed": 0,
+  "edge_passed": 0,
+  "median_gain": null,
+  "median_edge_ratio": null
+ },
+ "gate_pass": false,
+ "domes_flagged_by_kind": {
+  "plain": 0,
+  "trough": 0,
+  "asym": 0,
+  "bump": 0,
+  "rough": 0
+ },
+ "blurred_pyramids_by_sigma_km": {
+  "0.25": {
+   "n": 0,
+   "flagged": 0,
+   "gain_passed": 0,
+   "edge_passed": 0,
+   "median_gain": null,
+   "median_edge_ratio": null
+  },
+  "0.5": {
+   "n": 0,
+   "flagged": 0,
+   "gain_passed": 0,
+   "edge_passed": 0,
+   "median_gain": null,
+   "median_edge_ratio": null
+  },
+  "1.0": {
+   "n": 0,
+   "flagged": 0,
+   "gain_passed": 0,
+   "edge_passed": 0,
+   "median_gain": null,
+   "median_edge_ratio": null
+  },
+  "2.0": {
+   "n": 0,
+   "flagged": 0,
+   "gain_passed": 0,
+   "edge_passed": 0,
+   "median_gain": null,
+   "median_edge_ratio": null
+  }
+ },
+ "hard_full_relief": {
+  "pyramids": {
+   "n": 0,
+   "flagged": 0,
+   "gain_passed": 0,
+   "edge_passed": 0,
+   "median_gain": null,
+   "median_edge_ratio": null
+  },
+  "domes": {
+   "n": 0,
+   "flagged": 0,
+   "gain_passed": 0,
+   "edge_passed": 0,
+   "median_gain": null,
+   "median_edge_ratio": null
+  }
+ },
+ "out_of_family_descriptive": {
+  "pit": {
+   "n": 7,
+   "flagged": 0
+  },
+  "lobe": {
+   "n": 7,
+   "flagged": 0
+  },
+  "eroded_pyramid": {
+   "n": 6,
+   "flagged": 0
+  }
+ },
+ "flank_slope_deg_5_50_95": null,
+ "noise": {
+  "dtm": "CE_LAMO_L_HAULANI_EQU_DTM",
+  "flat_window_km": 11.0,
+  "n_flat_windows": 39,
+  "flat_window_std_m": [
+   96.7,
+   120.8
+  ],
+  "fine_std_m": [
+   91.7,
+   86.9,
+   92.3,
+   84.3,
+   90.5,
+   91.9,
+   86.9,
+   89.4
+  ],
+  "full_std_m": [
+   427.8,
+   494.6,
+   610.8,
+   701.9
+  ]
+ },
+ "median_case_s": 16.075210094451904,
+ "runtime_s": 90.75716185569763,
+ "workers": 4,
+ "cases": [
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040000,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "pit",
+    "a_km": 11.450907537771908,
+    "b_km": 7.035141790880818,
+    "h0_m": 4510.8330678364055,
+    "p": 2.1040374416928103,
+    "q": 1.6785673921122026
+   },
+   "pyramid_like": false,
+   "cv_improvement": -4.381600414301171,
+   "edge_laplacian_ratio": 1.4577775533848463,
+   "m1_cv_rms": 134.3801951764767,
+   "m2_cv_rms": 723.1805140355991,
+   "runtime_s": 15.978180170059204,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040001,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "lobe",
+    "a_km": 10.707950869936177,
+    "b_km": 6.180875315858693,
+    "h0_m": 4094.78883168999,
+    "p": 1.5935875509817174,
+    "q": 1.3976596314803482
+   },
+   "pyramid_like": false,
+   "cv_improvement": -2.3778126428747766,
+   "edge_laplacian_ratio": 1.1270326754848112,
+   "m1_cv_rms": 179.16664017079796,
+   "m2_cv_rms": 605.1913423503172,
+   "runtime_s": 16.494825839996338,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040002,
+   "blur_km": 0.0,
+   "meta": {
+    "n_faces": 4,
+    "a_km": 11.414422367320583,
+    "b_km": 6.125736097895542,
+    "h0_m": 4285.918777963252,
+    "flat": 0.28595198706286507,
+    "flank_slopes_deg": [
+     40.5147498754658,
+     46.15799200167568,
+     32.7467706659043,
+     38.44712083090543
+    ],
+    "kind": "eroded_pyramid"
+   },
+   "pyramid_like": false,
+   "cv_improvement": 0.25296217216295747,
+   "edge_laplacian_ratio": 1.9095150012658546,
+   "m1_cv_rms": 247.26075480774426,
+   "m2_cv_rms": 184.71313718092483,
+   "runtime_s": 9.301740884780884,
+   "m2_n": 5
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040003,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "pit",
+    "a_km": 9.625323508815875,
+    "b_km": 5.86983749708423,
+    "h0_m": 3923.2905745487597,
+    "p": 1.9042838670106175,
+    "q": 1.539488345155195
+   },
+   "pyramid_like": false,
+   "cv_improvement": -5.900389582476211,
+   "edge_laplacian_ratio": 1.5828599014096998,
+   "m1_cv_rms": 96.03947497165606,
+   "m2_cv_rms": 662.7097926009003,
+   "runtime_s": 13.153062105178833,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040004,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "lobe",
+    "a_km": 11.435955516868871,
+    "b_km": 6.01300203166614,
+    "h0_m": 4374.92263700669,
+    "p": 2.4862038467569776,
+    "q": 1.2775920052823646
+   },
+   "pyramid_like": false,
+   "cv_improvement": -2.6726218321652335,
+   "edge_laplacian_ratio": 1.3975236264563455,
+   "m1_cv_rms": 272.21609190737735,
+   "m2_cv_rms": 999.7467622057318,
+   "runtime_s": 16.172240018844604,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040005,
+   "blur_km": 0.0,
+   "meta": {
+    "n_faces": 4,
+    "a_km": 9.717249915932268,
+    "b_km": 7.131813579129658,
+    "h0_m": 4464.409703845281,
+    "flat": 0.22499868568775758,
+    "flank_slopes_deg": [
+     32.55133912859882,
+     41.10873748100453,
+     43.10745060997971,
+     36.24493921711064
+    ],
+    "kind": "eroded_pyramid"
+   },
+   "pyramid_like": false,
+   "cv_improvement": 0.23122837505737193,
+   "edge_laplacian_ratio": 1.6154141455413444,
+   "m1_cv_rms": 259.5697269482888,
+   "m2_cv_rms": 199.54984077195027,
+   "runtime_s": 11.235723972320557,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040006,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "pit",
+    "a_km": 11.139261489910222,
+    "b_km": 6.05053216715957,
+    "h0_m": 4595.121191285811,
+    "p": 2.3183122226223825,
+    "q": 1.7225269890241395
+   },
+   "pyramid_like": false,
+   "cv_improvement": -6.830408953682311,
+   "edge_laplacian_ratio": 1.4088329868880298,
+   "m1_cv_rms": 109.43095968209879,
+   "m2_cv_rms": 856.8891665047544,
+   "runtime_s": 15.457970142364502,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040007,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "lobe",
+    "a_km": 9.854306201428622,
+    "b_km": 7.357347016578699,
+    "h0_m": 3938.2788883913104,
+    "p": 2.265386238479965,
+    "q": 1.0862122379640682
+   },
+   "pyramid_like": false,
+   "cv_improvement": -0.8736135710208244,
+   "edge_laplacian_ratio": 1.0630170025321657,
+   "m1_cv_rms": 312.2999965747308,
+   "m2_cv_rms": 585.1295118121726,
+   "runtime_s": 19.048393964767456,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040008,
+   "blur_km": 0.0,
+   "meta": {
+    "n_faces": 5,
+    "a_km": 9.605185417294532,
+    "b_km": 6.18452889388885,
+    "h0_m": 3999.8157752536113,
+    "flat": 0.17562627894038682,
+    "flank_slopes_deg": [
+     37.288381886455966,
+     39.99246874149713,
+     25.225785062703093,
+     37.29016594475252,
+     28.583439174958617
+    ],
+    "kind": "eroded_pyramid"
+   },
+   "pyramid_like": false,
+   "cv_improvement": -0.706170227374292,
+   "edge_laplacian_ratio": 1.6392552955993742,
+   "m1_cv_rms": 155.5438907482409,
+   "m2_cv_rms": 265.3843554446082,
+   "runtime_s": 9.81208062171936,
+   "m2_n": 5
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040009,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "pit",
+    "a_km": 10.018334553329037,
+    "b_km": 6.790504066849658,
+    "h0_m": 3626.191457650207,
+    "p": 2.5879452849392397,
+    "q": 1.0541352749206099
+   },
+   "pyramid_like": false,
+   "cv_improvement": -6.808532578486331,
+   "edge_laplacian_ratio": NaN,
+   "m1_cv_rms": 95.95914736461074,
+   "m2_cv_rms": 749.3001284003337,
+   "runtime_s": 15.368129968643188,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040010,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "lobe",
+    "a_km": 9.666214333257585,
+    "b_km": 6.154937034588583,
+    "h0_m": 4366.415208935186,
+    "p": 1.9093403590093312,
+    "q": 1.727243992532943
+   },
+   "pyramid_like": false,
+   "cv_improvement": -2.7496437474987427,
+   "edge_laplacian_ratio": 1.2051884787243716,
+   "m1_cv_rms": 161.34841922038854,
+   "m2_cv_rms": 604.9990912985359,
+   "runtime_s": 16.643485069274902,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040011,
+   "blur_km": 0.0,
+   "meta": {
+    "n_faces": 4,
+    "a_km": 11.264615901223484,
+    "b_km": 6.715031151424059,
+    "h0_m": 4070.8927847263553,
+    "flat": 0.22946176037966975,
+    "flank_slopes_deg": [
+     38.88206098753773,
+     31.457954000402896,
+     33.183896744770394,
+     38.04764655285851
+    ],
+    "kind": "eroded_pyramid"
+   },
+   "pyramid_like": false,
+   "cv_improvement": 0.5383607627663697,
+   "edge_laplacian_ratio": 1.7281696314259776,
+   "m1_cv_rms": 285.90107352688415,
+   "m2_cv_rms": 131.98315350722686,
+   "runtime_s": 11.54576301574707,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040012,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "pit",
+    "a_km": 11.244101647774041,
+    "b_km": 6.752097620107938,
+    "h0_m": 3712.016573647285,
+    "p": 2.4269607399617206,
+    "q": 1.7090685490549866
+   },
+   "pyramid_like": false,
+   "cv_improvement": -5.063310982742219,
+   "edge_laplacian_ratio": 1.6770339628550042,
+   "m1_cv_rms": 101.4336865027675,
+   "m2_cv_rms": 615.0239853922614,
+   "runtime_s": 17.079230785369873,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040013,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "lobe",
+    "a_km": 10.028242211189344,
+    "b_km": 5.9882052582352525,
+    "h0_m": 3602.6241425535068,
+    "p": 1.5352291579344266,
+    "q": 1.6264300634367912
+   },
+   "pyramid_like": false,
+   "cv_improvement": -1.5086039639388806,
+   "edge_laplacian_ratio": 1.2878804165043283,
+   "m1_cv_rms": 175.80228066390552,
+   "m2_cv_rms": 441.018298142969,
+   "runtime_s": 18.68748378753662,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040014,
+   "blur_km": 0.0,
+   "meta": {
+    "n_faces": 5,
+    "a_km": 11.457546076313262,
+    "b_km": 6.528523197370556,
+    "h0_m": 4183.419584667312,
+    "flat": 0.030695225673140022,
+    "flank_slopes_deg": [
+     31.58276224924681,
+     38.662482083014126,
+     26.45539225001736,
+     34.69947163397565,
+     30.95451074699177
+    ],
+    "kind": "eroded_pyramid"
+   },
+   "pyramid_like": false,
+   "cv_improvement": -0.07711562278289619,
+   "edge_laplacian_ratio": 2.0095685531835157,
+   "m1_cv_rms": 168.36741376223347,
+   "m2_cv_rms": 181.35117173085365,
+   "runtime_s": 13.288296461105347,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040015,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "pit",
+    "a_km": 11.268092996459227,
+    "b_km": 7.451124019515171,
+    "h0_m": 3653.531877642657,
+    "p": 2.391786933168648,
+    "q": 1.0474350349488466
+   },
+   "pyramid_like": false,
+   "cv_improvement": -6.221138938974009,
+   "edge_laplacian_ratio": 0.9912422175181792,
+   "m1_cv_rms": 114.02239040142275,
+   "m2_cv_rms": 823.3715232426101,
+   "runtime_s": 19.89815616607666,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040016,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "lobe",
+    "a_km": 11.300085206286681,
+    "b_km": 7.385339143956668,
+    "h0_m": 4258.5871726723935,
+    "p": 2.4274890502982007,
+    "q": 1.3615233914002873
+   },
+   "pyramid_like": false,
+   "cv_improvement": -0.8533666633095212,
+   "edge_laplacian_ratio": 1.4059878730518822,
+   "m1_cv_rms": 308.9053226862858,
+   "m2_cv_rms": 572.5148271856324,
+   "runtime_s": 23.058114290237427,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040017,
+   "blur_km": 0.0,
+   "meta": {
+    "n_faces": 5,
+    "a_km": 10.155492888592523,
+    "b_km": 7.319671509987164,
+    "h0_m": 3719.5193362459395,
+    "flat": 0.14347306588609288,
+    "flank_slopes_deg": [
+     23.441940752183644,
+     29.305388341205248,
+     25.357206755035072,
+     36.26316919730471,
+     29.009312026543856
+    ],
+    "kind": "eroded_pyramid"
+   },
+   "pyramid_like": false,
+   "cv_improvement": 0.31964215372952365,
+   "edge_laplacian_ratio": 2.1019043679150182,
+   "m1_cv_rms": 168.48616710014977,
+   "m2_cv_rms": 114.63088577462548,
+   "runtime_s": 11.340922594070435,
+   "m2_n": 5
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040018,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "pit",
+    "a_km": 11.213213375551518,
+    "b_km": 6.2489331159074295,
+    "h0_m": 3851.155465387519,
+    "p": 2.457220735332425,
+    "q": 1.1560059396103657
+   },
+   "pyramid_like": false,
+   "cv_improvement": -7.089445582854962,
+   "edge_laplacian_ratio": 0.8738199731187372,
+   "m1_cv_rms": 105.36532565391197,
+   "m2_cv_rms": 852.3470681971128,
+   "runtime_s": 17.396458387374878,
+   "m2_n": 6
+  },
+  {
+   "series": "oof",
+   "shape": "oof",
+   "seed": 515040019,
+   "blur_km": 0.0,
+   "meta": {
+    "kind": "lobe",
+    "a_km": 9.569027027853652,
+    "b_km": 6.760639814459585,
+    "h0_m": 3685.650560722643,
+    "p": 2.438857767025464,
+    "q": 1.0362253528054417
+   },
+   "pyramid_like": false,
+   "cv_improvement": -0.484446198769684,
+   "edge_laplacian_ratio": 1.045684753686906,
+   "m1_cv_rms": 322.3160055690791,
+   "m2_cv_rms": 478.46076926964776,
+   "runtime_s": 20.21985650062561,
+   "m2_n": 6
+  }
+ ]
+}
