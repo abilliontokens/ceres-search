@@ -16,7 +16,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import review_ops as ops  # noqa: E402
-from sheets import merge_reviews  # noqa: E402
+from sheets import fix_ids, merge_reviews  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX = ROOT / "tests" / "fixtures"
@@ -101,6 +101,17 @@ def test_checker_catches_omitted_images_and_passes_a_clean_session(tmp_path):
         assert len(df) == 8 and df["tile_id"].str.len().eq(6).all()
 
 
+def test_checker_catches_the_provider_image_limit_notice_quoted_by_the_reviewer():
+    """The notice itself is never stored (omp clamps images only in the outgoing request); the
+    reviewer's own thinking quoting it is what the session file keeps (dry run ReviewA2: a
+    10-sheet batch, sheet011 to sheet020, aborted after sheet013)."""
+    a2 = ops.check_session(FIX / "dryrun_ReviewA2.jsonl", expect="css/claude-opus-5-5", rubric=RUBRIC)
+    assert a2["image_notices"] == {"[1 image omitted: provider image limit]": 1}
+    assert {"image_notice", "image_self_report", "rule_breach", "no_final_reply"} <= set(a2["flags"])
+    assert a2["worst_open_before_write"] > ops.IMAGES_PER_SHEET
+    assert set(a2["models_used"]) == {"css/claude-opus-5-5"} and "fallback" not in a2["flags"]
+
+
 def _session(path, agent, model, calls, final="wrote the CSVs; no image was omitted"):
     """A minimal omp session file: model set, task, the given tool calls, a final reply."""
     provider, name = model.split("/", 1)
@@ -155,14 +166,23 @@ def test_session_lookup_by_agent_name_and_dotted_child(tmp_path):
 
 # ---------------------------------------------------------------- board
 
+def _reviewer_rows(table: str, key: pd.DataFrame) -> pd.DataFrame:
+    """A practice reviewer's rows indexed by the true blind ID; tile_id keeps what was written.
+
+    The practice reviewers misread a few IDs by one character; the board must repair them."""
+    rows = pd.read_csv(REVIEWS / table, dtype={"tile_id": str})
+    true_id, _ = fix_ids(rows["tile_id"], set(key["blind_id"]))
+    return rows.set_index(true_id.rename("true_id"))
+
+
 def _practice_board(tmp_path, monkeypatch):
     """Practice round 1 as batches: R1 in slot A, R3 in slot B, 15 sheets of 16 tiles."""
     monkeypatch.setattr(ops, "OPS_ROOT", tmp_path / "review_ops")
     key = pd.read_csv(REVIEWS / "key_round1.csv", dtype={"blind_id": str})
     sheets = sorted(key["sheet"].unique())
     man = ops.plan_batches("practice", sheets, 16)
-    reviewers = {"A": pd.read_csv(REVIEWS / "practice_r1.csv", dtype={"tile_id": str}),
-                 "B": pd.read_csv(REVIEWS / "practice_r3.csv", dtype={"tile_id": str})}
+    reviewers = {"A": _reviewer_rows("practice_r1.csv", key),
+                 "B": _reviewer_rows("practice_r3.csv", key)}
     sessions = tmp_path / "sessions"
     sessions.mkdir()
     slot_stem = {}
@@ -172,8 +192,7 @@ def _practice_board(tmp_path, monkeypatch):
         calls = [("read", RUBRIC)]
         for sheet in b["sheets"]:
             stem = sheet.replace(".png", "")
-            rows = reviewers[b["slot"]].set_index("tile_id").loc[
-                key.loc[key["sheet"] == sheet, "blind_id"]].reset_index()
+            rows = reviewers[b["slot"]].loc[key.loc[key["sheet"] == sheet, "blind_id"]].reset_index(drop=True)
             assert len(rows) == 16
             rows.to_csv(folder / f"{stem}.csv", index=False)
             slot_stem[(b["slot"], stem)] = rows
@@ -188,6 +207,7 @@ def test_board_accepts_practice_round_one_and_feeds_the_merge(tmp_path, monkeypa
     report = ops.board(man, sessions, key)
     s = report["summary"]
     assert s["batches_by_status"] == {"done": 6}
+    assert any(r["ids_repaired"] for r in report["batches"])  # one-slip misreads repaired, not void
     assert s["sheets_done_both_slots"] == 15 and not s["slot_model_conflicts"]
     assert s["models_per_sheet"]["sheet001.png"] == {
         "A": "css/claude-opus-5-5", "B": "muse-code/muse-ember-1.1"}
@@ -239,11 +259,11 @@ def test_redo_never_puts_the_same_model_in_both_slots(tmp_path, monkeypatch):
     for b, table in zip(man["batches"], ["practice_r1.csv", "practice_r3.csv"]):
         folder = ops.batch_folder("practice", b)
         folder.mkdir(parents=True)
-        rows = pd.read_csv(REVIEWS / table, dtype={"tile_id": str}).set_index("tile_id")
+        rows = _reviewer_rows(table, key)
         calls = [("read", RUBRIC)]
         for sheet in b["sheets"]:
             stem = sheet.replace(".png", "")
-            part = rows.loc[key.loc[key["sheet"] == sheet, "blind_id"]].reset_index()
+            part = rows.loc[key.loc[key["sheet"] == sheet, "blind_id"]].reset_index(drop=True)
             if b["slot"] == "B" and sheet == "sheet001.png":
                 part.loc[0, "tile_id"] = "ZZZZZZ"  # slot B goes void
             part.to_csv(folder / f"{stem}.csv", index=False)

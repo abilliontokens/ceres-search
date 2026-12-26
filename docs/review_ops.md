@@ -116,13 +116,22 @@ request errors, tool calls, images opened, and flags. Any flag sends the batch b
 | `not_ended` | no `session_exit`: still running, or killed |
 
 One limit to keep in mind: a dropped image is **not** written into the session file. omp
-replaces an over-budget image only in the request it sends the provider, so the file shows
-the image as read either way. An omission is visible only when the notice reaches the model
-and the model reports it, or when the calls themselves break the one-sheet-at-a-time rule;
-that is what `image_notice`, `image_self_report` and `rule_breach` catch. The real guard is
-the batch size: at most 5 sheets, 5 images at a time, which is the size at which the dry
-run's clean reviewers (for example the claude-sonnet-5-6 runs) saw every image. The checker
-itself is tested against three trimmed dry-run session files in `tests/fixtures/`: ReviewA7,
-which silently fell back from claude-opus-5-5 to muse-ember-1.1 (caught: `fallback`,
-`wrong_model`), ReviewA3, whose images were omitted (caught: `image_self_report`), and
-ReviewS3, a clean claude-sonnet-5-6 run (passes).
+replaces an over-budget image only in the request it sends the provider
+(`provider-image-budget.ts`: the text `[image omitted: provider image limit]` or `[n images
+omitted: provider image limit]`); the stored tool result still holds the image, and no
+`inputTransformations` entry records the drop (the dry-run files list only dropped thinking
+blocks there). The notice therefore reaches the session file only when the reviewer quotes it in
+its own thinking or text, and that is where the checker looks (`image_notice`), together with
+the reviewer saying in its own words that images were missing (`image_self_report`) and the
+calls breaking the one-sheet-at-a-time rule (`rule_breach`). The real guard is the batch size:
+at most 5 sheets, 5 images at a time, which is the size at which the dry run's clean reviewers
+(for example the claude-sonnet-5-6 runs) saw every image. The checker is tested against four
+trimmed dry-run session files in `tests/fixtures/` (image data, signatures and long tool output
+cut; every record the checker reads kept):
+
+| Fixture | What happened in the dry run | Flags raised |
+|---|---|---|
+| ReviewA7 | silently fell back from claude-opus-5-5 to muse-ember-1.1 after ECONNRESET | `fallback`, `wrong_model` |
+| ReviewA2 | 10-sheet batch; images dropped, reviewer quoted `[1 image omitted: provider image limit]`, up to 35 images open before a write, aborted | `image_notice`, `image_self_report`, `rule_breach`, `no_final_reply` |
+| ReviewA3 | images omitted, reviewer noticed and restarted sheets | `image_self_report` |
+| ReviewS3 | clean claude-sonnet-5-6 `reviewer` run, CSVs in its reply | none (passes) |

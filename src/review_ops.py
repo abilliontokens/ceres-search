@@ -30,9 +30,10 @@ Session files: an omp `task` child named X leaves `X.jsonl` in
 model; an assistant record's own provider/model fields say who wrote each reply. Provider image
 omission is NOT written to the session file: omp replaces an over-budget image only in the
 request it sends (`provider-image-budget.ts`, with the text "[n image(s) omitted: provider
-image limit]"). So an omission can be seen in the file only when the notice reaches the model
-and the model reports it, or when the calls themselves break the review rule (a CSV written
-before its images were opened, or images of the next sheet opened before the current CSV).
+image limit]"), and no inputTransformations entry records it. So an omission can be seen in the
+file only when the model quotes the notice or reports it in its own thinking or text (dry run
+ReviewA2, ReviewA3), or when the calls themselves break the review rule (a CSV written before its
+images were opened, or images of the next sheet opened before the current CSV).
 
 Reviewer agents never see the key, so the batch folders live under `data/review_ops/<set>/`
 next to the manifest, and the reviewer task text names each batch's own folder.
