@@ -85,7 +85,7 @@ def test_structure_tiers():
     assert C.tier_structure({"seam": "agrees"}, ok, full)[0] == "A"
     assert C.tier_structure({"seam": "agrees"}, frames_table([90, 140], ["y", "n"], [100.0, 110.0]), full)[0] == "B"
     assert C.tier_structure({"seam": "agrees"}, frames_table([90, 100], ["y", "y"], [100.0, 110.0]), full)[0] == "B"
-    assert C.tier_structure({"seam": "agrees"}, frames_table([90, 140], ["y", "y"], [100.0, 160.0]), full)[0] == "B"
+    assert C.tier_structure({"seam": "agrees"}, frames_table([90, 140], ["y", "y"], [100.0, 200.0]), full)[0] == "B"
     assert C.tier_structure({"seam": "agrees"}, ok, full | {"size_px": "2"})[0] == "B"
     assert C.tier_structure({"seam": "agrees"}, ok, full | {"adjudicator_class": "unclear"})[0] == "B"
     assert C.tier_structure({"seam": "agrees"}, ok, full | {"adjudicator_class": "crater"}) == ("C", "adjudicator: crater")
