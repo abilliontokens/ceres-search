@@ -1,72 +1,72 @@
-target,sbid,field,survey,freq_mhz,mid_utc,sep_deg,delta_au,status,own_fraction,rms_mjy,beam_arcsec,motion_arcsec,peak_mjy,snr,offset_arcsec,expected_snr,positive_control
-Saturn,12449,RACS_2004-18A,RACS,887.5,2020-03-26 23:18,1.723,10.38256,used,1.0,0.256,12.4,2.6,23.387,91.4,0.7,83.5,False
-Saturn,22487,RACS_2026-18,RACS,1367.5,2021-02-06 03:11,1.473,10.94495,used,1.0,0.199,9.2,4.7,20.731,103.9,0.8,229.5,True
-Saturn,36301,RACS_2111-18,RACS,1655.5,2022-01-22 06:20,1.626,10.87528,catalogue does not say which of 2 observations of the field it used,,,,,,,,,False
-Saturn,37579,RACS_2116-14,RACS,1655.5,2022-02-23 03:27,2.715,10.8538,catalogue does not say which of 2 observations of the field it used,,,,,,,,,False
-Saturn,57247,RACS_2221-14,RACS,943.5,2024-01-13 07:57,2.718,10.44508,no public catalogue for this survey epoch,,,,,,,,,False
-Saturn,60010,VAST_2257-06,VAST,887.5,2024-03-14 03:50,2.853,10.68467,no VAST DR1 table for this observation,,,,,,,,,False
-Saturn,62905,VAST_2322-06,VAST,887.5,2024-06-14 22:41,0.201,9.54672,used,1.0,0.229,13.5,0.8,18.186,79.4,0.8,110.4,False
-Saturn,64700,VAST_2322-06,VAST,887.5,2024-08-12 16:49,1.384,8.76297,used,1.0,0.217,14.5,1.9,19.717,90.9,0.4,138.3,True
-Saturn,67579,VAST_2257-06,VAST,887.5,2024-11-06 13:12,2.568,9.14037,used,1.0,0.32,14.5,0.5,18.832,58.9,0.6,86.2,False
-Saturn,70023,VAST_2257-06,VAST,887.5,2025-01-02 08:19,2.475,10.04524,used,1.0,0.232,12.9,2.2,16.115,69.5,0.2,98.4,False
-Saturn,70660,RACS_2317-09,RACS,1367.5,2025-02-09 06:45,2.86,10.48169,catalogue positions there come from another observation,0.0,,,,,,,,False
-Saturn,70661,RACS_2317-04,RACS,1367.5,2025-02-09 07:01,1.882,10.48178,catalogue positions there come from another observation,0.0,,,,,,,,False
-Saturn,71151,VAST_2322-06,VAST,887.5,2025-02-21 04:43,0.468,10.55611,used,1.0,0.274,16.8,3.6,17.732,64.7,1.0,75.5,False
-Saturn,74557,VAST_0012+00,VAST,887.5,2025-06-26 20:56,1.788,9.4555,no VAST DR1 table for this observation,,,,,,,,,False
-Saturn,75506,RACS_2359+00,RACS,1367.5,2025-08-08 18:12,2.687,8.81889,catalogue positions there come from another observation,0.0,,,,,,,,False
-Saturn,78906,VAST_2347-06,VAST,887.5,2025-11-11 11:32,2.155,8.91815,no VAST DR1 table for this observation,,,,,,,,,False
-Saturn,83761,VAST_0037+00,VAST,887.5,2026-04-15 01:59,2.257,10.43565,no VAST DR1 table for this observation,,,,,,,,,False
-Saturn,89653,VAST_0037+00,VAST,887.5,2026-10-28 14:23,1.148,8.52193,no VAST DR1 table for this observation,,,,,,,,,False
-Mars,8546,RACS_0458+25A,RACS,887.5,2019-04-22 06:40,2.397,2.17865,used,1.0,0.44,19.7,24.5,,,,3.7,False
-Mars,20701,RACS_0138+14,RACS,1367.5,2021-01-02 11:40,2.55,0.91205,catalogue positions there come from another observation,0.17,,,,,,,,False
-Mars,20769,RACS_0147+09,RACS,1367.5,2021-01-03 11:53,2.645,0.92125,used,0.74,0.198,10.2,16.8,4.401,22.3,4.9,110.3,True
-Mars,39605,RACS_2218-12,RACS,887.5,2022-04-18 23:48,0.819,1.69834,used,1.0,0.16,13.0,28.5,1.26,7.9,1.0,16.9,False
-Mars,40110,RACS_2257-06,RACS,887.5,2022-05-02 01:29,2.002,1.62284,used,1.0,0.165,14.3,28.4,1.298,7.9,0.8,18.0,True
-Mars,52285,VAST_1212+00,VAST,887.5,2023-08-30 05:17,1.572,2.48262,used,1.0,0.228,13.6,19.5,,,,5.6,False
-Mars,56151,VAST_1739-25,VAST,887.5,2023-12-28 04:09,1.769,2.43525,no VAST DR1 table for this observation,,,,,,,,,False
-Mars,56378,RACS_1731-23,RACS,943.5,2023-12-31 03:49,2.956,2.42635,no public catalogue for this survey epoch,,,,,,,,,False
-Mars,61235,VAST_2322-06,VAST,887.5,2024-04-18 00:29,1.258,2.02556,used,1.0,0.584,14.7,23.8,,,,3.3,False
-Mars,66930,RACS_0737+23,RACS,1367.5,2024-10-21 22:37,2.423,1.09253,catalogue positions there come from another observation,0.0,,,,,,,,False
-Mars,76146,VAST_1237-06,VAST,887.5,2025-08-23 07:13,2.682,2.22711,no VAST DR1 table for this observation,,,,,,,,,False
-Mars,76786,VAST_1326-06,VAST,887.5,2025-09-12 06:09,2.541,2.30296,no VAST DR1 table for this observation,,,,,,,,,False
-Vesta,8578,RACS_0037+00A,RACS,887.5,2019-04-26 03:35,2.253,3.26842,used,1.0,1.466,22.3,17.2,,,,,False
-Vesta,35703,RACS_1754-23,RACS,1655.5,2022-01-11 03:46,2.162,3.04263,used,0.96,0.196,7.1,20.4,,,,,False
-Vesta,36557,RACS_1833-18,RACS,1655.5,2022-01-27 03:15,2.879,2.96627,catalogue does not say which of 2 observations of the field it used,,,,,,,,,False
-Vesta,37155,RACS_1856-18,RACS,1655.5,2022-02-05 02:57,2.768,2.91416,catalogue positions there come from another observation,0.0,,,,,,,,False
-Vesta,39188,RACS_2056-18,RACS,887.5,2022-04-09 23:12,2.392,2.38394,used,1.0,0.218,12.7,16.1,,,,,False
-Vesta,39536,RACS_2122-18,RACS,887.5,2022-04-16 23:04,2.604,2.31254,used,1.0,0.214,12.2,15.6,,,,,False
-Vesta,55851,RACS_0548+18,RACS,943.5,2023-12-24 16:41,2.323,1.58358,no public catalogue for this survey epoch,,,,,,,,,False
-Vesta,57877,RACS_0519+23,RACS,943.5,2024-01-25 12:44,1.899,1.74198,no public catalogue for this survey epoch,,,,,,,,,False
-Vesta,66690,VAST_1147+06,VAST,887.5,2024-10-17 00:55,0.174,3.16804,used,1.0,0.2,16.0,13.5,,,,,False
-Vesta,67342,RACS_1210+04,RACS,1367.5,2024-10-31 02:31,0.984,3.05628,catalogue positions there come from another observation,0.0,,,,,,,,False
-Vesta,70446,RACS_1441-04,RACS,1367.5,2025-01-26 21:43,2.86,2.04868,catalogue positions there come from another observation,0.0,,,,,,,,False
-Vesta,71215,VAST_1506-06,VAST,887.5,2025-02-21 19:49,1.67,1.7191,used,1.0,0.273,17.6,6.1,,,,,False
-Vesta,75482,RACS_1505-14,RACS,1367.5,2025-08-08 09:39,2.61,1.90267,catalogue positions there come from another observation,0.0,,,,,,,,False
-Vesta,83980,VAST_2347-06,VAST,887.5,2026-04-27 00:16,2.38,2.91485,no VAST DR1 table for this observation,,,,,,,,,False
-Vesta,85706,VAST_0102+00,VAST,887.5,2026-06-22 00:29,0.651,2.40057,no VAST DR1 table for this observation,,,,,,,,,False
-Vesta,86110,VAST_0126+00,VAST,887.5,2026-06-30 23:34,2.817,2.30343,no VAST DR1 table for this observation,,,,,,,,,False
-Vesta,87139,VAST_0151+00,VAST,887.5,2026-07-31 20:37,2.279,1.96102,no VAST DR1 table for this observation,,,,,,,,,False
-Pallas,13770,RACS_1938+18A,RACS,887.5,2020-05-02 20:27,1.734,2.97846,used,1.0,0.537,17.2,5.8,,,,,False
-Pallas,21446,RACS_2046+00,RACS,1367.5,2021-01-17 06:14,1.074,4.28043,used,1.0,0.193,11.0,12.4,,,,,False
-Pallas,29578,RACS_2338+04,RACS,1367.5,2021-08-01 19:49,2.574,2.44016,used,0.9,0.175,9.9,4.8,,,,,False
-Pallas,36307,RACS_2338-09,RACS,1655.5,2022-01-22 08:30,2.14,3.40561,used,1.0,0.221,7.3,11.7,,,,,False
-Pallas,52281,VAST_1147+06,VAST,887.5,2023-08-30 04:24,1.882,3.2839,used,1.0,0.231,14.8,14.1,,,,,False
-Pallas,54297,VAST_1326+00,VAST,887.5,2023-10-28 01:56,1.737,3.39947,used,1.0,0.253,15.1,13.8,,,,,False
-Pallas,57920,RACS_1607+04,RACS,943.5,2024-01-26 00:52,2.938,2.8451,no public catalogue for this survey epoch,,,,,,,,,False
-Pallas,67208,VAST_1710+06,VAST,887.5,2024-10-28 05:28,0.686,3.80092,used,1.0,0.248,16.3,10.1,,,,,False
-Pallas,68568,RACS_1754+04,RACS,1367.5,2024-11-27 06:33,1.018,4.03795,catalogue positions there come from another observation,0.0,,,,,,,,False
-Pallas,71272,VAST_2004+06,VAST,887.5,2025-02-23 03:15,2.616,4.05367,used,1.0,0.263,20.5,9.5,,,,,False
-Pallas,76753,VAST_2004+06,VAST,887.5,2025-09-11 11:52,2.998,2.63173,no VAST DR1 table for this observation,,,,,,,,,False
-Pallas,78971,VAST_2028+00,VAST,887.5,2025-11-12 09:24,2.059,3.36864,no VAST DR1 table for this observation,,,,,,,,,False
-Pallas,83727,VAST_2347+00,VAST,887.5,2026-04-14 01:14,2.364,4.01256,no VAST DR1 table for this observation,,,,,,,,,False
-Pallas,88188,VAST_0126-06,VAST,887.5,2026-09-08 20:05,2.691,2.00389,no VAST DR1 table for this observation,,,,,,,,,False
-Hygiea,21410,RACS_0854+14,RACS,1367.5,2021-01-16 17:21,1.527,2.2587,used,1.0,0.235,10.5,7.2,,,,,False
-Hygiea,35633,RACS_1403-18,RACS,1655.5,2022-01-09 23:58,2.286,2.94952,used,0.69,0.152,7.3,10.9,,,,,False
-Hygiea,36402,RACS_1426-18,RACS,1655.5,2022-01-23 23:29,2.379,2.75078,used,0.93,0.195,7.2,9.3,,,,,False
-Hygiea,39255,RACS_1424-18,RACS,887.5,2022-04-11 17:21,2.222,1.8511,used,1.0,0.224,12.6,6.2,,,,,False
-Hygiea,40928,RACS_1403-18,RACS,1367.5,2022-05-25 13:31,1.605,1.8767,used,1.0,0.182,8.1,4.9,,,,,False
-Hygiea,61238,VAST_0012+06,VAST,887.5,2024-04-18 01:16,2.138,4.22347,used,1.0,0.249,16.0,9.6,,,,,False
-Hygiea,67771,RACS_0138+14,RACS,1367.5,2024-11-10 15:17,2.995,2.52109,catalogue positions there come from another observation,0.0,,,,,,,,False
-Hygiea,67834,RACS_0116+14,RACS,1367.5,2024-11-11 14:41,2.199,2.52753,catalogue positions there come from another observation,0.0,,,,,,,,False
-Hygiea,67835,RACS_0116+14,RACS,1367.5,2024-11-11 14:56,2.197,2.52761,catalogue positions there come from another observation,0.0,,,,,,,,False
-Hygiea,75532,RACS_0542+23,RACS,1367.5,2025-08-09 01:34,2.65,3.99908,catalogue positions there come from another observation,0.0,,,,,,,,False
+target,sbid,field,survey,freq_mhz,mid_utc,sep_deg,delta_au,catalogue_status,catalogue_rms_mjy,beam_arcsec,catalogue_peak_mjy,catalogue_snr,offset_arcsec,expected_snr
+Saturn,12449,RACS_2004-18A,RACS,887.5,2020-03-26 23:18,1.723,10.38256,no anonymous single-observation catalogue,,,,,,
+Saturn,22487,RACS_2026-18,RACS,1367.5,2021-02-06 03:11,1.473,10.94495,no anonymous single-observation catalogue,,,,,,
+Saturn,36301,RACS_2111-18,RACS,1655.5,2022-01-22 06:20,1.626,10.87528,no anonymous single-observation catalogue,,,,,,
+Saturn,37579,RACS_2116-14,RACS,1655.5,2022-02-23 03:27,2.715,10.8538,no anonymous single-observation catalogue,,,,,,
+Saturn,57247,RACS_2221-14,RACS,943.5,2024-01-13 07:57,2.718,10.44508,no anonymous single-observation catalogue,,,,,,
+Saturn,60010,VAST_2257-06,VAST,887.5,2024-03-14 03:50,2.853,10.68467,no anonymous single-observation catalogue,,,,,,
+Saturn,62905,VAST_2322-06,VAST,887.5,2024-06-14 22:41,0.201,9.54672,used,0.226,13.5,18.186,80.6,0.8,111.9
+Saturn,64700,VAST_2322-06,VAST,887.5,2024-08-12 16:49,1.384,8.76297,used,0.212,14.5,19.717,93.0,0.4,141.5
+Saturn,67579,VAST_2257-06,VAST,887.5,2024-11-06 13:12,2.568,9.14037,used,0.355,14.5,18.832,53.0,0.6,77.7
+Saturn,70023,VAST_2257-06,VAST,887.5,2025-01-02 08:19,2.475,10.04524,used,0.23,12.9,16.115,70.1,0.2,99.3
+Saturn,70660,RACS_2317-09,RACS,1367.5,2025-02-09 06:45,2.86,10.48169,no anonymous single-observation catalogue,,,,,,
+Saturn,70661,RACS_2317-04,RACS,1367.5,2025-02-09 07:01,1.882,10.48178,no anonymous single-observation catalogue,,,,,,
+Saturn,71151,VAST_2322-06,VAST,887.5,2025-02-21 04:43,0.468,10.55611,used,0.275,16.8,17.732,64.5,1.0,75.2
+Saturn,74557,VAST_0012+00,VAST,887.5,2025-06-26 20:56,1.788,9.4555,no anonymous single-observation catalogue,,,,,,
+Saturn,75506,RACS_2359+00,RACS,1367.5,2025-08-08 18:12,2.687,8.81889,no anonymous single-observation catalogue,,,,,,
+Saturn,78906,VAST_2347-06,VAST,887.5,2025-11-11 11:32,2.155,8.91815,no anonymous single-observation catalogue,,,,,,
+Saturn,83761,VAST_0037+00,VAST,887.5,2026-04-15 01:59,2.257,10.43565,no anonymous single-observation catalogue,,,,,,
+Saturn,89653,VAST_0037+00,VAST,887.5,2026-10-28 14:23,1.148,8.52193,no anonymous single-observation catalogue,,,,,,
+Mars,8546,RACS_0458+25A,RACS,887.5,2019-04-22 06:40,2.397,2.17865,no anonymous single-observation catalogue,,,,,,
+Mars,20701,RACS_0138+14,RACS,1367.5,2021-01-02 11:40,2.55,0.91205,no anonymous single-observation catalogue,,,,,,
+Mars,20769,RACS_0147+09,RACS,1367.5,2021-01-03 11:53,2.645,0.92125,no anonymous single-observation catalogue,,,,,,
+Mars,39605,RACS_2218-12,RACS,887.5,2022-04-18 23:48,0.819,1.69834,no anonymous single-observation catalogue,,,,,,
+Mars,40110,RACS_2257-06,RACS,887.5,2022-05-02 01:29,2.002,1.62284,no anonymous single-observation catalogue,,,,,,
+Mars,52285,VAST_1212+00,VAST,887.5,2023-08-30 05:17,1.572,2.48262,used,0.228,13.6,,,,5.6
+Mars,56151,VAST_1739-25,VAST,887.5,2023-12-28 04:09,1.769,2.43525,no anonymous single-observation catalogue,,,,,,
+Mars,56378,RACS_1731-23,RACS,943.5,2023-12-31 03:49,2.956,2.42635,no anonymous single-observation catalogue,,,,,,
+Mars,61235,VAST_2322-06,VAST,887.5,2024-04-18 00:29,1.258,2.02556,used,2.269,14.7,,,,0.8
+Mars,66930,RACS_0737+23,RACS,1367.5,2024-10-21 22:37,2.423,1.09253,no anonymous single-observation catalogue,,,,,,
+Mars,76146,VAST_1237-06,VAST,887.5,2025-08-23 07:13,2.682,2.22711,no anonymous single-observation catalogue,,,,,,
+Mars,76786,VAST_1326-06,VAST,887.5,2025-09-12 06:09,2.541,2.30296,no anonymous single-observation catalogue,,,,,,
+Vesta,8578,RACS_0037+00A,RACS,887.5,2019-04-26 03:35,2.253,3.26842,no anonymous single-observation catalogue,,,,,,
+Vesta,35703,RACS_1754-23,RACS,1655.5,2022-01-11 03:46,2.162,3.04263,no anonymous single-observation catalogue,,,,,,
+Vesta,36557,RACS_1833-18,RACS,1655.5,2022-01-27 03:15,2.879,2.96627,no anonymous single-observation catalogue,,,,,,
+Vesta,37155,RACS_1856-18,RACS,1655.5,2022-02-05 02:57,2.768,2.91416,no anonymous single-observation catalogue,,,,,,
+Vesta,39188,RACS_2056-18,RACS,887.5,2022-04-09 23:12,2.392,2.38394,no anonymous single-observation catalogue,,,,,,
+Vesta,39536,RACS_2122-18,RACS,887.5,2022-04-16 23:04,2.604,2.31254,no anonymous single-observation catalogue,,,,,,
+Vesta,55851,RACS_0548+18,RACS,943.5,2023-12-24 16:41,2.323,1.58358,no anonymous single-observation catalogue,,,,,,
+Vesta,57877,RACS_0519+23,RACS,943.5,2024-01-25 12:44,1.899,1.74198,no anonymous single-observation catalogue,,,,,,
+Vesta,66690,VAST_1147+06,VAST,887.5,2024-10-17 00:55,0.174,3.16804,used,0.203,16.0,,,,
+Vesta,67342,RACS_1210+04,RACS,1367.5,2024-10-31 02:31,0.984,3.05628,no anonymous single-observation catalogue,,,,,,
+Vesta,70446,RACS_1441-04,RACS,1367.5,2025-01-26 21:43,2.86,2.04868,no anonymous single-observation catalogue,,,,,,
+Vesta,71215,VAST_1506-06,VAST,887.5,2025-02-21 19:49,1.67,1.7191,used,0.264,17.6,,,,
+Vesta,75482,RACS_1505-14,RACS,1367.5,2025-08-08 09:39,2.61,1.90267,no anonymous single-observation catalogue,,,,,,
+Vesta,83980,VAST_2347-06,VAST,887.5,2026-04-27 00:16,2.38,2.91485,no anonymous single-observation catalogue,,,,,,
+Vesta,85706,VAST_0102+00,VAST,887.5,2026-06-22 00:29,0.651,2.40057,no anonymous single-observation catalogue,,,,,,
+Vesta,86110,VAST_0126+00,VAST,887.5,2026-06-30 23:34,2.817,2.30343,no anonymous single-observation catalogue,,,,,,
+Vesta,87139,VAST_0151+00,VAST,887.5,2026-07-31 20:37,2.279,1.96102,no anonymous single-observation catalogue,,,,,,
+Pallas,13770,RACS_1938+18A,RACS,887.5,2020-05-02 20:27,1.734,2.97846,no anonymous single-observation catalogue,,,,,,
+Pallas,21446,RACS_2046+00,RACS,1367.5,2021-01-17 06:14,1.074,4.28043,no anonymous single-observation catalogue,,,,,,
+Pallas,29578,RACS_2338+04,RACS,1367.5,2021-08-01 19:49,2.574,2.44016,no anonymous single-observation catalogue,,,,,,
+Pallas,36307,RACS_2338-09,RACS,1655.5,2022-01-22 08:30,2.14,3.40561,no anonymous single-observation catalogue,,,,,,
+Pallas,52281,VAST_1147+06,VAST,887.5,2023-08-30 04:24,1.882,3.2839,used,0.228,14.8,,,,
+Pallas,54297,VAST_1326+00,VAST,887.5,2023-10-28 01:56,1.737,3.39947,used,0.253,15.1,,,,
+Pallas,57920,RACS_1607+04,RACS,943.5,2024-01-26 00:52,2.938,2.8451,no anonymous single-observation catalogue,,,,,,
+Pallas,67208,VAST_1710+06,VAST,887.5,2024-10-28 05:28,0.686,3.80092,used,0.23,16.3,,,,
+Pallas,68568,RACS_1754+04,RACS,1367.5,2024-11-27 06:33,1.018,4.03795,no anonymous single-observation catalogue,,,,,,
+Pallas,71272,VAST_2004+06,VAST,887.5,2025-02-23 03:15,2.616,4.05367,used,0.272,20.5,,,,
+Pallas,76753,VAST_2004+06,VAST,887.5,2025-09-11 11:52,2.998,2.63173,no anonymous single-observation catalogue,,,,,,
+Pallas,78971,VAST_2028+00,VAST,887.5,2025-11-12 09:24,2.059,3.36864,no anonymous single-observation catalogue,,,,,,
+Pallas,83727,VAST_2347+00,VAST,887.5,2026-04-14 01:14,2.364,4.01256,no anonymous single-observation catalogue,,,,,,
+Pallas,88188,VAST_0126-06,VAST,887.5,2026-09-08 20:05,2.691,2.00389,no anonymous single-observation catalogue,,,,,,
+Hygiea,21410,RACS_0854+14,RACS,1367.5,2021-01-16 17:21,1.527,2.2587,no anonymous single-observation catalogue,,,,,,
+Hygiea,35633,RACS_1403-18,RACS,1655.5,2022-01-09 23:58,2.286,2.94952,no anonymous single-observation catalogue,,,,,,
+Hygiea,36402,RACS_1426-18,RACS,1655.5,2022-01-23 23:29,2.379,2.75078,no anonymous single-observation catalogue,,,,,,
+Hygiea,39255,RACS_1424-18,RACS,887.5,2022-04-11 17:21,2.222,1.8511,no anonymous single-observation catalogue,,,,,,
+Hygiea,40928,RACS_1403-18,RACS,1367.5,2022-05-25 13:31,1.605,1.8767,no anonymous single-observation catalogue,,,,,,
+Hygiea,61238,VAST_0012+06,VAST,887.5,2024-04-18 01:16,2.138,4.22347,used,0.247,16.0,,,,
+Hygiea,67771,RACS_0138+14,RACS,1367.5,2024-11-10 15:17,2.995,2.52109,no anonymous single-observation catalogue,,,,,,
+Hygiea,67834,RACS_0116+14,RACS,1367.5,2024-11-11 14:41,2.199,2.52753,no anonymous single-observation catalogue,,,,,,
+Hygiea,67835,RACS_0116+14,RACS,1367.5,2024-11-11 14:56,2.197,2.52761,no anonymous single-observation catalogue,,,,,,
+Hygiea,75532,RACS_0542+23,RACS,1367.5,2025-08-09 01:34,2.65,3.99908,no anonymous single-observation catalogue,,,,,,
