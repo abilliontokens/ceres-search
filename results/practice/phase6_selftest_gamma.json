@@ -1,0 +1,271 @@
+{
+ "item": "gamma",
+ "set": "practice",
+ "freeze_tag": null,
+ "point": {
+  "name": "Haulani (stand-in for Ahuna)",
+  "lat": 5.76,
+  "lon": 10.77
+ },
+ "phases": [
+  "CSHa",
+  "CSHb"
+ ],
+ "rows": [
+  5563,
+  5563
+ ],
+ "threshold_ts": 43.22,
+ "threshold_from": "results/practice/gamma.json",
+ "typical_sigma_a_cps": 0.58971,
+ "sigma_a_at_point_cps": 0.49926,
+ "fakes_per_amplitude": 200,
+ "note": "gamma.add_fake adds only the source's own Poisson counts to the measured counts, so every fake at this one position sees the same background; the fractions therefore step from 0 to 1 between amplitudes and hold for this position and these data, not for a fresh background",
+ "fakes": [
+  {
+   "amplitude_cps_at_385km": 0.58971,
+   "sigma_units": 1,
+   "recovered_fraction": 0.0,
+   "tier_a_fraction": 0.0,
+   "targeted_fraction": 0.0,
+   "median_amplitude_at_point": 0.54432,
+   "limit": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_tier_a": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_targeted": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   }
+  },
+  {
+   "amplitude_cps_at_385km": 1.17942,
+   "sigma_units": 2,
+   "recovered_fraction": 0.0,
+   "tier_a_fraction": 0.0,
+   "targeted_fraction": 0.0,
+   "median_amplitude_at_point": 1.13417,
+   "limit": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_tier_a": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_targeted": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   }
+  },
+  {
+   "amplitude_cps_at_385km": 1.76912,
+   "sigma_units": 3,
+   "recovered_fraction": 0.0,
+   "tier_a_fraction": 0.0,
+   "targeted_fraction": 1.0,
+   "median_amplitude_at_point": 1.7222,
+   "limit": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_tier_a": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_targeted": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   }
+  },
+  {
+   "amplitude_cps_at_385km": 2.35883,
+   "sigma_units": 4,
+   "recovered_fraction": 0.0,
+   "tier_a_fraction": 0.0,
+   "targeted_fraction": 1.0,
+   "median_amplitude_at_point": 2.31172,
+   "limit": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_tier_a": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_targeted": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   }
+  },
+  {
+   "amplitude_cps_at_385km": 2.94854,
+   "sigma_units": 5,
+   "recovered_fraction": 0.0,
+   "tier_a_fraction": 0.0,
+   "targeted_fraction": 1.0,
+   "median_amplitude_at_point": 2.89991,
+   "limit": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_tier_a": {
+    "found": 0,
+    "planted": 200,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": null,
+    "n_max_point": null,
+    "text": "not limited"
+   },
+   "limit_targeted": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   }
+  },
+  {
+   "amplitude_cps_at_385km": 4.12796,
+   "sigma_units": 7,
+   "recovered_fraction": 1.0,
+   "tier_a_fraction": 1.0,
+   "targeted_fraction": 1.0,
+   "median_amplitude_at_point": 4.07744,
+   "limit": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   },
+   "limit_tier_a": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   },
+   "limit_targeted": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   }
+  },
+  {
+   "amplitude_cps_at_385km": 5.89708,
+   "sigma_units": 10,
+   "recovered_fraction": 1.0,
+   "tier_a_fraction": 1.0,
+   "targeted_fraction": 1.0,
+   "median_amplitude_at_point": 5.84305,
+   "limit": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   },
+   "limit_tier_a": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   },
+   "limit_targeted": {
+    "found": 200,
+    "planted": 200,
+    "recall": 1.0,
+    "recall_low95": 0.9851,
+    "n_max": 3.05,
+    "n_max_point": 3.0,
+    "text": "fewer than 3.0"
+   }
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+fake_type,size,found,planted,recall,recall_low95,n_max,n_max_point,text,this_size_or_larger,ladder_average,area
+block,8,5,6,0.8333,0.4182,7.17,3.6,fewer than 7.2,fewer than 7.2,fewer than 4.1,practice_round1
+block,12,6,6,1.0,0.607,4.94,3.0,fewer than 4.9,fewer than 6.3,fewer than 4.0,practice_round1
+block,16,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3,practice_round1
+grid,10,7,8,0.875,0.5293,5.67,3.43,fewer than 5.7,fewer than 5.7,fewer than 4.1,practice_round1
+grid,18,8,8,1.0,0.6877,4.36,3.0,fewer than 4.4,fewer than 4.4,fewer than 4.4,practice_round1
+lshape,12,9,16,0.5625,0.3334,9.0,5.33,fewer than 9.0,fewer than 9.0,fewer than 9.0,practice_round1
+pad,8,3,8,0.375,0.1111,27.0,8.0,fewer than 27.0,fewer than 27.0,fewer than 16.9,practice_round1
+pad,12,3,8,0.375,0.1111,27.0,8.0,fewer than 27.0,fewer than 27.0,fewer than 27.0,practice_round1
+road,20,1,6,0.1667,0.0085,,18.0,not limited,not limited,fewer than 7.7,practice_round1
+road,60,5,6,0.8333,0.4182,7.17,3.6,fewer than 7.2,fewer than 7.2,fewer than 5.0,practice_round1
+road,150,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3,practice_round1
+block,8,5,6,0.8333,0.4182,7.17,3.6,fewer than 7.2,fewer than 7.2,fewer than 4.1,practice_round2
+block,12,6,6,1.0,0.607,4.94,3.0,fewer than 4.9,fewer than 6.3,fewer than 4.0,practice_round2
+block,16,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3,practice_round2
+grid,10,7,8,0.875,0.5293,5.67,3.43,fewer than 5.7,fewer than 5.7,fewer than 4.6,practice_round2
+grid,18,7,8,0.875,0.5293,5.67,3.43,fewer than 5.7,fewer than 5.7,fewer than 5.7,practice_round2
+lshape,12,9,16,0.5625,0.3334,9.0,5.33,fewer than 9.0,fewer than 9.0,fewer than 9.0,practice_round2
+pad,8,0,8,0.0,0.0,,,not limited,not limited,not limited,practice_round2
+pad,12,3,8,0.375,0.1111,27.0,8.0,fewer than 27.0,fewer than 27.0,fewer than 27.0,practice_round2
+road,20,0,6,0.0,0.0,,,not limited,not limited,fewer than 10.8,practice_round2
+road,60,5,6,0.8333,0.4182,7.17,3.6,fewer than 7.2,fewer than 12.1,fewer than 6.1,practice_round2
+road,150,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1,fewer than 12.1,fewer than 12.1,practice_round2
+block,12,20,20,1.0,0.8609,3.48,3.0,fewer than 3.5,fewer than 3.5,fewer than 3.5,haulani_dryrun

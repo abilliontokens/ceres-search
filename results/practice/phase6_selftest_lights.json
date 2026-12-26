@@ -1,0 +1,402 @@
+{
+ "item": "lights",
+ "set": "practice",
+ "freeze_tag": null,
+ "rule": "frozen: same DTM ground point in >= 2 frames both <= 60 m/px or >= 3 frames all <= 150 m/px, every pair matched (candidates.light_repeat); relaxed: any matched pair",
+ "records": 175,
+ "records_used": 175,
+ "frames_for_coverage": 91,
+ "planted_points": 400,
+ "points_detected_any_power": 394,
+ "coverage_source": "frame index (field of view, subsolar and spacecraft points, pixel size) plus candidates.night_rule on the HAMO DTM; no frame pixels read",
+ "areas": {
+  "practice": {
+   "planted_points": 400,
+   "covered_points": 0,
+   "covered_share": 0.0,
+   "covered_share_low95": 0.0,
+   "frozen_rule_at_covered_points": {
+    "1": {
+     "points": 0,
+     "found_points": 0,
+     "trial_clusters": 0,
+     "recall": null,
+     "recall_low95": null,
+     "n_max": null,
+     "text": "not measured (no points)"
+    },
+    "3": {
+     "points": 0,
+     "found_points": 0,
+     "trial_clusters": 0,
+     "recall": null,
+     "recall_low95": null,
+     "n_max": null,
+     "text": "not measured (no points)"
+    },
+    "10": {
+     "points": 0,
+     "found_points": 0,
+     "trial_clusters": 0,
+     "recall": null,
+     "recall_low95": null,
+     "n_max": null,
+     "text": "not measured (no points)"
+    },
+    "30": {
+     "points": 0,
+     "found_points": 0,
+     "trial_clusters": 0,
+     "recall": null,
+     "recall_low95": null,
+     "n_max": null,
+     "text": "not measured (no points)"
+    },
+    "100": {
+     "points": 0,
+     "found_points": 0,
+     "trial_clusters": 0,
+     "recall": null,
+     "recall_low95": null,
+     "n_max": null,
+     "text": "not measured (no points)"
+    },
+    "300": {
+     "points": 0,
+     "found_points": 0,
+     "trial_clusters": 0,
+     "recall": null,
+     "recall_low95": null,
+     "n_max": null,
+     "text": "not measured (no points)"
+    },
+    "1000": {
+     "points": 0,
+     "found_points": 0,
+     "trial_clusters": 0,
+     "recall": null,
+     "recall_low95": null,
+     "n_max": null,
+     "text": "not measured (no points)"
+    },
+    "3000": {
+     "points": 0,
+     "found_points": 0,
+     "trial_clusters": 0,
+     "recall": null,
+     "recall_low95": null,
+     "n_max": null,
+     "text": "not measured (no points)"
+    },
+    "10000": {
+     "points": 0,
+     "found_points": 0,
+     "trial_clusters": 0,
+     "recall": null,
+     "recall_low95": null,
+     "n_max": null,
+     "text": "not measured (no points)"
+    }
+   },
+   "frozen_rule_at_all_points": {
+    "1": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "3": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "10": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "30": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "100": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "300": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "1000": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "3000": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "10000": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    }
+   },
+   "relaxed_rule_at_all_points": {
+    "1": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "3": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "10": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "30": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "100": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 0,
+     "trial_clusters": 2
+    },
+    "300": {
+     "found": 0,
+     "planted": 2,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 19,
+     "trial_clusters": 2
+    },
+    "1000": {
+     "found": 1,
+     "planted": 2,
+     "recall": 0.5,
+     "recall_low95": 0.0253,
+     "n_max": null,
+     "n_max_point": 6.0,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 200,
+     "trial_clusters": 2
+    },
+    "3000": {
+     "found": 1,
+     "planted": 2,
+     "recall": 0.5,
+     "recall_low95": 0.0253,
+     "n_max": null,
+     "n_max_point": 6.0,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 312,
+     "trial_clusters": 2
+    },
+    "10000": {
+     "found": 1,
+     "planted": 2,
+     "recall": 0.5,
+     "recall_low95": 0.0253,
+     "n_max": null,
+     "n_max_point": 6.0,
+     "text": "not limited",
+     "fakes": 400,
+     "frames": 2,
+     "points": 400,
+     "found_points": 373,
+     "trial_clusters": 2
+    }
+   }
+  }
+ },
+ "frozen_rule_measurable": false,
+ "note": "no planted point is covered by 2 frames <= 60 m/px or 3 frames <= 150 m/px in this set, so the frozen Tier A rule cannot find any lamp here and its recall is not a measurement; the relaxed numbers are the practice reading (pre-registration section 6.8).",
+ "stream_check": {
+  "practice": {
+   "1": [
+    0,
+    0
+   ],
+   "3": [
+    0,
+    0
+   ],
+   "10": [
+    0,
+    0
+   ],
+   "30": [
+    0,
+    0
+   ],
+   "100": [
+    0,
+    0
+   ],
+   "300": [
+    19,
+    19
+   ],
+   "1000": [
+    200,
+    200
+   ],
+   "3000": [
+    312,
+    312
+   ],
+   "10000": [
+    373,
+    373
+   ]
+  },
+  "agree": true
+ }
+}
