@@ -448,6 +448,13 @@ def confirm_task(task: tuple) -> dict:
                 "pass_relief": relief_ok, "score": score, "pass_all": step and relief_ok, "series": series}
 
 
+def row_px_km2(area: str, factor: int, lines) -> np.ndarray:
+    """Ground area of one reduced pixel in each of the given reduced lines."""
+    g = grid_of(area)
+    lat, _ = g.to_latlon(np.asarray(lines) * factor + (factor - 1) / 2, 0.0)
+    return np.cos(np.radians(lat)) * (factor * g.m_per_px / 1000.0) ** 2
+
+
 def change_task(task: tuple) -> tuple[list[dict], list[dict], set]:
     """(blobs, one row per pair, coverage cells with a measured change value) for a batch of pairs."""
     area, pairs = task
@@ -459,9 +466,10 @@ def change_task(task: tuple) -> tuple[list[dict], list[dict], set]:
         second, before, left = align(first, window(area, late, *w), early["factor"])
         z = change_map(first, second) if left <= RESID_MAX else np.full((1, 1), np.nan)
         found = blobs(np.abs(z) >= CHANGE_Z, z)
+        valid = np.isfinite(z).sum(1)
         info.append({"early": early["product"], "late": late["product"], "factor": early["factor"],
-                     "offset_before_px": before, "offset_after_px": left,
-                     "valid_px": int(np.isfinite(z).sum()), "blobs": len(found)})
+                     "offset_before_px": before, "offset_after_px": left, "valid_px": int(valid.sum()),
+                     "km2": float(valid @ row_px_km2(area, early["factor"], w[0] + np.arange(len(valid)))), "blobs": len(found)})
         out += [c | {"line": c["line"] + w[0], "samp": c["samp"] + w[2], "factor": early["factor"],
                      "early": early["product"], "late": late["product"]} for c in found]
         n = COVER_PX // early["factor"]
@@ -494,7 +502,7 @@ def run_change(area: str) -> tuple[pd.DataFrame, dict]:
     hits = pd.DataFrame([h for p in parts for h in p[0]],
                         columns=["line", "samp", "npix", "peak_z", "factor", "early", "late"])
     info = pd.DataFrame([i for p in parts for i in p[1]], columns=["early", "late", "factor", "offset_before_px",
-                                                                   "offset_after_px", "valid_px", "blobs"])
+                                                                   "offset_after_px", "valid_px", "km2", "blobs"])
     info.to_csv(CACHE / area / "change_pairs.csv", index=False)
     places = merge_places(hits)
     print(len(hits), "blobs at", len(places), "places; checking each in further frames", flush=True)
@@ -526,6 +534,7 @@ def run_change(area: str) -> tuple[pd.DataFrame, dict]:
                                            for f, g in measured.groupby("factor")["offset_before_px"]},
             "share_of_grid_searched": round(len(cells) / np.prod([s / COVER_PX for s in grid.shape]), 3),
             "searched_km2": round(float(np.cos(np.radians(cell_lat)).sum()) * (COVER_PX * grid.m_per_px / 1000.0) ** 2, 1),
+            "exposure_km2": round(float(info["km2"].sum()), 1),
             "share_of_grid_on_slope_breaks": round(float(breaks.mean()), 3),
             "blobs_per_pair_median": float(used["blobs"].median()) if len(used) else None,
             "blobs": len(hits), "places": len(places), "status": places["status"].value_counts().to_dict(),
@@ -678,8 +687,9 @@ def raw_verify_task(task: tuple) -> list[dict]:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def glint_task(task: tuple) -> tuple[list[dict], tuple[int, int]]:
-    """(excess blobs, (pixels seen at all, pixels seen in >= 5 frames)) for one block."""
+def glint_task(task: tuple) -> tuple[list[dict], tuple[int, int, float, float]]:
+    """(excess blobs, (pixels seen at all, pixels seen in >= 5 frames, km2 of the latter once, and once
+    per frame that sees them)) for one block."""
     area, factor, rows, (l0, l1, s0, s1) = task
     wait_for_memory()
     frames = [window(area, r, l0, l1, s0, s1) for r in rows]
@@ -687,7 +697,9 @@ def glint_task(task: tuple) -> tuple[list[dict], tuple[int, int]]:
     hits = [c | {"line": c["line"] + l0, "samp": c["samp"] + s0, "factor": factor, "product": r["product"],
                  "n_frames": len(rows)}
             for r, found in zip(rows, glint_stack(frames)) for c in found]
-    return hits, (int((seen > 0).sum()), int((seen >= 5).sum()))
+    px = row_px_km2(area, factor, np.arange(l0, l1))
+    deep = np.where(seen >= 5, seen, 0)
+    return hits, (int((seen > 0).sum()), int((deep > 0).sum()), float((deep > 0).sum(1) @ px), float(deep.sum(1) @ px))
 
 
 def other_excess(w: dict, npix: int) -> float:
@@ -796,15 +808,13 @@ def run_glint(area: str) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
     out = pd.DataFrame(done, columns=["line", "samp", "npix", "peak_z", "factor", "product", "n_frames",
                                       "raw", "centre_frac", "fwhm", "det_line", "det_samp"])
     places = glint_spots(area, out, df[df["filter"] == 1].to_dict("records"))
-    km2 = {f: 0.0 for f in cover}
-    for (_, f, _, box), p in zip(tasks, parts):
-        lat, _ = grid.to_latlon((box[0] + box[1]) / 2 * f, 0.0)
-        km2[f] += p[1][1] * (f * grid.m_per_px / 1000.0) ** 2 * math.cos(math.radians(float(lat)))
+    km2, exposure = ({f: sum(p[1][i] for t, p in zip(tasks, parts) if t[1] == f) for f in cover} for i in (2, 3))
     repeat = places[places["pass_repeat"].astype(bool)]
     quiet = repeat[repeat["pass_background"].astype(bool)]
     flow = {"clear_frames": int((df["filter"] == 1).sum()), "blocks": len(tasks),
             "px_seen_and_px_in_5_frames_by_factor": cover,
             "searched_km2_by_factor": {f: round(v, 1) for f, v in km2.items()}, "searched_km2": round(max(km2.values()), 1),
+            "exposure_km2": round(sum(exposure.values()), 1),
             "excess_blobs": len(out), "frames_with_compact_blobs": len(by_frame), "frames_over_raw_limit": over,
             "raw": out["raw"].str.slice(0, 60).value_counts().to_dict(),
             "spots_with_a_point_source": len(places), "1_point_like_in_2_frames": len(repeat),
