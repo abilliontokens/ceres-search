@@ -11,14 +11,11 @@ from lights import (BAND_NM, DTM, PSF_SIGMA, clustered_limit, detect, lamp_radia
 needs_dtm = pytest.mark.skipif(not DTM.exists(), reason="HAMO DTM not downloaded")
 
 
-def test_fakes_of_one_frame_count_as_one_cluster():
+def test_fakes_of_one_frame_count_as_one_trial():
     frames = np.repeat(np.arange(10), 10)
-    # whole frames found or missed: ten fakes per frame carry the information of about one
-    together = clustered_limit(frames < 5, frames)
-    assert together["planted"] <= 12 and together["found"] == together["planted"] // 2
-    # half of every frame found: frames agree, so all 100 fakes count
-    spread = clustered_limit(np.tile(np.arange(10) % 2 == 0, 10), frames)
-    assert spread["planted"] == 100 and spread["found"] == 50
+    lim = clustered_limit(frames < 5, frames)  # 50 of 100 fakes, in 10 frames
+    assert (lim["found"], lim["planted"], lim["fakes"]) == (5, 10, 100)
+    assert clustered_limit(np.ones(100, bool), frames)["planted"] == 10
 
 
 @needs_dtm

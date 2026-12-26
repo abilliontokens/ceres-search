@@ -520,11 +520,10 @@ def summary(records: list[dict], hot: dict[str, set[int]]) -> tuple[dict, pd.Dat
 
 
 def clustered_limit(found, cluster) -> dict:
-    """limits.limit with the fakes of one frame (or cube) counted as a cluster. Fakes of one frame share its
-    noise level, exposure and smear, so they are not independent trials: the planted count is cut to the
-    effective sample size N / design effect, with the design effect from the spread of the per-frame found
-    fractions (cluster-robust variance over binomial variance, at least 1). When every fake or none is found
-    the spread says nothing, and the number of frames is used."""
+    """limits.limit with each frame (or cube) as one trial. Fakes of one frame share its noise level, exposure,
+    smear and fit, so they are not independent trials, and a binomial bound over all fakes would be too narrow
+    when recall differs between frames. The frame-level bound uses planted = number of frames and found = the
+    pooled recall times that number (rounded down)."""
     g = pd.DataFrame({"found": np.asarray(found, bool), "c": np.asarray(cluster)}).groupby("c")["found"]
     return cluster_limit(g.sum().to_numpy(float), g.size().to_numpy(float))
 
@@ -532,15 +531,8 @@ def clustered_limit(found, cluster) -> dict:
 def cluster_limit(f_c: np.ndarray, n_c: np.ndarray) -> dict:
     """clustered_limit from per-cluster found and planted counts (found may be fractional)."""
     f_c, n_c = np.asarray(f_c, float), np.asarray(n_c, float)
-    n, k = n_c.sum(), len(n_c)
-    p = f_c.sum() / n
-    if p <= 0.0 or p >= 1.0 or k < 2:
-        n_eff = float(k)
-    else:
-        v_cluster = k / (k - 1) * ((f_c - p * n_c) ** 2).sum() / n**2
-        n_eff = n / max(1.0, v_cluster / (p * (1 - p) / n))
-    planted = max(1, int(np.floor(min(n, n_eff))))
-    return limit(int(np.floor(p * planted + 1e-9)), planted) | {"fakes": int(n), "frames": k}
+    k, p = len(n_c), f_c.sum() / n_c.sum()
+    return limit(int(np.floor(p * k + 1e-9)), k) | {"fakes": int(n_c.sum()), "frames": k}
 
 
 def report(open_main: bool) -> dict:
