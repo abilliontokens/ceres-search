@@ -3,7 +3,7 @@
 Counts in 0.5 to 2.7 MeV (L1B channels 56..303 at 8.9 keV per channel) of each BGO spectrum
 are joined to the pointing table on SCLK and fitted with
     counts ~ Poisson(LIVE_TIME * (exp(X beta) + a * m(t)))
-X: constant, sphere solid angle f(DIST), triples rate, spherical harmonics to degree 4 of the
+X: constant, sphere solid angle f(DIST), triples rate, instrument setting, spherical harmonics to degree 4 of the
 sub-spacecraft point and a piecewise-linear time term (knot every KNOT_DAYS; needed for
 chi2/dof <= 1.5). m(t) = (385 km / range to surface point s)^2 while s is above the
 spacecraft's horizon, else 0, so a is counts/s at 385 km straight overhead.
@@ -33,7 +33,7 @@ L1B = DATA / "grand" / "l1b" / "DWNCGRD_1B" / "DATA"
 TPE_MAP = DATA / "grand" / "l2" / "DWNCGRD_2" / "DATA" / "HYDROGEN" / "GRD_TPE_NEUTRON_COUNTS_MAP.TAB"
 CHANNELS = (56, 304)  # 0.5 to 2.7 MeV, half-open
 KNOT_DAYS = 2.0
-MIN_LIVE_S = 300.0  # nominal accumulation is about 400 s
+MIN_LIVE_FRACTION = 0.75  # of the phase median (about 400 s in HAMO, 121 s in LAMO)
 TRIPLES_SIGMA = 6.0  # solar particle events and power cycles: distance from the 1-day median
 STEP_DEG = 2.0
 SHUFFLES = 200
@@ -72,12 +72,12 @@ def read_counts(phase: str) -> pd.DataFrame:
 def clean(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """Documented row cuts, each counted. df must be in time order."""
     flow = {"rows": len(df)}
-    df = df[(df.LIVE_TIME >= MIN_LIVE_S) & (df.TRIPLES_RATE > 0)]
+    usual = df.LIVE_TIME[df.LIVE_TIME > 0].median()
+    df = df[(df.LIVE_TIME >= MIN_LIVE_FRACTION * usual) & (df.TRIPLES_RATE > 0)]
     flow["missing_or_short_live_time"] = flow["rows"] - len(df)
     n = len(df)
-    mode = df.INSTR_CONFIG.mode().iloc[0]
-    df = df[df.INSTR_CONFIG == mode]
-    flow["other_instrument_mode"] = n - len(df)
+    df = df[df.INSTR_CONFIG > 0]  # 0: instrument not configured for science
+    flow["not_configured"] = n - len(df)
     n = len(df)
     day = max(3, int(86400 / np.median(np.diff(df.ET_MID))) | 1)
     dev = df.TRIPLES_RATE - df.TRIPLES_RATE.rolling(day, center=True, min_periods=1).median()
@@ -131,7 +131,9 @@ def make_phase(name: str, df: pd.DataFrame) -> Phase:
     knots = np.arange(KNOT_DAYS, days[-1], KNOT_DAYS)
     hinges = [np.maximum(0.0, days - k) / KNOT_DAYS for k in knots]
     trip = df.TRIPLES_RATE.to_numpy(float)
-    moving = np.column_stack([trip / np.median(trip) - 1, days / KNOT_DAYS, *hinges])
+    # other high-voltage settings than the most common one get their own level
+    modes = [(df.INSTR_CONFIG == c).to_numpy(float) for c in df.INSTR_CONFIG.value_counts().index[1:]]
+    moving = np.column_stack([trip / np.median(trip) - 1, days / KNOT_DAYS, *hinges, *modes])
     omega = solid_angle(df.DIST.to_numpy())
     fixed = np.column_stack([np.ones(len(df)), omega - omega.mean(), sh4(df.LAT, df.LON)])
     return Phase(name, df.counts.to_numpy(float), df.LIVE_TIME.to_numpy(float), moving, fixed,

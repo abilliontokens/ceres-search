@@ -21,7 +21,7 @@ def _orbit(n=4000, seed=1):
     live = np.full(n, 180.0)
     df = pd.DataFrame({"ET_MID": t, "LIVE_TIME": live, "TRIPLES_RATE": trip, "LAT": lat,
                        "LON": (lon + 180) % 360 - 180, "DIST": 855.0 + 10 * np.sin(2 * u),
-                       "counts": rng.poisson(live * 40.0 * trip / 115.0)})
+                       "counts": rng.poisson(live * 40.0 * trip / 115.0), "INSTR_CONFIG": 4})
     return gamma.make_phase("T", df)
 
 
