@@ -1,193 +1,292 @@
-"""Blind review contact sheets and reviewer merge (plan 3.6).
+"""Blind review contact sheets, blind keys and reviewer merge (plan 3.6, 7).
 
 Usage:
-    python src/sheets.py practice [--out review/sheets/practice] [--key data/review_keys/practice_key.csv]
-    python src/sheets.py merge --key data/review_keys/practice_key.csv --reviews review/r1/,review/r2/
+    python src/sheets.py practice                       # 160 practice tiles + 80 fakes
+    python src/sheets.py review --area global|region|ahuna|occator --open-main
+    python src/sheets.py merge --key data/review_keys/practice.csv --reviews review/r1,review/r2
 
-Sheets hold 16 tiles as a 4 x 4 grid of 256 px panels in a 1024 x 1024 PNG, each with a
-1-99% stretch, a random 6-character ID and a 1 km scale bar, north up, no scores. The key
-mapping blind IDs to tiles/fakes is written to data/review_keys/, never next to the sheets.
-Two-panel Ahuna-box sheets (8 tiles, DLR mosaic | best single frame) use data/proj/<area>.
+Sheets: 16 tiles as 4 x 4 panels of 256 px (1024 x 1024 PNG), north up, 1-99% stretch,
+random 6-character ID, 1 km bar, no scores, written to review/sheets/<set>/. The Ahuna box
+uses 8 tiles per sheet with two panels each (DLR mosaic | single frame). The key (ID ->
+tile or fake) goes to data/review_keys/<set>.csv, never next to the sheets.
+Reviewer CSVs have columns tile_id,class,confidence,note where tile_id is the printed ID.
 """
 from __future__ import annotations
 
 import argparse
+import secrets
 import string
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
-from detect import stretch01
-from pds import ROOT
+from detect import DETECTORS, stretch01
+from fakes import fake_combos, long_side_px, render_fake, seed_for
+from pds import DATA, ROOT
+from tiles import REGIONAL_PX, Maps, get_tile
 
-SHEETS_PER = 16
+SHEET_ROOT = ROOT / "review" / "sheets"
+KEY_DIR = DATA / "review_keys"
+FAKE_TYPES = ("block", "pad", "road", "grid", "lshape")
 ALPHABET = string.ascii_uppercase + string.digits
 
 
-def random_ids(n: int, seed: int = 26, length: int = 6) -> list[str]:
-    rng = np.random.default_rng(seed)
-    seen = set()
-    out = []
-    while len(out) < n:
-        s = "".join(rng.choice(list(ALPHABET), size=length))
-        if s not in seen:
-            seen.add(s)
-            out.append(s)
-    return out
-
-
-def panel_image(arr: np.ndarray, m_per_px: float, size: int = 256) -> Image.Image:
-    a = stretch01(arr)
-    img = Image.fromarray((a * 255).astype(np.uint8), mode="L").resize((size, size), Image.BILINEAR).convert("RGB")
+def panel(arr: np.ndarray, m_per_px: float, label: str) -> Image.Image:
+    a = (stretch01(arr) * 255).astype(np.uint8)
+    a[~np.isfinite(arr)] = 0
+    img = Image.fromarray(a).resize((256, 256), Image.BILINEAR if arr.shape[0] > 256 else Image.BICUBIC).convert("RGB")
     d = ImageDraw.Draw(img)
-    bar = int(round(1000.0 / m_per_px * size / arr.shape[1])) if arr.shape[1] else 28
-    bar = max(4, min(bar, size - 8))
-    d.rectangle([4, size - 12, 4 + bar, size - 8], fill=(255, 255, 255))
+    bar = int(round(1000.0 / m_per_px * 256 / arr.shape[1]))
+    d.rectangle([8, 242, 8 + bar, 246], fill=(255, 255, 255), outline=(0, 0, 0))
+    font = ImageFont.load_default(size=18)
+    d.rectangle([0, 0, d.textlength(label, font=font) + 8, 22], fill=(0, 0, 0))
+    d.text((4, 2), label, fill=(255, 255, 0), font=font)
+    d.rectangle([0, 0, 255, 255], outline=(255, 0, 0))
     return img
 
 
-def make_sheets(items: list[dict], outdir: Path, key_path: Path, seed: int = 26) -> pd.DataFrame:
-    """items: dicts with tile_id, kind (real/fake), fake info, image (ndarray), m_per_px."""
-    outdir.mkdir(parents=True, exist_ok=True)
-    key_path.parent.mkdir(parents=True, exist_ok=True)
-    ids = random_ids(len(items), seed=seed)
+def make_sheets(items: list[dict], name: str) -> pd.DataFrame:
+    """items: dicts with images (1 or 2 arrays), m_per_px and key fields. Shuffled, then IDs assigned."""
+    two = len(items[0]["images"]) == 2
+    per, cols = (8, 2) if two else (16, 4)
+    out = SHEET_ROOT / name
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("sheet*.png"):
+        old.unlink()
+    secrets.SystemRandom().shuffle(items)
+    ids: set[str] = set()
+    while len(ids) < len(items):
+        ids.add("".join(secrets.choice(ALPHABET) for _ in range(6)))
     rows = []
-    for s in range(0, len(items), SHEETS_PER):
-        sheet = Image.new("RGB", (1024, 1024), (0, 0, 0))
-        sheet_no = s // SHEETS_PER + 1
-        for j, item in enumerate(items[s:s + SHEETS_PER]):
-            r, c = divmod(j, 4)
-            pan = panel_image(item["image"], float(item["m_per_px"]))
-            sheet.paste(pan, (c * 256, r * 256))
-            rows.append({"blind_id": ids[s + j], "sheet": f"sheet{sheet_no:03d}.png",
-                         "tile_id": item["tile_id"], "kind": item["kind"],
-                         "fake_type": item.get("fake_type", ""), "fake_size": item.get("fake_size", ""),
-                         "fake_contrast": item.get("fake_contrast", ""), "area": item.get("area", "")})
-        sheet.save(outdir / f"sheet{sheet_no:03d}.png")
+    for s in range(0, len(items), per):
+        sheet = Image.new("RGB", (1024, 1024))
+        sheet_name = f"sheet{s // per + 1:03d}.png"
+        for j, (item, bid) in enumerate(zip(items[s:s + per], sorted(ids)[s:s + per])):
+            r, c = divmod(j, cols)
+            for k, img in enumerate(item["images"]):
+                sheet.paste(panel(img, item["m_per_px"], bid), ((c * len(item["images"]) + k) * 256, r * 256))
+            rows.append({"blind_id": bid, "sheet": sheet_name,
+                         **{k: v for k, v in item.items() if k not in ("images", "m_per_px")}})
+        sheet.save(out / sheet_name)
     key = pd.DataFrame(rows)
-    key.to_csv(key_path, index=False)
+    KEY_DIR.mkdir(parents=True, exist_ok=True)
+    key.to_csv(KEY_DIR / f"{name}.csv", index=False)
     return key
 
 
-def make_box_sheets(items: list[dict], outdir: Path, key_rows: list[dict], seed: int = 27) -> pd.DataFrame:
-    """8 tiles per sheet, two 256 px panels each (DLR mosaic | single frame), 2 x 4 layout."""
-    outdir.mkdir(parents=True, exist_ok=True)
-    ids = random_ids(len(items), seed=seed)
-    rows = []
-    for s in range(0, len(items), 8):
-        sheet = Image.new("RGB", (1024, 1024), (0, 0, 0))
-        sheet_no = s // 8 + 1
-        for j, item in enumerate(items[s:s + 8]):
-            row, col = divmod(j, 2)
-            x0, y0 = col * 512, row * 256
-            for k, key_img in enumerate(("dlr", "frame")):
-                pan = panel_image(item[key_img], float(item["m_per_px"]))
-                sheet.paste(pan, (x0 + k * 256, y0))
-            rows.append({"blind_id": ids[s + j], "sheet": f"boxsheet{sheet_no:03d}.png",
-                         "tile_id": item["tile_id"], "kind": item.get("kind", "real"),
-                         "fake_type": item.get("fake_type", ""), "fake_size": item.get("fake_size", ""),
-                         "fake_contrast": item.get("fake_contrast", ""), "area": item.get("area", "")})
-        sheet.save(outdir / f"boxsheet{sheet_no:03d}.png")
-    return pd.DataFrame(rows)
+def _fake_item(row: dict, combo: dict, images: list[np.ndarray], suns: list[tuple[float, float]]) -> dict:
+    seed = seed_for(row["tile_id"], combo)
+    return {"images": [render_fake(img, combo, az, el, row["m_per_px"], seed) for img, (az, el) in zip(images, suns)],
+            "m_per_px": row["m_per_px"], "tile_id": row["tile_id"], "kind": "fake", "pick": "fake",
+            "fake_type": combo["type"], "fake_size": combo["size"], "fake_long_side": long_side_px(combo),
+            "fake_contrast": combo["contrast"]}
 
 
-def merge_reviews(key_path: Path, review_csvs: list[Path]) -> tuple[pd.DataFrame, dict]:
-    key = pd.read_csv(key_path)
-    frames = []
-    for p in review_csvs:
-        r = pd.read_csv(p)
-        r["reviewer"] = Path(p).parent.name or Path(p).stem
-        frames.append(r)
-    lab = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-    merged = lab.merge(key, on="blind_id", how="left", suffixes=("", "_key"))
-    summary = {}
-    for rev, g in merged.groupby("reviewer"):
-        reals = g[g["kind"] == "real"]
-        fakes = g[g["kind"] == "fake"]
-        big = fakes[pd.to_numeric(fakes.get("fake_size", pd.Series(dtype=float)), errors="coerce") >= 8] \
-            if "fake_size" in fakes else fakes
-        summary[str(rev)] = {
-            "n_labelled": int(len(g)),
-            "false_alarm_rate_real": float((reals["class"] == "artificial-looking").mean()) if len(reals) else None,
-            "fake_recall_all": float((fakes["class"] == "artificial-looking").mean()) if len(fakes) else None,
-            "fake_recall_ge8px": float((big["class"] == "artificial-looking").mean()) if len(big) else None,
-        }
-    return merged, summary
+def _combos_for(type_: str, recall: pd.DataFrame | None) -> list[dict]:
+    """Practice: every size with long side >= 8 px at +-30%. Main: the smallest size of the type with
+    >= 90% detector recall at +-30% (largest size if none reaches it)."""
+    combos = [c for c in fake_combos() if c["type"] == type_ and abs(c["contrast"]) == 0.3]
+    if recall is None:
+        return [c for c in combos if long_side_px(c) >= 8]
+    r = recall[(recall["type"] == type_) & (recall["contrast"].abs() == 0.3)]
+    by_size = r.groupby("long_side")["recall_any"].mean()
+    good = by_size[by_size >= 0.9]
+    size = int(good.index.min() if len(good) else by_size.index.max())
+    return [c for c in combos if long_side_px(c) == size]
 
 
-def build_practice_set(outdir: Path, key_path: Path, n_top: int = 80, n_random: int = 80, n_fakes: int = 80,
-                       seed: int = 26) -> pd.DataFrame:
-    from fakes import combo_label, fake_combos, render_fake
-    from run_structures import area_table, ensure_sun
-    from tiles import get_tile, open_products, load_table
+def _fake_plan(rows: list[dict], n: int, recall: pd.DataFrame | None, rng) -> list[tuple[dict, dict]]:
+    """n (tile row, combo) pairs, types equally often, on distinct tiles."""
+    base = rng.choice(len(rows), size=n, replace=n > len(rows))
+    plan = []
+    for k, i in enumerate(base):
+        options = _combos_for(FAKE_TYPES[k % 5], recall)
+        plan.append((rows[i], options[(k // 5) % len(options)]))
+    return plan
 
-    scores = pd.read_csv(ROOT / "results" / "practice" / "practice_scores.csv")
-    for c in ("d1_z", "d2_z", "d3_z"):
-        if c not in scores:
-            scores[c] = 0.0
-    scores["max_z"] = scores[["d1_z", "d2_z", "d3_z"]].max(axis=1)
-    top = scores.nlargest(n_top, "max_z")
-    rest = scores.drop(top.index)
-    rnd = rest.sample(n=min(n_random, len(rest)), random_state=seed)
-    chosen = pd.concat([top, rnd], ignore_index=True)
-    table = load_table("global").set_index("tile_id")
-    prods = open_products(("global",))
-    items = []
-    for r in chosen.itertuples():
-        trow = table.loc[r.tile_id]
-        img = get_tile(trow, prods)
-        items.append({"tile_id": r.tile_id, "kind": "real", "image": img,
-                      "m_per_px": float(r.m_per_px), "area": "practice"})
-    # fakes: long side >= 8 px at +-30%, cycled over combos and base tiles
-    combos = [c for c in fake_combos()
-              if c.get("size", 0) >= 8 and abs(c.get("contrast", 0) or 0) == 0.3 and c["type"] != "glint"]
-    sun_df = ensure_sun(load_table("global").query("practice").reset_index(drop=True), "practice")
-    sun = sun_df.set_index("tile_id")
+
+def build_practice(seed: int = 26) -> pd.DataFrame:
+    from run_structures import real_scores
+
+    s = real_scores("practice")
+    s = s[s["missing_frac"] < 0.5]
+    s["max_z"] = s[[d + "_z" for d in DETECTORS]].max(axis=1)
+    top = s.nlargest(80, "max_z")
+    rest = s.drop(top.index)
+    random = rest.sample(80, random_state=seed)
+    other = rest.drop(random.index).to_dict("records")
+    maps = Maps()
+    items = [{"images": [get_tile(r, maps)], "m_per_px": r["m_per_px"], "tile_id": r["tile_id"], "kind": "real",
+              "pick": pick} for pick, part in (("top", top), ("random", random)) for r in part.to_dict("records")]
+    for row, combo in _fake_plan(other, 80, None, np.random.default_rng(seed)):
+        items.append(_fake_item(row, combo, [get_tile(row, maps)], [(row["sun_az"], row["sun_el"])]))
+    return make_sheets(items, "practice")
+
+
+# ---------------------------------------------------------------- Ahuna-box second panel
+
+def frame_crops(area: str, rows: list[dict]) -> dict:
+    """tile_id -> (frame crop on the tile's grid window, (sun azimuth, elevation)) for the frame <= 40 m/px
+    covering >= 90% of the tile whose sun azimuth differs most from the mosaic's. Tiles without one are absent."""
+    from frames import index
+
+    proj = DATA / "proj" / area
+    frames = pd.read_csv(proj / "index.csv")
+    frames = frames[(frames["status"] == "ok") & (frames["filter"] == 1) & (frames["m_px"] <= 40)]
+    geom = index().drop_duplicates("product").set_index("product")
+    best: dict[str, tuple[float, np.ndarray, tuple[float, float]]] = {}
+    for f in frames.to_dict("records"):
+        sun_lat, sun_lon = geom.loc[f["product"], ["sun_lat", "sun_lon"]]
+        l0, s0, h, w = int(f["line0"]), int(f["samp0"]), int(f["h"]), int(f["w"])
+        hit = [r for r in rows if r["line0"] < l0 + h and r["line0"] + REGIONAL_PX > l0
+               and r["samp0"] < s0 + w and r["samp0"] + REGIONAL_PX > s0]
+        if not hit:
+            continue
+        with np.load(proj / f"{f['product']}.npz") as z:
+            dn = z["dn"]
+        for r in hit:
+            crop = np.full((REGIONAL_PX, REGIONAL_PX), np.nan, np.float32)
+            y0, x0 = int(r["line0"]) - l0, int(r["samp0"]) - s0
+            ys, xs = slice(max(y0, 0), min(y0 + REGIONAL_PX, h)), slice(max(x0, 0), min(x0 + REGIONAL_PX, w))
+            crop[ys.start - y0:ys.stop - y0, xs.start - x0:xs.stop - x0] = dn[ys, xs]
+            if np.isfinite(crop).mean() < 0.9:
+                continue
+            la, lb = np.radians(r["lat_c"]), np.radians(sun_lat)
+            dlon = np.radians(sun_lon - r["lon_c"])
+            az = np.degrees(np.arctan2(np.sin(dlon) * np.cos(lb),
+                                       np.cos(la) * np.sin(lb) - np.sin(la) * np.cos(lb) * np.cos(dlon))) % 360.0
+            el = np.degrees(np.arcsin(np.sin(la) * np.sin(lb) + np.cos(la) * np.cos(lb) * np.cos(dlon)))
+            diff = abs((az - r["sun_az"] + 180.0) % 360.0 - 180.0)
+            if r["tile_id"] not in best or diff > best[r["tile_id"]][0]:
+                best[r["tile_id"]] = (diff, crop, (float(az), float(el)))
+    return {k: (v[1], v[2]) for k, v in best.items()}
+
+
+# ---------------------------------------------------------------- main review sets (Phase 7)
+
+def build_review(area: str, seed: int = 26) -> pd.DataFrame:
+    from run_structures import RESULTS, area_table, real_scores
+
+    real = real_scores(area)
+    if area == "occator":
+        real = real.merge(area_table("occator")[["tile_id", "line0", "samp0"]], on="tile_id")
+    if area == "ahuna":
+        real = real.merge(area_table("ahuna")[["tile_id", "line0", "samp0"]], on="tile_id")
+    recall = pd.read_csv(RESULTS / "fakes" / f"structures_recall_{area if area != 'occator' else 'ahuna'}.csv")
     rng = np.random.default_rng(seed)
-    base_ids = list(chosen["tile_id"])
-    for k in range(n_fakes):
-        combo = combos[k % len(combos)]
-        tid = base_ids[int(rng.integers(0, len(base_ids)))]
-        trow = table.loc[tid]
-        img = get_tile(trow, prods)
-        srow = sun.loc[tid] if tid in sun.index else trow
-        az = float(srow["sun_az"]) if "sun_az" in srow and np.isfinite(srow["sun_az"]) else 0.0
-        el = float(srow["sun_el"]) if "sun_el" in srow and np.isfinite(srow["sun_el"]) else 45.0
-        fake_img = render_fake(img, combo, az, el, float(trow["m_per_px"]))
-        items.append({"tile_id": tid, "kind": "fake", "image": fake_img, "m_per_px": float(trow["m_per_px"]),
-                      "area": "practice", "fake_type": combo["type"], "fake_size": combo["size"],
-                      "fake_contrast": combo["contrast"]})
-    rng.shuffle(items)
-    return make_sheets(items, outdir, key_path, seed=seed)
+    maps = Maps()
+    sub = real[real["area"] == "region"] if area == "region" else real
+    sub = sub[sub["missing_frac"] < 0.5]
+    budget = {"global": (300, 300, 150), "region": (150, 100, 60), "occator": (100, 50, 30), "ahuna": (0, 0, 75)}
+    n_top, n_random, n_fake = budget[area]
+    if area == "ahuna":
+        picks = sub.assign(pick="all")
+    else:
+        exclude = set()
+        if area == "region":
+            exclude = set(pd.read_csv(KEY_DIR / "global.csv").query("kind == 'real'")["tile_id"])
+        cand = sub[~sub["tile_id"].isin(exclude)]
+        top_ids = set()
+        for d in DETECTORS:
+            top_ids |= set(cand.nlargest(n_top, d + "_z")["tile_id"])
+        top = cand[cand["tile_id"].isin(top_ids)].assign(pick="top")
+        rest = cand[~cand["tile_id"].isin(top_ids)]
+        picks = pd.concat([top, rest.sample(min(n_random, len(rest)), random_state=seed).assign(pick="random")])
+        if area == "occator":
+            from frames import occator_box
+
+            box = occator_box()
+            lat, lon = (box[0] + box[1]) / 2, (box[2] + box[3]) / 2
+            d2 = (sub["lat_c"] - lat) ** 2 + ((sub["lon_c"] - lon) * np.cos(np.radians(lat))) ** 2
+            square = sub.loc[[d2.idxmin()]]
+            if not picks["tile_id"].isin(square["tile_id"]).any():
+                picks = pd.concat([picks, square.assign(pick="square")])
+    picks = picks.to_dict("records")
+    used = {r["tile_id"] for r in picks}
+    others = [r for r in sub.to_dict("records") if r["tile_id"] not in used] if area != "ahuna" else picks
+    plan = _fake_plan(others, n_fake, recall, rng)
+    crops = frame_crops("ahuna", picks + [r for r, _ in plan]) if area == "ahuna" else None
+
+    def images(r):
+        tile = get_tile(r, maps)
+        suns = [(r["sun_az"], r["sun_el"])]
+        if crops is None:
+            return [tile], suns
+        frame, sun = crops.get(r["tile_id"], (np.full_like(tile, np.nan), suns[0]))
+        return [tile, frame], suns + [sun]
+
+    items = [{"images": images(r)[0], "m_per_px": r["m_per_px"], "tile_id": r["tile_id"], "kind": "real",
+              "pick": r["pick"]} for r in picks]
+    items += [_fake_item(r, c, *images(r)) for r, c in plan]
+    if crops is not None:
+        print(f"tiles without a qualifying single frame: {sum(r['tile_id'] not in crops for r in picks)}")
+    return make_sheets(items, area)
+
+
+# ---------------------------------------------------------------- merge
+
+def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict]:
+    """reviews: reviewer name -> rows of tile_id (the printed ID), class, confidence, note."""
+    merged, summary = [], {}
+    for name, rev in reviews.items():
+        m = key.merge(rev.rename(columns={"tile_id": "blind_id"}), on="blind_id", how="left")
+        m["reviewer"] = name
+        merged.append(m)
+        art = m["class"].eq("artificial-looking")
+        cand = m["class"].isin(["artificial-looking", "unclear"])
+        big = m["kind"].eq("fake") & (m.get("fake_long_side", pd.Series(0, m.index)) >= 8)
+
+        def rate(flag, sel):
+            return round(float(flag[sel].mean()), 4) if sel.any() else None
+
+        summary[name] = {
+            "labelled": int(m["class"].notna().sum()), "of": len(m),
+            "artificial_rate_random_real": rate(art, m["pick"].eq("random")),
+            "artificial_rate_all_real": rate(art, m["kind"].eq("real")),
+            "candidate_rate_all_real": rate(cand, m["kind"].eq("real")),
+            "fake_recall_ge8px": rate(art, big),
+            "fake_recall_ge8px_incl_unclear": rate(cand, big),
+            "fake_recall_by_type": {t: rate(art, m["fake_type"].eq(t)) for t in m.get("fake_type", pd.Series()).dropna().unique()},
+        }
+    return pd.concat(merged, ignore_index=True), summary
+
+
+def _read_reviews(folders: str) -> dict[str, pd.DataFrame]:
+    out = {}
+    for part in folders.split(","):
+        p = Path(part)
+        files = sorted(p.glob("*.csv")) if p.is_dir() else [p]
+        out[p.name] = pd.concat([pd.read_csv(f, dtype={"tile_id": str}) for f in files], ignore_index=True)
+    return out
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("cmd", choices=["practice", "merge"])
-    ap.add_argument("--out", type=Path, default=ROOT / "review" / "sheets" / "practice")
-    ap.add_argument("--key", type=Path, default=ROOT / "data" / "review_keys" / "practice_key.csv")
-    ap.add_argument("--reviews", default="", help="comma-separated reviewer CSV paths or folders")
-    ap.add_argument("--merged-out", type=Path, default=None)
-    args = ap.parse_args()
-    if args.cmd == "practice":
-        key = build_practice_set(args.out, args.key)
-        print(f"built {len(key)} tiles: real={int((key['kind'] == 'real').sum())} fake={int((key['kind'] == 'fake').sum())}")
-        print(f"sheets: {args.out}  key: {args.key}")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cmd", choices=["practice", "review", "merge"])
+    ap.add_argument("--area", choices=["global", "region", "ahuna", "occator"])
+    ap.add_argument("--open-main", action="store_true")
+    ap.add_argument("--key", type=Path)
+    ap.add_argument("--reviews", help="comma-separated reviewer folders (one per reviewer) or CSV files")
+    a = ap.parse_args()
+    if a.cmd == "merge":
+        import json
+
+        merged, summary = merge_reviews(pd.read_csv(a.key, dtype={"blind_id": str}), _read_reviews(a.reviews))
+        out = a.key.with_name(a.key.stem + "_merged.csv")
+        merged.to_csv(out, index=False)
+        print(json.dumps(summary, indent=1))
+        print("merged ->", out)
         return
-    paths = []
-    for part in args.reviews.split(","):
-        p = Path(part.strip())
-        if p.is_dir():
-            paths += sorted(p.glob("*.csv"))
-        elif p:
-            paths.append(p)
-    merged, summary = merge_reviews(args.key, paths)
-    out = args.merged_out or (args.key.parent / "merged_reviews.csv")
-    merged.to_csv(out, index=False)
-    print(summary)
-    print(f"merged -> {out} ({len(merged)} rows)")
+    if a.cmd == "review":
+        if not a.open_main:
+            raise SystemExit("review sets use main-sample tiles; pass --open-main (after the freeze)")
+        key, name = build_review(a.area), a.area
+    else:
+        key, name = build_practice(), "practice"
+    print(f"{len(key)} tiles ({key['kind'].value_counts().to_dict()}) on {key['sheet'].nunique()} sheets")
+    print(f"sheets: {SHEET_ROOT / name}  key: {KEY_DIR / (name + '.csv')}")
 
 
 if __name__ == "__main__":

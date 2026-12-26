@@ -1,372 +1,293 @@
 """Structure detectors D1-D3 for mosaic tiles (plan 3.4).
 
 Usage:
-    from detect import DetectorSet, robust_z, review_thresholds, passes_cut
+    from detect import D1Bank, d2_score, d3_score, robust_z, thresholds_top_n
 
-D1: DINOv2-small patch tokens (256 per 224 px tile), PCA to 64 dims, FAISS IVF bank of
-practice patches; a patch score is the mean distance to its 5 nearest bank patches more
-than 20 km away, a tile score is the max patch score.
-D2: Canny edges + probabilistic Hough, right-angle and parallel segment pairs, with sun
-and seam filters. Segments are capped at the 300 longest per tile for speed (recorded
-deviation; the plan does not state a cap).
-D3: scale-normalised Laplacian of Gaussian at sigma 1, 1.5, 2, 3 px.
-All scores are z-normalised per 10 degree latitude band with median and 1.4826 x MAD.
-Regional tiles use their own median/MAD (stated reference) unless a reference stats
-table is passed to robust_z.
+D1: DINOv2-small patch tokens (256 per 224 px image), PCA to 64 dims, FAISS IVF bank of
+practice patches; patch score = mean distance to the 5 nearest bank patches more than
+20 km away (among the 32 nearest); tile score = max patch score.
+D2: Canny + probabilistic Hough, right-angle and parallel segment pairs, sun and seam
+filters. Only the 300 longest segments of a tile are paired.
+D3: scale-normalised Laplacian of Gaussian at sigma 1, 1.5, 2, 3 px; max abs(z).
+Scores are z-normalised per 10 degree latitude band with median and 1.4826 x MAD of a
+reference table of real tiles.
 """
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy import ndimage
+from scipy.spatial import cKDTree
+from skimage.feature import canny
+from skimage.transform import probabilistic_hough_line
 
-ROOT = Path(__file__).resolve().parent.parent
-BANK_DIR = ROOT / "data" / "banks"
+from pds import DATA, R_KM
 
-# ---------------------------------------------------------------- helpers
+BANK_DIR = DATA / "banks"
+DETECTORS = ("d1", "d2", "d3")
+MAX_SEGMENTS = 300
+
 
 def _fill(tile: np.ndarray) -> np.ndarray:
-    a = np.asarray(tile, float)
-    ok = np.isfinite(a)
-    if not ok.any():
-        return np.zeros_like(a)
-    fill = float(np.nanmedian(a))
-    return np.where(ok, a, fill)
+    ok = np.isfinite(tile)
+    if ok.all():
+        return tile.astype(np.float64)
+    return np.where(ok, tile, np.median(tile[ok]) if ok.any() else 0.0).astype(np.float64)
 
 
 def stretch01(tile: np.ndarray) -> np.ndarray:
     a = _fill(tile)
-    lo, hi = np.nanpercentile(a, [1, 99])
+    lo, hi = np.percentile(a, [1, 99])
     if hi <= lo:
         return np.zeros_like(a)
     return np.clip((a - lo) / (hi - lo), 0, 1)
 
 
-def robust_z(scores: pd.DataFrame, cols=("d1", "d2", "d3"), reference: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Per-10-degree-band robust z. `reference` (with lat_c and raw cols) supplies per-band
-    median/MAD; bands with <20 tiles fall back to global reference stats."""
-    out = scores.copy()
-    ref = reference if reference is not None else scores
-    ref_band = (np.floor(ref["lat_c"].to_numpy(float) / 10.0) * 10).astype(int)
-    band = (np.floor(scores["lat_c"].to_numpy(float) / 10.0) * 10).astype(int)
-    out["lat_band"] = band
-    for c in cols:
-        if c not in out:
-            continue
-        z = np.zeros(len(out), float)
-        glob_med = float(np.nanmedian(ref[c])) if c in ref else 0.0
-        mad = float(np.nanmedian(np.abs(ref[c].to_numpy(float) - glob_med))) if c in ref else 1.0
-        glob_scale = 1.4826 * mad if mad > 0 else 1.0
-        for b in np.unique(band):
-            sel_ref = ref_band == b
-            if sel_ref.sum() >= 20 and c in ref:
-                v = ref.loc[sel_ref, c].to_numpy(float)
-                med = float(np.nanmedian(v))
-                sc = 1.4826 * float(np.nanmedian(np.abs(v - med)))
-                if sc <= 0:
-                    med, sc = glob_med, glob_scale
-            else:
-                med, sc = glob_med, glob_scale
-            m = band == b
-            z[m] = (out.loc[m, c].to_numpy(float) - med) / sc
-        out[c + "_z"] = z
-    return out
-
-
-def review_thresholds(zdf: pd.DataFrame, frac: float = 0.0022, cols=("d1_z", "d2_z", "d3_z")) -> dict:
-    """Z at the Nth-ranked tile per detector, N = frac of tiles (plan review cut)."""
-    n = max(1, int(round(frac * len(zdf))))
-    th = {}
-    for c in cols:
-        if c in zdf:
-            th[c] = float(np.sort(zdf[c].to_numpy(float))[-n])
-    return th
-
-
-def passes_cut(row, thresholds: dict) -> bool:
-    return any(float(row[c]) >= t for c, t in thresholds.items() if c in row)
+def _valid(tile: np.ndarray, grow: int) -> np.ndarray:
+    ok = np.isfinite(tile)
+    return ok if ok.all() else ndimage.binary_erosion(ok, iterations=grow, border_value=1)
 
 
 # ---------------------------------------------------------------- D3
 
 def d3_score(tile: np.ndarray) -> float:
     a = _fill(tile)
+    valid = _valid(tile, 4)
+    if valid.sum() < 100:
+        return 0.0
     best = 0.0
     for s in (1.0, 1.5, 2.0, 3.0):
-        r = -ndimage.gaussian_laplace(a, s) * (s ** 2)
+        r = ndimage.gaussian_laplace(a, s)[valid] * s * s
         med = np.median(r)
-        mad = np.median(np.abs(r - med))
-        if mad <= 0:
-            continue
-        z = np.max(np.abs(r - med)) / (1.4826 * mad)
-        best = max(best, float(z))
+        mad = 1.4826 * np.median(np.abs(r - med))
+        if mad > 0:
+            best = max(best, float(np.max(np.abs(r - med)) / mad))
     return best
 
 
 # ---------------------------------------------------------------- D2
 
-def _canny_like(a01: np.ndarray) -> np.ndarray:
-    from skimage.filters import apply_hysteresis_threshold
-    sm = ndimage.gaussian_filter(a01, 1.5)
-    gy, gx = np.gradient(sm)
-    mag = np.hypot(gx, gy)
-    lo, hi = np.quantile(mag, [0.80, 0.95])
-    if hi <= 0:
-        return np.zeros_like(mag, bool)
-    return apply_hysteresis_threshold(mag, lo, hi)
-
-
-def _seam_drop(segs: np.ndarray, img: np.ndarray) -> np.ndarray:
-    """Drop segments >=60 px whose two sides differ by >5% in mean brightness with
-    along-line std of that difference <1% (relative). segs: (n,4) x0,y0,x1,y1."""
-    if len(segs) == 0:
-        return segs
+def _seam_keep(segs: np.ndarray, length: np.ndarray, img: np.ndarray) -> np.ndarray:
+    """False for segments >= 60 px whose two sides differ by > 5% in mean with std < 1%."""
     keep = np.ones(len(segs), bool)
-    for i, (x0, y0, x1, y1) in enumerate(segs):
-        length = math.hypot(x1 - x0, y1 - y0)
-        if length < 60:
-            continue
-        dx, dy = (x1 - x0) / length, (y1 - y0) / length
-        nx, ny = -dy, dx
-        ts = np.linspace(0.15, 0.85, 15)
-        xs, ys = x0 + dx * length * ts, y0 + dy * length * ts
-        left = ndimage.map_coordinates(img, [ys + 2 * ny, xs + 2 * nx], order=1, mode="nearest")
-        right = ndimage.map_coordinates(img, [ys - 2 * ny, xs - 2 * nx], order=1, mode="nearest")
-        mean_lvl = max(float(np.mean(img)), 1e-9)
-        diff = (left - right) / mean_lvl
-        if abs(float(diff.mean())) > 0.05 and float(diff.std()) < 0.01:
-            keep[i] = False
-    return segs[keep]
+    mean = max(float(img.mean()), 1e-9)
+    ts = np.linspace(0.1, 0.9, 25)
+    for i in np.flatnonzero(length >= 60):
+        x0, y0, x1, y1 = segs[i]
+        xs, ys = x0 + (x1 - x0) * ts, y0 + (y1 - y0) * ts
+        nx, ny = -(y1 - y0) / length[i], (x1 - x0) / length[i]
+        sides = [ndimage.map_coordinates(img, [ys + k * ny, xs + k * nx], order=1, mode="nearest") for k in (4, -4)]
+        diff = (sides[0] - sides[1]) / mean
+        keep[i] = not (abs(diff.mean()) > 0.05 and diff.std() < 0.01)
+    return keep
 
 
-def _compass_line_angle(x0, y0, x1, y1) -> float:
-    # line orientation as compass azimuth of its direction, mod 180; north up, y down
-    return math.degrees(math.atan2(x1 - x0, -(y1 - y0))) % 180.0
+def _angle_diff(a, b):
+    d = np.abs(a - b) % 180.0
+    return np.minimum(d, 180.0 - d)
 
 
-def _angle_diff180(a: float, b: float) -> float:
-    d = abs(a - b) % 180.0
-    return min(d, 180.0 - d)
-
-
-def d2_details(tile: np.ndarray, sun_az: float = 0.0, sun_el: float = 45.0, max_segs: int = 300) -> dict:
-    from skimage.transform import probabilistic_hough_line
-    from scipy.spatial import cKDTree
+def d2_details(tile: np.ndarray, sun_az: float = 0.0) -> dict:
+    """sun_az: compass azimuth of the Sun in the north-up tile."""
+    none = {"d2": 0.0, "n_segments": 0, "n_right": 0, "n_parallel": 0}
+    valid = _valid(tile, 4)
+    if valid.sum() < 1000:
+        return none
     img = stretch01(tile)
-    edges = _canny_like(img)
-    if edges.sum() < 10:
-        return {"d2": 0.0, "n_segments": 0, "n_right": 0, "n_parallel": 0}
-    try:
-        lines = probabilistic_hough_line(edges, threshold=10, line_length=6, line_gap=1, rng=0)
-    except TypeError:  # older/newer skimage keyword spellings
-        lines = probabilistic_hough_line(edges, threshold=10, line_length=6, line_gap=1)
+    edges = canny(img, sigma=1.5, low_threshold=0.80, high_threshold=0.95, use_quantiles=True,
+                  mask=None if valid.all() else valid)
+    lines = probabilistic_hough_line(edges, threshold=10, line_length=6, line_gap=1, rng=0)
     if not lines:
-        return {"d2": 0.0, "n_segments": 0, "n_right": 0, "n_parallel": 0}
-    segs = np.array([[*p0, *p1] for p0, p1 in lines], float)  # x0,y0,x1,y1 in image coords
-    lens = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
-    order = np.argsort(-lens)[:max_segs]
-    segs, lens = segs[order], lens[order]
-    segs = _seam_drop(segs, img)
-    lens = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
+        return none
+    segs = np.array([[*p0, *p1] for p0, p1 in lines], float)  # x0, y0, x1, y1
+    length = np.hypot(segs[:, 2] - segs[:, 0], segs[:, 3] - segs[:, 1])
+    order = np.argsort(-length, kind="stable")[:MAX_SEGMENTS]
+    segs, length = segs[order], length[order]
+    keep = _seam_keep(segs, length, _fill(tile))
+    segs, length = segs[keep], length[keep]
     n = len(segs)
     if n == 0:
-        return {"d2": 0.0, "n_segments": 0, "n_right": 0, "n_parallel": 0}
-    angs = np.array([_compass_line_angle(*s) for s in segs])
+        return none
+    ang = np.degrees(np.arctan2(segs[:, 2] - segs[:, 0], segs[:, 1] - segs[:, 3])) % 180.0
+    along = _angle_diff(ang, sun_az) <= 10.0
+    across = _angle_diff(ang, sun_az + 90.0) <= 10.0
+    shadow_pair = (along[:, None] & across[None, :]) | (across[:, None] & along[None, :])
+    between = _angle_diff(ang[:, None], ang[None, :])
+
+    ends = segs.reshape(2 * n, 2)  # row 2i, 2i+1 are the ends of segment i
+    pairs = cKDTree(ends).query_pairs(2.0, output_type="ndarray") // 2
+    pairs = np.unique(np.sort(pairs, axis=1), axis=0)
+    pairs = pairs[pairs[:, 0] != pairs[:, 1]]
+    i, j = pairs[:, 0], pairs[:, 1]
+    n_right = int(np.sum((np.abs(between[i, j] - 90.0) <= 4.0) & ~shadow_pair[i, j]))
+
+    long_ = length >= 8
+    cand = (between <= 3.0) & long_[:, None] & long_[None, :] & ~shadow_pair
+    i, j = np.nonzero(np.triu(cand, 1))
+    a = np.radians(ang[i])
+    ux, uy = np.sin(a), -np.cos(a)
     mids = (segs[:, :2] + segs[:, 2:]) / 2.0
-    # sun filter pairs later: a pair is skipped if one seg is within 10 deg of sun azimuth
-    # and the other within 10 deg of perpendicular to it.
-    near_sun = np.array([_angle_diff180(a, sun_az % 180.0) <= 10.0 for a in angs])
-    near_perp = np.array([_angle_diff180(a, (sun_az + 90.0) % 180.0) <= 10.0 for a in angs])
+    dx, dy = (mids[j] - mids[i]).T
+    gap = np.abs(-dx * uy + dy * ux)
 
-    def sun_blocked(i, j):
-        return (near_sun[i] and near_perp[j]) or (near_sun[j] and near_perp[i])
+    def span(k):
+        p0 = segs[k, 0] * ux + segs[k, 1] * uy
+        p1 = segs[k, 2] * ux + segs[k, 3] * uy
+        return np.minimum(p0, p1), np.maximum(p0, p1)
 
-    # right angles: endpoint pairs within 2 px (KDTree on endpoints)
-    right_pairs = set()
-    ends = np.vstack([segs[:, :2], segs[:, 2:]])
-    owner = np.concatenate([np.arange(n), np.arange(n)])
-    tree = cKDTree(ends)
-    for a, b in tree.query_pairs(2.0):
-        i, j = owner[a], owner[b]
-        if i == j:
-            continue
-        d = _angle_diff180(angs[i], angs[j])
-        if abs(d - 90.0) <= 4.0 and not sun_blocked(i, j):
-            right_pairs.add((min(i, j), max(i, j)))
-    # parallel pairs: bin by angle (3 deg), check within bin
-    par_pairs = set()
-    bins = np.floor(angs / 3.0).astype(int)
-    for b in np.unique(bins):
-        idx = np.where(bins == b)[0]
-        for ii in range(len(idx)):
-            for jj in range(ii + 1, len(idx)):
-                i, j = idx[ii], idx[jj]
-                if lens[i] < 8 or lens[j] < 8:
-                    continue
-                if _angle_diff180(angs[i], angs[j]) > 3.0 or sun_blocked(i, j):
-                    continue
-                a = math.radians(angs[i])
-                # direction unit (east, north) from compass azimuth; image y down flips north
-                ux, uy = math.sin(a), -math.cos(a)
-                nx, ny = -uy, ux
-                delta = mids[j] - mids[i]
-                gap = abs(float(delta @ np.array([nx, ny])))
-                if not (2.0 <= gap <= 12.0):
-                    continue
-                def proj(seg):
-                    p = np.array([seg[0], seg[1]]), np.array([seg[2], seg[3]])
-                    return sorted([float(p[0] @ np.array([ux, uy])), float(p[1] @ np.array([ux, uy]))])
-                pa, pb = proj(segs[i]), proj(segs[j])
-                overlap = min(pa[1], pb[1]) - max(pa[0], pb[0])
-                if overlap >= 0.5 * min(lens[i], lens[j]):
-                    par_pairs.add((min(i, j), max(i, j)))
-    score = (len(right_pairs) + len(par_pairs)) / math.sqrt(1 + n)
-    return {"d2": float(score), "n_segments": int(n), "n_right": len(right_pairs), "n_parallel": len(par_pairs)}
+    (a0, a1), (b0, b1) = span(i), span(j)
+    overlap = np.minimum(a1, b1) - np.maximum(a0, b0)
+    n_par = int(np.sum((gap >= 2.0) & (gap <= 12.0) & (overlap >= 0.5 * np.minimum(length[i], length[j]))))
+    return {"d2": (n_right + n_par) / float(np.sqrt(1 + n)), "n_segments": n, "n_right": n_right, "n_parallel": n_par}
 
 
-def d2_score(tile: np.ndarray, sun_az: float = 0.0, sun_el: float = 45.0) -> float:
-    return d2_details(tile, sun_az, sun_el)["d2"]
+def d2_score(tile: np.ndarray, sun_az: float = 0.0) -> float:
+    return d2_details(tile, sun_az)["d2"]
 
 
 # ---------------------------------------------------------------- D1
 
+def patch_positions(lat_c, lon_c, ground_m, grid_n: int = 16):
+    """Lat/lon of the grid_n x grid_n patch centres of north-up square tiles; arrays of shape (tiles, grid_n**2)."""
+    lat_c, lon_c, ground_km = (np.atleast_1d(np.asarray(v, float)) for v in (lat_c, lon_c, ground_m))
+    ground_km = ground_km / 1000.0
+    offs = (np.arange(grid_n) + 0.5) / grid_n - 0.5
+    north = -np.repeat(offs, grid_n)[None, :] * ground_km[:, None]
+    east = np.tile(offs, grid_n)[None, :] * ground_km[:, None]
+    lat = lat_c[:, None] + np.degrees(north / R_KM)
+    coslat = np.maximum(np.cos(np.radians(lat_c)), 0.05)[:, None]
+    return lat.astype(np.float32), ((lon_c[:, None] + np.degrees(east / (R_KM * coslat))) % 360.0).astype(np.float32)
+
+
+def _unit_xyz(lat, lon):
+    lat, lon = np.radians(lat), np.radians(lon)
+    return np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], -1).astype(np.float32)
+
+
 class D1Bank:
-    """DINOv2 patch embedding + PCA + FAISS bank. Built by build_bank()."""
+    """DINOv2 patch embedding, PCA and FAISS bank."""
 
-    def __init__(self, bank_dir: Path | None = None, threads: int = 8):
-        self.bank_dir = Path(bank_dir) if bank_dir else BANK_DIR
-        self.threads = threads
-        self.model = None
-        self.mean = np.array([0.485, 0.456, 0.406], np.float32)
-        self.std = np.array([0.229, 0.224, 0.225], np.float32)
-        self.pca_mean = None
-        self.pca_components = None
-        self.index = None
-        self.bank_lat = None
-        self.bank_lon = None
+    MEAN = np.array([0.485, 0.456, 0.406], np.float32)[:, None, None]
+    STD = np.array([0.229, 0.224, 0.225], np.float32)[:, None, None]
 
-    def _load_model(self):
-        if self.model is not None:
-            return
+    def __init__(self, threads: int = 8):
+        import faiss
         import torch
         from transformers import AutoModel
-        torch.set_num_threads(self.threads)
-        self.model = AutoModel.from_pretrained("facebook/dinov2-small")
-        self.model.eval()
 
-    def embed_tiles(self, tiles: list[np.ndarray], batch: int = 32) -> np.ndarray:
-        """(n_tiles, 256, 384) patch tokens."""
-        import torch
-        self._load_model()
+        torch.set_num_threads(threads)
+        faiss.omp_set_num_threads(threads)
+        self.torch = torch
+        self.model = AutoModel.from_pretrained("facebook/dinov2-small").eval()
+        self.pca_mean = self.pca_components = self.index = self.xyz = None
+
+    def embed(self, tiles: list[np.ndarray], batch: int = 32) -> np.ndarray:
+        """(n, 256, 384) patch tokens. A list of 2-D tiles of any size; each is resized to 224."""
         out = []
-        with torch.no_grad():
+        with self.torch.inference_mode():
             for k in range(0, len(tiles), batch):
-                chunk = tiles[k:k + batch]
-                arrs = []
-                for t in chunk:
-                    a = stretch01(torch_resize(t, 224))
-                    a = (a[..., None] - self.mean) / self.std
-                    arrs.append(np.transpose(a, (2, 0, 1)).astype(np.float32))
-                x = torch.from_numpy(np.stack(arrs))
-                y = self.model(pixel_values=x).last_hidden_state[:, 1:, :]
-                out.append(y.cpu().numpy().astype(np.float32))
-        return np.concatenate(out, axis=0) if out else np.empty((0, 256, 384), np.float32)
+                x = np.stack([ndimage.zoom(stretch01(t), 224 / t.shape[0], order=1, grid_mode=True, mode="nearest")
+                              for t in tiles[k:k + batch]]).astype(np.float32)
+                x = (x[:, None] - self.MEAN) / self.STD
+                out.append(self.model(pixel_values=self.torch.from_numpy(x)).last_hidden_state[:, 1:].numpy())
+        return np.concatenate(out)
 
-    def fit_pca(self, tokens: np.ndarray, n_components: int = 64, max_fit: int = 200_000, seed: int = 0) -> None:
+    def fit_pca(self, tokens: np.ndarray, max_fit: int = 500_000, seed: int = 0) -> None:
         flat = tokens.reshape(-1, tokens.shape[-1])
-        rng = np.random.default_rng(seed)
         if len(flat) > max_fit:
-            flat = flat[rng.choice(len(flat), max_fit, replace=False)]
+            flat = flat[np.random.default_rng(seed).choice(len(flat), max_fit, replace=False)]
         self.pca_mean = flat.mean(axis=0)
-        centered = flat - self.pca_mean
-        omega = rng.standard_normal((centered.shape[1], n_components + 10)).astype(np.float64)
-        y = centered @ omega
-        q, _ = np.linalg.qr(y)
-        b = q.T @ centered
-        _, _, vt = np.linalg.svd(b, full_matrices=False)
-        self.pca_components = vt[:n_components].astype(np.float32)
+        c = flat - self.pca_mean
+        _, vecs = np.linalg.eigh((c.T @ c).astype(np.float64))
+        self.pca_components = vecs[:, ::-1][:, :64].T.astype(np.float32)
 
     def project(self, tokens: np.ndarray) -> np.ndarray:
         return ((tokens - self.pca_mean) @ self.pca_components.T).astype(np.float32)
 
-    # bank -----------------------------------------------------------
-    def build_index(self, patches: np.ndarray, lats: np.ndarray, lons: np.ndarray) -> None:
+    def build(self, patches: np.ndarray, lats: np.ndarray, lons: np.ndarray) -> None:
         import faiss
-        self.bank_lat = np.asarray(lats, float)
-        self.bank_lon = np.asarray(lons, float)
-        d = patches.shape[1]
-        nlist = int(max(64, min(4096, len(patches) // 500)))
-        index = faiss.IndexIVFFlat(faiss.IndexFlatL2(d), d, nlist)
-        index.train(patches.astype(np.float32))
-        index.add(patches.astype(np.float32))
-        index.nprobe = 16
-        self.index = index
-        self.bank_patches = patches.astype(np.float32)
 
-    def save(self, name: str = "global") -> Path:
+        nlist = int(min(4096, max(1, len(patches) // 40)))
+        self.index = faiss.IndexIVFFlat(faiss.IndexFlatL2(patches.shape[1]), patches.shape[1], nlist)
+        self.index.train(patches)
+        self.index.add(patches)
+        self.index.nprobe = 16
+        self.xyz = _unit_xyz(lats, lons)
+
+    def save(self, name: str) -> None:
         import faiss
-        out = self.bank_dir / name
+
+        out = BANK_DIR / name
         out.mkdir(parents=True, exist_ok=True)
         faiss.write_index(self.index, str(out / "index.faiss"))
-        np.savez_compressed(out / "bank.npz", pca_mean=self.pca_mean, pca_components=self.pca_components,
-                            bank_lat=self.bank_lat, bank_lon=self.bank_lon)
-        return out
+        np.savez(out / "bank.tmp.npz", pca_mean=self.pca_mean, pca_components=self.pca_components, xyz=self.xyz)
+        (out / "bank.tmp.npz").replace(out / "bank.npz")
 
-    def load(self, name: str = "global") -> bool:
+    def load(self, name: str) -> "D1Bank":
         import faiss
-        out = self.bank_dir / name
-        if not (out / "index.faiss").exists():
-            return False
+
+        out = BANK_DIR / name
+        if not (out / "bank.npz").exists():
+            raise SystemExit(f"D1 bank {name} missing; run run_structures.py build-bank first")
         self.index = faiss.read_index(str(out / "index.faiss"))
         self.index.nprobe = 16
-        z = np.load(out / "bank.npz")
-        self.pca_mean, self.pca_components = z["pca_mean"], z["pca_components"]
-        self.bank_lat, self.bank_lon = z["bank_lat"], z["bank_lon"]
-        return True
+        with np.load(out / "bank.npz") as z:
+            self.pca_mean, self.pca_components, self.xyz = z["pca_mean"], z["pca_components"], z["xyz"]
+        return self
 
-    def score_tokens_faiss(self, proj: np.ndarray, patch_lats: np.ndarray, patch_lons: np.ndarray, k_each: int = 64) -> float:
-        """Score using FAISS distances directly (bank vectors not needed)."""
-        if self.index is None or len(proj) == 0:
-            return 0.0
-        dists, idx = self.index.search(proj.astype(np.float32), k_each)
-        best = 0.0
-        for qi in range(len(proj)):
-            far = []
-            for d2, bi in zip(dists[qi], idx[qi]):
-                if bi < 0:
-                    continue
-                if float(gc_km_arr(patch_lats[qi], patch_lons[qi], self.bank_lat[bi], self.bank_lon[bi])) > 20.0:
-                    far.append(math.sqrt(max(float(d2), 0.0)))
-                    if len(far) >= 5:
-                        break
-            if far:
-                best = max(best, float(np.mean(far)))
-        return best
+    def scores(self, tiles: list[np.ndarray], lats, lons, ground_m) -> np.ndarray:
+        """One D1 score per tile."""
+        proj = self.project(self.embed(tiles))
+        n, p, dim = proj.shape
+        d2, idx = self.index.search(proj.reshape(n * p, dim), 32)
+        here = _unit_xyz(*patch_positions(lats, lons, ground_m)).reshape(n * p, 1, 3)
+        chord = np.linalg.norm(self.xyz[idx] - here, axis=2)
+        far = (chord > 20.0 / R_KM) & (idx >= 0)
+        take = far & (np.cumsum(far, axis=1) <= 5)
+        dist = np.sqrt(np.maximum(d2, 0))
+        count = take.sum(1)
+        # no patch beyond 20 km among the 32 nearest: everything alike is local, use the 32nd distance
+        patch = np.where(count > 0, (dist * take).sum(1) / np.maximum(count, 1), dist[:, -1])
+        return patch.reshape(n, p).max(axis=1)
 
 
-def torch_resize(tile: np.ndarray, n: int) -> np.ndarray:
-    a = _fill(tile)
-    return ndimage.zoom(a, (n / a.shape[0], n / a.shape[1]), order=1, mode="nearest")[:n, :n]
+# ---------------------------------------------------------------- normalisation and cuts
+
+def band_stats(ref: pd.DataFrame, col: str, lats: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Median and 1.4826 x MAD of ref[col] in each latitude's 10 degree band (all of ref if < 20 tiles)."""
+    def stats(v):
+        med = float(np.median(v))
+        return med, 1.4826 * float(np.median(np.abs(v - med)))
+
+    values = ref[col].to_numpy(float)
+    ref_band = np.floor(ref["lat_c"].to_numpy(float) / 10.0)
+    band = np.floor(np.asarray(lats, float) / 10.0)
+    g_med, g_sc = stats(values)
+    if g_sc <= 0:
+        g_sc = float(values.std()) or 1.0
+    med, sc = np.full(len(band), g_med), np.full(len(band), g_sc)
+    for b in np.unique(band):
+        v = values[ref_band == b]
+        if len(v) >= 20:
+            m, s = stats(v)
+            med[band == b] = m
+            sc[band == b] = s if s > 0 else g_sc
+    return med, sc
 
 
-def gc_km_arr(lat1, lon1, lat2, lon2) -> float:
-    a, b = math.radians(lat1), math.radians(lat2)
-    h = math.sin((a - b) / 2) ** 2 + math.cos(a) * math.cos(b) * math.sin(math.radians(lon1 - lon2) / 2) ** 2
-    return 2 * 470.0 * math.asin(min(1.0, math.sqrt(h)))
+def robust_z(scores: pd.DataFrame, ref: pd.DataFrame | None = None) -> pd.DataFrame:
+    ref = scores if ref is None else ref
+    out = scores.copy()
+    for c in DETECTORS:
+        if c in out:
+            med, sc = band_stats(ref, c, out["lat_c"].to_numpy())
+            out[c + "_z"] = (out[c].to_numpy(float) - med) / sc
+    return out
 
 
-def patch_positions(lat_c: float, lon_c: float, m_per_px: float, tile_px: int = 256, grid_n: int = 16):
-    """(256,) lat/lon of the 16x16 patch centres of one tile (north up, east right)."""
-    offs = (np.arange(grid_n) + 0.5) / grid_n - 0.5  # in tile widths
-    lats, lons = [], []
-    coslat = max(math.cos(math.radians(lat_c)), 0.05)
-    for r in range(grid_n):
-        for c in range(grid_n):
-            dlat = -offs[r] * tile_px * m_per_px / 1000.0 / 470.0 * 180.0 / math.pi
-            dlon = offs[c] * tile_px * m_per_px / 1000.0 / (470.0 * coslat) * 180.0 / math.pi
-            lats.append(lat_c + dlat)
-            lons.append((lon_c + dlon) % 360.0)
-    return np.array(lats), np.array(lons)
+def thresholds_top_n(real: pd.DataFrame, n: int) -> dict:
+    """Per detector, the z of the n-th ranked real tile."""
+    return {c + "_z": float(np.sort(real[c + "_z"].to_numpy(float))[-min(n, len(real))])
+            for c in DETECTORS if c + "_z" in real}

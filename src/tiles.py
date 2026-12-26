@@ -1,17 +1,15 @@
-"""Tile tables and tile extraction for the structure search (plan 3.2, 3.3).
+"""Tile tables, tile extraction and sun direction for the structure search (plan 3.2, 3.3).
 
 Usage:
-    python src/tiles.py build [--areas global,haulani] [--out data/tiles]
-    python src/tiles.py show <tile_id> [--area <name>]
+    python src/tiles.py build [--areas global,haulani,ikapati,ahuna,occator]
+    python src/tiles.py check-polar
 
-Global tiles are 256 px at true scale. Equatorial tiles (abs(lat) <= 60) come from the
-equirectangular LAMO CLR mosaic, resampled horizontally by 1/cos(lat) so a ground square maps
-to a pixel square. Polar tiles come from the stereographic mosaics for abs(lat) > 60. Tile
-centres step by 128 true px. Regional tiles are 128 px non-overlapping windows of the DLR
-regional CLR mosaics. A practice tile is hash_mod(tile_id, 20) == 0, excluding the Ahuna
-region (300 km around the summit), the Ahuna box, and the Occator crater box.
-Sun direction per tile is estimated by correlating a high-pass tile with hillshades of the
-HAMO DTM (plan 3.3), on a 64 x 64 downsample for speed.
+Every tile is returned north up, east right. Global tiles are 256 px at true scale: for
+abs(lat) <= 60 from the equirectangular LAMO mosaic with columns resampled by cos(lat),
+for abs(lat) > 60 sampled (rotated north up) from the polar stereographic mosaics.
+Centres step by 128 true px. Regional tiles are non-overlapping 128 px windows of the DLR
+mosaics. A practice tile is hash_mod(tile_id, 20) == 0, outside the Ahuna region, the
+Ahuna box and the Occator crater box.
 """
 from __future__ import annotations
 
@@ -23,409 +21,312 @@ import numpy as np
 import pandas as pd
 from scipy import ndimage
 
-from frames import AREAS, AHUNA_LATLON, hash_mod
-from pds import DATA, Product, gc_km, read_map
+from frames import AHUNA_LATLON, AREAS, REGION_KM, hash_mod
+from pds import DATA, R_KM, Product, gc_km, read_map
 
-EQU_PATH = DATA / "maps" / "CE_LAMO_G_00N_180E_EQU_CLR.IMG"
-NORTH_PATH = DATA / "maps" / "CE_LAMO_G_90N_000E_STE_CLR.IMG"
-SOUTH_PATH = DATA / "maps" / "CE_LAMO_G_90S_000E_STE_CLR.IMG"
-HAMO_EQU_PATH = DATA / "maps" / "CE_HAMO_G_00N_180E_EQU_DTM.IMG"
-HAMO_NORTH_PATH = DATA / "maps" / "CE_HAMO_G_90N_000E_STE_DTM.IMG"
-HAMO_SOUTH_PATH = DATA / "maps" / "CE_HAMO_G_90S_000E_STE_DTM.IMG"
-REGIONAL_NAMES = {"ahuna": "AHUNAMONS", "haulani": "HAULANI", "ikapati": "IKAPATI", "occator": "OCCATOR"}
-OCCATOR_BOX = (15.0, 25.0, 235.0, 245.0)  # lat0, lat1, lon_west, lon_east (crater box, plan practice exclusion)
-AHUNA_BOX = AREAS["ahuna"]
 TILE_PX = 256
 STEP_PX = 128
 REGIONAL_PX = 128
-POLAR_MIN_LAT = 60.0
+EQU_MAX_LAT = 60.0
+REGIONAL_NAMES = {"ahuna": "AHUNAMONS", "haulani": "HAULANI", "ikapati": "IKAPATI", "occator": "OCCATOR"}
+OCCATOR_BOX = (15.0, 25.0, 235.0, 245.0)  # lat0, lat1, lon_west, lon_east (crater box)
+TILE_DIR = DATA / "tiles"
+_GLOBAL = {"global_equ": "00N_180E_EQU", "global_north": "90N_000E_STE", "global_south": "90S_000E_STE"}
+SUN_AZ = np.arange(0, 360, 10)
+SUN_EL = np.arange(10, 90, 10)
 
 
 def tile_id(lat: float, lon: float) -> str:
     return f"{lat:+07.3f}_{lon % 360.0:07.3f}"
 
 
-def in_ahuna_region(lat, lon) -> bool:
-    return bool(gc_km(lat, lon, AHUNA_LATLON[0], AHUNA_LATLON[1]) <= 300.0)
-
-
 def in_box(lat, lon, box) -> bool:
-    lat0, lat1, lon0, lon1 = box
-    return lat0 <= lat <= lat1 and lon0 <= lon <= lon1
+    return box[0] <= lat <= box[1] and box[2] <= lon <= box[3]
 
 
-def is_practice(lat, lon, tid: str) -> bool:
-    if hash_mod(tid, 20) != 0:
-        return False
-    if in_ahuna_region(lat, lon) or in_box(lat, lon, AHUNA_BOX) or in_box(lat, lon, OCCATOR_BOX):
-        return False
-    return True
-
-
-def area_label(lat, lon, source: str) -> str:
-    """`source` is global/regional; regional area names are assigned by the caller."""
-    if in_box(lat, lon, AHUNA_BOX):
+def area_label(lat: float, lon: float) -> str:
+    if in_box(lat, lon, AREAS["ahuna"]):
         return "ahuna"
     if in_box(lat, lon, OCCATOR_BOX):
         return "occator"
-    if in_ahuna_region(lat, lon):
+    if gc_km(lat, lon, *AHUNA_LATLON) <= REGION_KM:
         return "region"
-    return source
+    return "global"
 
 
-# ---------------------------------------------------------------- equatorial global
-
-def _missing_fraction(prod: Product, l0, l1, s0, s1) -> float:
-    w = prod.window(int(l0), int(l1), int(s0), int(s1))
-    return float(np.isnan(w).mean()) if w.size else 1.0
+def is_practice(area: str, tid: str) -> bool:
+    return area == "global" and hash_mod(tid, 20) == 0
 
 
-def build_equatorial_table(prod: Product) -> pd.DataFrame:
-    ppd = prod.grid.ppd
-    step_deg = STEP_PX / ppd
-    lat_max = 60.0
-    # half-tile margin so windows stay on the mosaic
-    margin = (TILE_PX // 2) / ppd
-    lats = np.arange(-lat_max + margin, lat_max - margin + 1e-9, step_deg)
-    rows = []
-    shape_l, shape_s = prod.data.shape
-    for lat_c in lats:
-        coslat = math.cos(math.radians(lat_c))
-        half_w_samp = (TILE_PX // 2) / (ppd * coslat)
-        lon_step = STEP_PX / (ppd * coslat)
-        line_c = prod.grid.line0 - lat_c * ppd
-        l0, l1 = int(round(line_c - TILE_PX / 2)), int(round(line_c + TILE_PX / 2))
-        n_lon = int(math.floor(360.0 / lon_step))
-        for i in range(n_lon):
-            lon_c = i * lon_step
-            samp_c = prod.grid.samp0 + ((lon_c - prod.grid.lon0 + 180.0) % 360.0 - 180.0) * ppd
-            s0 = int(round(samp_c - half_w_samp))
-            s1 = int(round(samp_c + half_w_samp))
-            # wrap window is handled at extraction by modulo sampling; missing fraction uses clipped window
-            mf = _missing_fraction(prod, l0, l1, s0 % shape_s if s0 < 0 else s0, s1 % shape_s if s1 > shape_s else s1) if 0 <= s0 and s1 <= shape_s else np.nan
-            tid = tile_id(lat_c, lon_c)
-            rows.append({
-                "tile_id": tid, "area": area_label(lat_c, lon_c, "global"), "source": "global_equ",
-                "lat_c": lat_c, "lon_c": lon_c % 360.0, "line_c": line_c, "samp_c": samp_c,
-                "m_per_px": prod.grid.m_per_px, "practice": is_practice(lat_c, lon_c, tid),
-                "missing_frac": mf,
-            })
-    return pd.DataFrame(rows)
+def map_path(name: str, kind: str) -> Path:
+    if name in _GLOBAL:
+        res, what = ("LAMO", "CLR") if kind == "CLR" else ("HAMO", "DTM")
+        return DATA / "maps" / f"CE_{res}_G_{_GLOBAL[name]}_{what}.IMG"
+    return DATA / "maps" / f"CE_LAMO_L_{REGIONAL_NAMES[name.removeprefix('regional_')]}_EQU_{kind}.IMG"
 
 
-def build_polar_table(prod: Product, source: str) -> pd.DataFrame:
-    rows = []
-    shape_l, shape_s = prod.data.shape
-    for line_c in range(STEP_PX // 2, shape_l - TILE_PX // 2, STEP_PX):
-        for samp_c in range(STEP_PX // 2, shape_s - TILE_PX // 2, STEP_PX):
-            lat, lon = prod.grid.to_latlon(line_c, samp_c)
-            lat, lon = float(lat), float(lon)
-            if abs(lat) <= POLAR_MIN_LAT + 0.5:
-                continue
-            mf = _missing_fraction(prod, line_c - TILE_PX // 2, line_c + TILE_PX // 2,
-                                     samp_c - TILE_PX // 2, samp_c + TILE_PX // 2)
-            tid = tile_id(lat, lon)
-            rows.append({
-                "tile_id": tid, "area": area_label(lat, lon, "global"), "source": source,
-                "lat_c": lat, "lon_c": lon, "line_c": float(line_c), "samp_c": float(samp_c),
-                "m_per_px": prod.grid.m_per_px, "practice": is_practice(lat, lon, tid),
-                "missing_frac": mf,
-            })
-    return pd.DataFrame(rows)
+class Maps(dict):
+    """source name -> (mosaic Product, DTM Product), opened on first use."""
 
-
-def build_global_table() -> pd.DataFrame:
-    parts = [build_equatorial_table(read_map(EQU_PATH)),
-             build_polar_table(read_map(NORTH_PATH), "global_north"),
-             build_polar_table(read_map(SOUTH_PATH), "global_south")]
-    out = pd.concat(parts, ignore_index=True)
-    # polar tile ids can collide with equatorial ids at the seam; suffix polar ones except at same centre
-    dup = out.duplicated("tile_id", keep=False)
-    if dup.any():
-        out.loc[dup, "tile_id"] = out.loc[dup, "tile_id"] + "_" + out.loc[dup, "source"].str.replace("global_", "", regex=False)
-        out["practice"] = [is_practice(r.lat_c, r.lon_c, r.tile_id) for r in out.itertuples()]
-    return out
-
-
-# ---------------------------------------------------------------- regional
-
-def regional_path(name: str, kind: str = "CLR") -> Path:
-    return DATA / "maps" / f"CE_LAMO_L_{REGIONAL_NAMES[name]}_EQU_{kind}.IMG"
-
-
-def build_regional_table(area: str) -> pd.DataFrame:
-    prod = read_map(regional_path(area))
-    shape_l, shape_s = prod.data.shape
-    rows = []
-    for line0 in range(0, shape_l - REGIONAL_PX + 1, REGIONAL_PX):
-        for samp0 in range(0, shape_s - REGIONAL_PX + 1, REGIONAL_PX):
-            lat, lon = prod.grid.to_latlon(line0 + REGIONAL_PX / 2, samp0 + REGIONAL_PX / 2)
-            lat, lon = float(lat), float(lon)
-            tid = tile_id(lat, lon)
-            rows.append({
-                "tile_id": tid, "area": area, "source": f"regional_{area}",
-                "lat_c": lat, "lon_c": lon, "line_c": line0 + REGIONAL_PX / 2, "samp_c": samp0 + REGIONAL_PX / 2,
-                "line0": line0, "samp0": samp0, "m_per_px": prod.grid.m_per_px,
-                "practice": False,
-                "missing_frac": _missing_fraction(prod, line0, line0 + REGIONAL_PX, samp0, samp0 + REGIONAL_PX),
-            })
-    return pd.DataFrame(rows)
-
-
-def table_path(area: str, outdir: Path) -> Path:
-    name = "global" if area == "global" else area
-    return outdir / f"tiles_{name}.csv"
-
-
-def load_table(area: str, outdir: Path | None = None) -> pd.DataFrame:
-    outdir = outdir or (DATA / "tiles")
-    return pd.read_csv(table_path(area, outdir))
-
-
-def build_tables(areas, outdir: Path) -> dict:
-    outdir.mkdir(parents=True, exist_ok=True)
-    done = {}
-    for area in areas:
-        if area == "global":
-            df = build_global_table()
-        else:
-            df = build_regional_table(area)
-        df.to_csv(table_path(area, outdir), index=False)
-        done[area] = len(df)
-        print(f"{area}: {len(df)} tiles, practice={int(df['practice'].sum()) if 'practice' in df else 0}")
-    return done
+    def __missing__(self, source: str) -> tuple[Product, Product]:
+        self[source] = (read_map(map_path(source, "CLR")), read_map(map_path(source, "DTM")))
+        return self[source]
 
 
 # ---------------------------------------------------------------- extraction
 
-def _fill_nan(a: np.ndarray) -> np.ndarray:
+def _north_up_polar(prod: Product, line_c: float, samp_c: float, px: int, step: float) -> np.ndarray:
+    """px x px north-up window of a polar map centred on (line_c, samp_c), sampling every `step` map px."""
+    g = prod.grid
+    sign = 1.0 if g.kind == "north" else -1.0
+    nl, ns = sign * (g.line0 - line_c), sign * (g.samp0 - samp_c)
+    norm = math.hypot(nl, ns)
+    nl, ns = (nl / norm, ns / norm) if norm > 0 else (-1.0, 0.0)
+    offs = (np.arange(px) - (px - 1) / 2.0) * step
+    east, north = offs[None, :], -offs[:, None]
+    lines = line_c + north * nl + east * ns
+    samps = samp_c + north * ns - east * nl
+    l0, l1 = int(np.floor(lines.min())), int(np.ceil(lines.max())) + 2
+    s0, s1 = int(np.floor(samps.min())), int(np.ceil(samps.max())) + 2
+    win = prod.window(l0, l1, s0, s1)
+    ok = np.isfinite(win)
+    coords = np.stack([lines - l0, samps - s0])
+    val = ndimage.map_coordinates(np.where(ok, win, 0), coords, order=1, mode="nearest")
+    wgt = ndimage.map_coordinates(ok.astype(np.float32), coords, order=1, mode="nearest")
+    return np.where(wgt > 0.999, val, np.nan).astype(np.float32)
+
+
+def _window_wrap(prod: Product, l0: int, l1: int, s0: int, s1: int) -> np.ndarray:
+    """window() of a global equirectangular map, wrapping in longitude."""
+    n = prod.data.shape[1]
+    if 0 <= s0 and s1 <= n:
+        return prod.window(l0, l1, s0, s1)
+    k = s0 // n
+    a, b = s0 - k * n, s1 - k * n
+    if b <= n:
+        return prod.window(l0, l1, a, b)
+    return np.hstack([prod.window(l0, l1, a, n), prod.window(l0, l1, 0, b - n)])
+
+
+def _cut(prod: Product, row, px: int, m_per_px: float) -> np.ndarray:
+    """px x px north-up true-scale window of `prod`, `m_per_px` per output pixel, centred on the row."""
+    g = prod.grid
+    step = m_per_px / g.m_per_px  # map px per output px
+    line_c, samp_c = (float(v) for v in g.to_pix(row["lat_c"], row["lon_c"]))
+    if g.kind != "equ":
+        return _north_up_polar(prod, line_c, samp_c, px, step)
+    coslat = math.cos(math.radians(row["lat_c"]))
+    h = int(round(px * step))
+    w = int(round(px * step / coslat))
+    l0, s0 = int(round(line_c - h / 2)), int(round(samp_c - w / 2))
+    win = _window_wrap(prod, l0, l0 + h, s0, s0 + w)
+    return resample(win, px, px)
+
+
+def resample(a: np.ndarray, h: int, w: int) -> np.ndarray:
+    """Bilinear resize that keeps missing pixels missing."""
+    if a.shape == (h, w):
+        return a
     ok = np.isfinite(a)
-    if ok.all():
-        return a
-    fill = float(np.nanmedian(a)) if ok.any() else 0.0
-    return np.where(ok, a, fill).astype(np.float64)
+    zoom = (h / a.shape[0], w / a.shape[1])
+    val = ndimage.zoom(np.where(ok, a, 0), zoom, order=1, mode="nearest", grid_mode=True)
+    wgt = ndimage.zoom(ok.astype(np.float32), zoom, order=1, mode="nearest", grid_mode=True)
+    return np.where(wgt > 0.5, val / np.maximum(wgt, 1e-6), np.nan).astype(np.float32)
 
 
-def _resample_width(a: np.ndarray, out_w: int) -> np.ndarray:
-    if a.shape[1] == out_w:
-        return a
-    filled = _fill_nan(a)
-    mask = np.isfinite(a).astype(np.float64)
-    zoom = out_w / a.shape[1]
-    r = ndimage.zoom(filled, (1.0, zoom), order=1, mode="nearest")
-    m = ndimage.zoom(mask, (1.0, zoom), order=1, mode="nearest")
-    r = r[:, :out_w]
-    m = m[:, :out_w]
-    if r.shape[1] < out_w:
-        r = np.pad(r, ((0, 0), (0, out_w - r.shape[1])), mode="edge")
-        m = np.pad(m, ((0, 0), (0, out_w - m.shape[1])), mode="edge")
-    r = np.where(m > 0.5, r, np.nan)
-    return r.astype(np.float32)
-
-
-def get_tile(row, products: dict) -> np.ndarray:
-    """256 x 256 float32 tile (128 x 128 for regional rows) with NaN for missing."""
-    src = row["source"]
-    prod = products[src]
-    if src.startswith("regional"):
+def get_tile(row, maps: Maps) -> np.ndarray:
+    """256 x 256 (global) or 128 x 128 (regional) float32 tile, NaN where missing."""
+    prod = maps[row["source"]][0]
+    if row["source"].startswith("regional"):
         l0, s0 = int(row["line0"]), int(row["samp0"])
         return prod.window(l0, l0 + REGIONAL_PX, s0, s0 + REGIONAL_PX)
-    if src == "global_equ":
-        lat_c = float(row["lat_c"])
-        half_w = int(round((TILE_PX / 2) / math.cos(math.radians(lat_c))))
-        l0 = int(round(float(row["line_c"]) - TILE_PX / 2))
-        s_c = float(row["samp_c"])
-        shape_s = prod.data.shape[1]
-        cols = np.arange(int(round(s_c)) - half_w, int(round(s_c)) + half_w) % shape_s
-        # window() cannot wrap; assemble from two windows when needed
-        s0 = int(round(s_c)) - half_w
-        if 0 <= s0 and s0 + 2 * half_w <= shape_s:
-            w = prod.window(l0, l0 + TILE_PX, s0, s0 + 2 * half_w)
-        else:
-            a = prod.window(l0, l0 + TILE_PX, 0, shape_s)
-            w = a[:, cols]
-        return _resample_width(w, TILE_PX)[:TILE_PX]
-    l0 = int(round(float(row["line_c"]) - TILE_PX / 2))
-    s0 = int(round(float(row["samp_c"]) - TILE_PX / 2))
-    return prod.window(l0, l0 + TILE_PX, s0, s0 + TILE_PX)
+    if row["source"] == "global_equ":
+        h, w = TILE_PX, int(round(TILE_PX / math.cos(math.radians(row["lat_c"]))))
+        line_c, samp_c = (float(v) for v in prod.grid.to_pix(row["lat_c"], row["lon_c"]))
+        l0, s0 = int(round(line_c - h / 2)), int(round(samp_c - w / 2))
+        return resample(_window_wrap(prod, l0, l0 + h, s0, s0 + w), TILE_PX, TILE_PX)
+    return _cut(prod, row, TILE_PX, prod.grid.m_per_px)
 
 
-def open_products(areas=("global", "haulani", "ikapati", "ahuna", "occator")) -> dict:
-    products = {}
-    if "global" in areas:
-        products["global_equ"] = read_map(EQU_PATH)
-        products["global_north"] = read_map(NORTH_PATH)
-        products["global_south"] = read_map(SOUTH_PATH)
-    for a in areas:
-        if a in REGIONAL_NAMES:
-            products[f"regional_{a}"] = read_map(regional_path(a))
-    return products
-def _hillshades(dtm_small: np.ndarray, azimuths_deg, elevations_deg) -> np.ndarray:
-    gy, gx = np.gradient(dtm_small)
-    slope = np.arctan(np.hypot(gx, gy))
-    out = []
-    for el in elevations_deg:
-        zen = math.radians(90.0 - el)
-        base = math.cos(zen) * np.cos(slope)
-        for az in azimuths_deg:
-            azr = math.radians(az)
-            sun_e, sun_n = math.sin(azr), math.cos(azr)
-            mag = np.hypot(gx, gy)
-            cos_rel = np.where(mag > 0, (gx * sun_e + (-gy) * sun_n) / np.where(mag > 0, mag, 1), 0.0)
-            out.append((base + math.sin(zen) * np.sin(slope) * cos_rel).ravel())
-    return np.array(out)
+# ---------------------------------------------------------------- tables
+
+def _global_rows(source: str, maps: Maps) -> list[dict]:
+    prod = maps[source][0]
+    g = prod.grid
+    rows = []
+    if source == "global_equ":
+        half = (TILE_PX // 2) / g.ppd
+        n_lat = int(math.floor(2 * (EQU_MAX_LAT - half) * g.ppd / STEP_PX))
+        lats = (np.arange(n_lat + 1) - n_lat / 2) * STEP_PX / g.ppd
+        centres = []
+        for lat in lats:
+            n_lon = int(round(360.0 * g.ppd * math.cos(math.radians(lat)) / STEP_PX))
+            centres += [(float(lat), i * 360.0 / n_lon) for i in range(n_lon)]
+    else:
+        centres = []
+        for line in range(STEP_PX, g.shape[0], STEP_PX):
+            for samp in range(STEP_PX, g.shape[1], STEP_PX):
+                lat, lon = g.to_latlon(line, samp)
+                if abs(float(lat)) > EQU_MAX_LAT:
+                    centres.append((float(lat), float(lon)))
+    for lat, lon in centres:
+        tid, area = tile_id(lat, lon), area_label(lat, lon)
+        rows.append({"tile_id": tid, "area": area, "source": source, "lat_c": lat, "lon_c": lon,
+                     "m_per_px": g.m_per_px, "practice": is_practice(area, tid)})
+    return rows
 
 
-def estimate_sun(tile: np.ndarray, dtm: np.ndarray) -> tuple[float, float, float]:
-    """Best (azimuth_deg, elevation_deg, correlation) by hillshade correlation on 64 x 64."""
-    t = _downsample(tile)
-    d = _downsample(dtm)
-    th = t.ravel() - t.mean()
-    tn = np.linalg.norm(th)
-    if tn == 0:
-        return 0.0, 45.0, 0.0
-    azimuths = np.arange(0, 360, 10)
-    elevations = [10, 30, 50, 70]  # coarser than plan 10 deg steps: practice speed, deviation recorded
-    hs = _hillshades(d, azimuths, elevations)
-    hs = hs - hs.mean(axis=1, keepdims=True)
-    norms = np.linalg.norm(hs, axis=1)
-    norms[norms == 0] = 1.0
-    corr = (hs @ th) / (norms * tn)
+def _missing_global(rows: list[dict], maps: Maps) -> None:
+    """Missing fraction from every 8th pixel of each tile footprint (uint8 0 = missing)."""
+    for r in rows:
+        prod = maps[r["source"]][0]
+        g = prod.grid
+        line_c, samp_c = (float(v) for v in g.to_pix(r["lat_c"], r["lon_c"]))
+        h = TILE_PX // 2
+        w = int(h / math.cos(math.radians(r["lat_c"]))) if r["source"] == "global_equ" else h
+        lines = np.clip(np.arange(int(line_c) - h, int(line_c) + h, 8), 0, g.shape[0] - 1)
+        samps = np.arange(int(samp_c) - w, int(samp_c) + w, 8)
+        samps = samps % g.shape[1] if r["source"] == "global_equ" else np.clip(samps, 0, g.shape[1] - 1)
+        r["missing_frac"] = float(np.mean(prod.data[np.ix_(lines, samps)] == prod.missing))
+
+
+def build_table(area: str) -> pd.DataFrame:
+    maps = Maps()
+    if area == "global":
+        rows = []
+        for source in _GLOBAL:
+            part = _global_rows(source, maps)
+            _missing_global(part, maps)
+            rows += part
+        df = pd.DataFrame(rows)
+        dup = df["tile_id"].duplicated()
+        df.loc[dup, "tile_id"] = df.loc[dup, "tile_id"] + "_p"
+        return df
+    source = f"regional_{area}"
+    prod = maps[source][0]
+    rows = []
+    for line0 in range(0, prod.data.shape[0] - REGIONAL_PX + 1, REGIONAL_PX):
+        for samp0 in range(0, prod.data.shape[1] - REGIONAL_PX + 1, REGIONAL_PX):
+            lat, lon = (float(v) for v in prod.grid.to_latlon(line0 + REGIONAL_PX / 2, samp0 + REGIONAL_PX / 2))
+            win = prod.window(line0, line0 + REGIONAL_PX, samp0, samp0 + REGIONAL_PX)
+            rows.append({"tile_id": tile_id(lat, lon), "area": area, "source": source, "lat_c": lat, "lon_c": lon,
+                         "line0": line0, "samp0": samp0, "m_per_px": prod.grid.m_per_px, "practice": False,
+                         "missing_frac": float(np.isnan(win).mean())})
+    return pd.DataFrame(rows)
+
+
+def load_table(area: str) -> pd.DataFrame:
+    return pd.read_csv(TILE_DIR / f"tiles_{area}.csv")
+
+
+# ---------------------------------------------------------------- sun direction (3.3)
+
+def _highpass64(a: np.ndarray) -> np.ndarray:
+    ok = np.isfinite(a)
+    a = np.where(ok, a, np.median(a[ok]) if ok.any() else 0.0)
+    return a - ndimage.gaussian_filter(a, 8.0)
+
+
+def estimate_sun(tile: np.ndarray, dtm: np.ndarray, ground_m: float) -> tuple[float, float, float]:
+    """(azimuth, elevation, correlation) of the hillshade that best matches the high-passed tile.
+
+    tile and dtm cover the same north-up square of side ground_m; both are compared at 64 x 64."""
+    t = _highpass64(resample(tile, 64, 64).astype(np.float64)).ravel()
+    d = resample(dtm, 64, 64).astype(np.float64)
+    ok = np.isfinite(d)
+    if not ok.any() or t.std() == 0:
+        return math.nan, math.nan, 0.0
+    d = ndimage.gaussian_filter(np.where(ok, d, np.median(d[ok])), 0.7)
+    gy, gx = np.gradient(d, ground_m / 64.0)
+    east, north = gx, -gy  # uphill gradient
+    nz = 1.0 / np.sqrt(1.0 + east**2 + north**2)
+    az, el = np.radians(SUN_AZ), np.radians(SUN_EL)
+    ne, nn = (-east * nz).ravel(), (-north * nz).ravel()
+    # Lambert: cos(el) * (n . sun azimuth) + sin(el) * nz, high-passed per term.
+    basis = np.stack([_highpass64(v.reshape(64, 64)).ravel() for v in (ne, nn, nz.ravel())])
+    coef = np.stack([np.outer(np.cos(el), np.sin(az)), np.outer(np.cos(el), np.cos(az)),
+                     np.repeat(np.sin(el)[:, None], len(az), 1)], axis=-1).reshape(-1, 3)
+    hs = coef @ basis
+    hs -= hs.mean(axis=1, keepdims=True)
+    t = t - t.mean()
+    corr = hs @ t / np.maximum(np.linalg.norm(hs, axis=1) * np.linalg.norm(t), 1e-12)
     i = int(np.argmax(corr))
-    el = elevations[i // len(azimuths)]
-    az = float(azimuths[i % len(azimuths)])
-    return az, float(el), float(corr[i])
+    return float(SUN_AZ[i % len(SUN_AZ)]), float(SUN_EL[i // len(SUN_AZ)]), float(corr[i])
 
 
-def dtm_window_for(row, dtm_products: dict) -> np.ndarray:
-    src = row["source"]
-    if src.startswith("regional"):
-        area = src.replace("regional_", "")
-        prod = dtm_products[f"regional_{area}"] if f"regional_{area}" in dtm_products else None
-        if prod is None:
-            return np.full((128, 128), np.nan, np.float32)
+def tile_sun(row, tile: np.ndarray, maps: Maps) -> tuple[float, float, float]:
+    ground = tile.shape[0] * row["m_per_px"]
+    dtm_prod = maps[row["source"]][1]
+    if row["source"].startswith("regional"):
         l0, s0 = int(row["line0"]), int(row["samp0"])
-        return prod.window(l0, l0 + REGIONAL_PX, s0, s0 + REGIONAL_PX)
-    key = {"global_equ": "equ", "global_north": "north", "global_south": "south"}[src]
-    prod = dtm_products[key]
-    lat, lon = float(row["lat_c"]), float(row["lon_c"])
-    line_f, samp_f = prod.grid.to_pix(lat, lon)
-    half = max(16, int(round(128 * 35.0 / prod.grid.m_per_px)))
-    return prod.window(int(float(line_f)) - half, int(float(line_f)) + half,
-                         int(float(samp_f)) - half, int(float(samp_f)) + half)
+        dtm = dtm_prod.window(l0, l0 + REGIONAL_PX, s0, s0 + REGIONAL_PX)
+    else:
+        dtm = _cut(dtm_prod, row, 64, ground / 64.0)
+    return estimate_sun(tile, dtm, ground)
 
 
-def open_dtm_products() -> dict:
-    return {
-        "equ": read_map(HAMO_EQU_PATH),
-        "north": read_map(HAMO_NORTH_PATH),
-        "south": read_map(HAMO_SOUTH_PATH),
-        **{f"regional_{a}": read_map(regional_path(a, "DTM")) for a in REGIONAL_NAMES},
-    }
+def fill_weak_sun(df: pd.DataFrame, min_corr: float = 0.2) -> pd.DataFrame:
+    """Where the correlation is below min_corr use the 8 nearest good tiles (circular median azimuth)."""
+    from scipy.spatial import cKDTree
 
-
-def add_sun_columns(df: pd.DataFrame, products: dict, dtm_products: dict, limit: int | None = None) -> pd.DataFrame:
+    lat, lon = np.radians(df["lat_c"].to_numpy()), np.radians(df["lon_c"].to_numpy())
+    xyz = R_KM * np.stack([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)], 1)
+    good = (df["sun_corr"] >= min_corr).to_numpy() & df["sun_az"].notna().to_numpy()
     df = df.copy()
-    df["sun_az"] = np.nan
-    df["sun_el"] = np.nan
-    df["sun_corr"] = np.nan
-    idx = df.index[:limit] if limit else df.index
-    for i in idx:
-        row = df.loc[i]
-        try:
-            tile = get_tile(row, products)
-            dtm = dtm_window_for(row, dtm_products)
-            if tile.shape != dtm.shape:
-                dtm = _fill_nan(dtm)
-                dtm = ndimage.zoom(dtm, (tile.shape[0] / dtm.shape[0], tile.shape[1] / dtm.shape[1]), order=1, mode="nearest")[: tile.shape[0], : tile.shape[1]]
-            az, el, c = estimate_sun(tile, dtm)
-        except Exception:
-            az, el, c = 0.0, 45.0, 0.0
-        df.loc[i, ["sun_az", "sun_el", "sun_corr"]] = az, el, c
-    # plan 3.3: below 0.2 correlation, use the median of neighbouring tiles in the table order
-    low = df["sun_corr"] < 0.2
-    if low.any() and df["sun_corr"].notna().sum() > 8:
-        med_az = float(np.nanmedian(np.where(df["sun_corr"] >= 0.2, df["sun_az"], np.nan)))
-        med_el = float(np.nanmedian(np.where(df["sun_corr"] >= 0.2, df["sun_el"], np.nan)))
-        df.loc[low, "sun_az"] = med_az
-        df.loc[low, "sun_el"] = med_el
+    weak = np.flatnonzero(~good)
+    if not good.any():
+        df.loc[df.index[weak], ["sun_az", "sun_el"]] = 0.0, 45.0
+        return df
+    gi = np.flatnonzero(good)
+    _, nb = cKDTree(xyz[gi]).query(xyz[weak], k=min(8, len(gi)))
+    nb = gi[np.atleast_2d(nb.T).T]
+    az = np.radians(df["sun_az"].to_numpy()[nb])
+    ref = np.arctan2(np.sin(az).mean(1), np.cos(az).mean(1))[:, None]
+    med = ref[:, 0] + np.median((az - ref + np.pi) % (2 * np.pi) - np.pi, axis=1)
+    df.iloc[weak, df.columns.get_loc("sun_az")] = np.degrees(med) % 360.0
+    df.iloc[weak, df.columns.get_loc("sun_el")] = np.median(df["sun_el"].to_numpy()[nb], axis=1)
     return df
 
 
 # ---------------------------------------------------------------- polar check
 
-def _sample_latlon(prod: Product, lats, lons) -> np.ndarray:
-    line, samp = prod.grid.to_pix(lats, lons)
-    li = np.clip(np.rint(line).astype(int), 0, prod.data.shape[0] - 1)
-    si = np.clip(np.rint(samp).astype(int), 0, prod.data.shape[1] - 1)
-    w = np.asarray(prod.data[li, si], float)
-    w[w == prod.missing] = np.nan
-    return w
-
-
-def verify_polar_orientation() -> dict:
-    """Correlate polar and equatorial mosaics sampled on a common lat/lon grid at lat 55-65."""
-    equ = read_map(EQU_PATH)
-    n = read_map(NORTH_PATH)
-    lats = np.linspace(55, 65, 51)[:, None] * np.ones((1, 41))
-    lons = (np.linspace(-20, 20, 41)[None, :] + 180.0) % 360.0 * np.ones((51, 1))
-    a = _sample_latlon(equ, lats, lons)
-    b = _sample_latlon(n, lats, lons)
-
-    def corr(x, y):
-        ok = np.isfinite(x) & np.isfinite(y)
-        if ok.sum() < 50:
-            return 0.0
-        return float(np.corrcoef(x[ok], y[ok])[0, 1])
-
-    variants = {
-        "identity": b, "flipud": b[::-1], "fliplr": b[:, ::-1],
-        "rot90": np.rot90(b), "rot180": np.rot90(b, 2), "rot270": np.rot90(b, 3),
-    }
-    scores = {k: round(corr(a, v), 4) if v.shape == a.shape else None for k, v in variants.items()}
-    best = max((k for k, v in scores.items() if v is not None), key=lambda k: scores[k])
-    return {"correlations": scores, "best": best, "identity_corr": scores.get("identity")}
+def check_polar() -> dict:
+    """Correlate each polar mosaic with the equatorial one at lat 55-59 through the grid transforms."""
+    maps = Maps()
+    equ = maps["global_equ"][0]
+    out = {}
+    for source, sign in (("global_north", 1.0), ("global_south", -1.0)):
+        polar = maps[source][0]
+        lats = sign * np.linspace(55, 59, 200)[:, None] * np.ones((1, 600))
+        lons = np.linspace(0, 360, 600, endpoint=False)[None, :] * np.ones((200, 1))
+        vals = []
+        for prod, dlon in ((equ, 0.0), (polar, 0.0), (polar, 180.0)):
+            line, samp = prod.grid.to_pix(lats, lons + dlon)
+            li = np.clip(np.rint(line).astype(int), 0, prod.grid.shape[0] - 1)
+            si = np.clip(np.rint(samp).astype(int), 0, prod.grid.shape[1] - 1)
+            vals.append(prod.data[li, si].astype(float))
+        ok = (vals[0] > 0) & (vals[1] > 0) & (vals[2] > 0)
+        out[source] = {"r": round(float(np.corrcoef(vals[0][ok], vals[1][ok])[0, 1]), 4),
+                       "r_rotated_180": round(float(np.corrcoef(vals[0][ok], vals[2][ok])[0, 1]), 4)}
+    return out
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Build tile tables (plan 3.2/3.3)")
-    ap.add_argument("cmd", choices=["build", "show", "check-polar"])
+    ap = argparse.ArgumentParser(description="Build tile tables (plan 3.2)")
+    ap.add_argument("cmd", choices=["build", "check-polar"])
     ap.add_argument("--areas", default="global,haulani,ikapati,ahuna,occator")
-    ap.add_argument("--out", type=Path, default=DATA / "tiles")
-    ap.add_argument("--with-sun", action="store_true", help="estimate sun per tile (slow for global)")
-    ap.add_argument("--limit", type=int, default=None)
-    ap.add_argument("tile_id", nargs="?")
     args = ap.parse_args()
     if args.cmd == "check-polar":
-        print(verify_polar_orientation())
+        print(check_polar())
         return
-    if args.cmd == "build":
-        for area in args.areas.split(","):
-            area = area.strip()
-            if area == "global":
-                df = build_global_table()
-            else:
-                df = build_regional_table(area)
-            if args.with_sun:
-                prods = open_products((area,))
-                dtms = open_dtm_products()
-                df = add_sun_columns(df, prods, dtms, limit=args.limit)
-            args.out.mkdir(parents=True, exist_ok=True)
-            table_path(args.out and area, args.out).parent.mkdir(parents=True, exist_ok=True)
-            df.to_csv(table_path(area, args.out), index=False)
-            print(area, len(df), "practice:", int(df["practice"].sum()) if "practice" in df else "-")
-        return
-    # show
+    TILE_DIR.mkdir(parents=True, exist_ok=True)
     for area in args.areas.split(","):
-        try:
-            df = load_table(area.strip(), args.out)
-        except Exception:
-            continue
-        hit = df[df["tile_id"] == args.tile_id]
-        if len(hit):
-            print(hit.to_string(index=False))
-            return
-    raise SystemExit(f"tile {args.tile_id} not found")
+        df = build_table(area)
+        tmp = TILE_DIR / f"tiles_{area}.tmp"
+        df.to_csv(tmp, index=False)
+        tmp.replace(TILE_DIR / f"tiles_{area}.csv")
+        print(f"{area}: {len(df)} tiles, practice {int(df['practice'].sum())}, "
+              f"over half missing {int((df['missing_frac'] > 0.5).sum())}", df["area"].value_counts().to_dict())
 
 
 if __name__ == "__main__":
