@@ -590,21 +590,23 @@ def load_lights(open_main: bool, cf: CutFlow) -> pd.DataFrame:
     return df
 
 
-def dtm_local_incidence(df: pd.DataFrame) -> np.ndarray:
-    """Local incidence at each item on the HAMO DTM, smoothed to the item's pixel, Sun of the frame."""
-    from frames import index
+def dtm_local_incidence(lat, lon, res_m, sun_lat, sun_lon) -> np.ndarray:
+    """Local incidence (degrees) at ground points on the HAMO DTM: the DTM is box-smoothed over the point's
+    pixel (res_m) before the normal is taken; the Sun is the direction of the sub-solar point. NaN where the
+    DTM has gaps. Importable: the same rule is applied to found sources, planted lamps and coverage."""
     from geometry import surface
     from tiles import Maps, _window_wrap
 
-    geo = index().drop_duplicates("product").set_index("product")
+    lat, lon, res_m, sun_lat, sun_lon = np.broadcast_arrays(*(np.asarray(x, float) for x in
+                                                              (lat, lon, res_m, sun_lat, sun_lon)))
     maps = Maps()
-    out = np.full(len(df), np.nan)
-    for k, r in enumerate(df.itertuples()):
-        source = "global_equ" if abs(r.lat) <= 60 else ("global_north" if r.lat > 0 else "global_south")
+    out = np.full(lat.shape, np.nan)
+    for k in np.ndindex(lat.shape):
+        source = "global_equ" if abs(lat[k]) <= 60 else ("global_north" if lat[k] > 0 else "global_south")
         dtm = maps[source][1]
         g = dtm.grid
-        line, samp = (int(round(float(v))) for v in g.to_pix(r.lat, r.lon))
-        h = max(1, int(round(r.res_m / g.m_per_px / 2)))
+        line, samp = (int(round(float(v))) for v in g.to_pix(lat[k], lon[k]))
+        h = max(1, int(round(res_m[k] / g.m_per_px / 2)))
         n = h + 2
         l0, s0 = line - n, samp - n
         win = _window_wrap(dtm, l0, l0 + 2 * n + 1, s0, s0 + 2 * n + 1) if g.kind == "equ" \
@@ -613,20 +615,29 @@ def dtm_local_incidence(df: pd.DataFrame) -> np.ndarray:
             continue
         win = ndimage.uniform_filter(win, 2 * h + 1, mode="nearest")
         _, nrm = surface(win, g, l0, s0)
-        sun = unit(*geo.loc[r.product, ["sun_lat", "sun_lon"]])
-        out[k] = float(np.degrees(np.arccos(np.clip(nrm[n, n] @ sun, -1, 1))))
+        out[k] = float(np.degrees(np.arccos(np.clip(nrm[n, n] @ unit(sun_lat[k], sun_lon[k]), -1, 1))))
     return out
 
 
+def night_rule(lat, lon, res_m, sun_lat, sun_lon) -> np.ndarray:
+    """Plan 3.8 at the DTM point: True where local incidence on the HAMO DTM > NIGHT_INC (or a DTM gap)."""
+    return ~(dtm_local_incidence(lat, lon, res_m, sun_lat, sun_lon) <= NIGHT_INC)
+
+
 def cut_lights(df: pd.DataFrame, cf: CutFlow) -> pd.DataFrame:
+    from frames import index
+
     if "sunlit" in df:
         lit = df["sunlit"].astype(str).str.lower().eq("true").to_numpy()
-        df = cf.cut(df, ~lit, "sunlit terrain (horizon ray)",
+        df = cf.cut(df, ~lit, "sunlit terrain (shadow ray)",
                     "lights.py: nothing on the HAMO DTM blocks the Sun from the ground point")
-    inc = dtm_local_incidence(df) if len(df) else np.array([])
+    sun = index().drop_duplicates("product").set_index("product").loc[df["product"], ["sun_lat", "sun_lon"]]
+    inc = dtm_local_incidence(df["lat"], df["lon"], df["res_m"], sun["sun_lat"], sun["sun_lon"]) \
+        if len(df) else np.array([])
     df = df.assign(dtm_inc=inc)
-    return cf.cut(df, ~(inc <= NIGHT_INC), "lit terrain (local incidence)",
-                  f"local incidence on the HAMO DTM <= {NIGHT_INC:g} deg (plan 3.8; lights.py masks on the ellipsoid)")
+    return cf.cut(df, ~(inc <= NIGHT_INC), "night rule (local incidence on the DTM)",
+                  f"local incidence on the HAMO DTM <= {NIGHT_INC:g} deg at the DTM point (plan 3.8; "
+                  "lights.py masks on the ellipsoid)")
 
 
 def vir_times() -> pd.Series:
