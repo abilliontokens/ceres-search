@@ -47,7 +47,7 @@
 
     const mapRows = el("div"), practice = el("div"), main = el("div"), boxes = [];
     const hatch = el("i"); hatch.style.cssText = "background:var(--hatch);outline:1px solid #15191b";
-    mapRows.append(row({ id: "areas", name: "Study areas", note: "White outlines. Stripes mark the areas whose results are sealed.", icon: hatch, on: true, count: DATA.areas.length, change: C.showAreas }));
+    mapRows.append(row({ id: "areas", name: "Study areas", note: "White outlines." + (DATA.sealed ? " Stripes mark the areas whose results are sealed." : ""), icon: hatch, on: true, count: DATA.areas.length, change: C.showAreas }));
     for (const l of C.layers) {
       let link = null;
       if (l.group !== "map") { link = el("button", { type: "button", className: "link", textContent: "Go to these" }); link.addEventListener("click", () => C.flyToLayer(l.id)); }
@@ -165,10 +165,10 @@
     page.append(h("Is Ahuna Mons a pyramid?"), p("The test compares a mountain with two shapes: a smooth dome and a pyramid with flat faces. We tried it on made-up mountains with real Ceres ground added on top."));
     const grid = ([n, of], text) => { const g = el("div"); for (let i = 0; i < of; i++) g.append(el("i", { className: i < n ? "on" : "" })); return el("section", {}, g, el("strong", { textContent: `${n} of ${of}` }), p(text)); };
     page.append(el("div", { className: "dots" }, grid(c.pyramids, "made-up pyramids were called pyramids"), grid(c.domes, "made-up domes were called pyramids")),
-      p(c.verdicts?.c1 ? `Result for Ahuna Mons: ${c.verdicts.c1}.` : "So the test works. It has not been run on Ahuna Mons."), src(c.source),
-      h("Is it an upside-down copy of the crater beside it?"), p(`The study will compare the mountain with that crater and with ${c.controls} ordinary craters of similar size. If many of them match as well, the likeness means nothing.`),
-      p(c.verdicts?.c2 ? `Result: ${c.verdicts.c2}.` : "Not run yet."), src(c.controls_source),
-      h("Is the “square” in Occator unusual?"), p(c.verdicts?.c3 ? `Result: ${c.verdicts.c3}.` : "Not run yet. The square itself was looked at before the rules were frozen, so this test is not fully blind."), src("docs/lab_notebook.md"));
+      p(c.verdicts?.c1 ? `Result for Ahuna Mons: ${c.verdicts.c1}.` : "So the test works. It has not been run on Ahuna Mons."), src(c.verdicts?.c1 ? `${c.source}, results/claims/c1.json` : c.source),
+      h("Is it an upside-down copy of the crater beside it?"), p(`The ${c.verdicts?.c2 ? "study compared" : "study will compare"} the mountain with that crater and with ${c.controls} ordinary craters of similar size. If many of them match as well, the likeness means nothing.`),
+      p(c.verdicts?.c2 ? `Result: ${c.verdicts.c2}.` : "Not run yet."), src(c.verdicts?.c2 ? `${c.controls_source}, results/claims/c2.json` : c.controls_source),
+      h("Is the “square” in Occator unusual?"), p(c.verdicts?.c3 ? `Result: ${c.verdicts.c3}. The square itself was looked at before the rules were frozen, so this test is not fully blind.` : "Not run yet. The square itself was looked at before the rules were frozen, so this test is not fully blind."), src(c.verdicts?.c3 ? "docs/lab_notebook.md, results/claims/c3.json" : "docs/lab_notebook.md"));
     if (!C.failed) { const b = el("button", { type: "button", className: "link", textContent: "Show the three places on the map" }); b.addEventListener("click", () => { const box = document.querySelector("#layer-claims"); if (!box.checked) box.click(); C.flyTo({ lat: 0, lon: 278, dist: 1500, tilt: 0, head: 0 }); }); page.append(b); }
     return page;
   }
@@ -198,7 +198,7 @@
   // ------------------------------------------------------------------ tiles
   function tilesPage() {
     const page = el("div"), T = DATA.tiles;
-    if (!T) { page.append(p("No practice tiles in this export.")); return page; }
+    if (!T?.rows) { page.append(p("No practice tiles in this export.")); return page; }
     const tbl = el("table"), summary = [num(T.shown) + " tiles"];
     page.append(h("Practice tiles"), p("Every tile the computer scored while practising. None of them is in the sealed areas; the exporter checks every one. Scores are how unusual or straight-edged each tile looked; 0 is typical."), src(T.source));
     const search = el("input", { type: "text", id: "tilesearch", placeholder: "Type part of a tile id, e.g. -12.4" });
@@ -256,8 +256,8 @@
     sortSel.addEventListener("change", () => { pageNo = 0; renderList(); });
     bout.addEventListener("change", drawOutlines);
     renderList();
-    page.append(h("Tiles in the sealed areas (counts only)"));
-    for (const a of T.sealed_counts ?? []) page.append(p(a.name + ": " + num(a.tiles) + " tiles. No scores or records are listed here."));
+    page.append(h(DATA.sealed ? "Tiles in the sealed areas (counts only)" : "Tiles at Ahuna Mons and Occator (counts only)"));
+    for (const a of T.sealed_counts ?? []) page.append(p(a.name + ": " + num(a.tiles) + " tiles." + (DATA.sealed ? " No scores or records are listed here." : " Their results are in the search-result layers.")));
     return page;
   }
 

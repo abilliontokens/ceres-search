@@ -350,25 +350,36 @@ def map_layers() -> list[dict]:
                                                 ["Catalogue number", r.id]], extra=float(r.D_km))
          for r in shown.itertuples()],
         total=len(ids),
-        hidden=f"{len(ids) - len(shown)} of {len(ids)} lie in sealed ground and are not drawn." if len(shown) < len(ids) else ""))
+        hidden=f"{len(db) - len(shown)} of {len(db)} lie in sealed ground and are not drawn." if len(shown) < len(db) else ""))
 
     gaz = gaz.set_index("name")
     b = read_craters()
     b = b.loc[gc_km(b["lat"], b["lon"], -8.47, 315.30).argmin()]
     sq = load_csv("docs/occator_square.csv").iloc[0]
+    verdicts = claim_verdicts()
+    tested = lambda k: ["Result", verdicts[k]] if k in verdicts else ["Tested yet", "No"]  # noqa: E731
     claims = [
-        pt(*gaz.loc["Ahuna Mons", ["lat", "lon"]], "Ahuna Mons", [["The claim", "It is a pyramid"], ["Tested yet", "No"]]),
+        pt(*gaz.loc["Ahuna Mons", ["lat", "lon"]], "Ahuna Mons", [["The claim", "It is a pyramid"], tested("c1")]),
         pt(b["lat"], b["lon"], "Crater beside Ahuna Mons",
            [["The claim", "The mountain is an upside-down copy of this crater"], ["Width", f(b["D_km"], 0, " km")],
-            ["Tested yet", "No"]]),
+            tested("c2")]),
         pt(sq["lat"], sq["lon"], "The “square” in Occator",
            [["The claim", "It has an unusually geometric shape"], ["Size", f"about {int(sq['size_m'])} m"],
-            ["Tested yet", "No"]]),
+            tested("c3")]),
     ]
-    out.append(layer("claims", "map", "Places in the published claims",
-                     "Three claims made by other people. This study will test them once the rules are frozen.",
-                     "docs/occator_square.csv, docs/prior_work.md", claims))
+    note = "Three claims made by other people. " + (
+        "Click one to see the study's result." if verdicts else "This study will test them once the rules are frozen.")
+    out.append(layer("claims", "map", "Places in the published claims", note,
+                     "docs/occator_square.csv, docs/prior_work.md" + (", results/claims" if verdicts else ""), claims))
     return out
+
+
+def claim_verdicts() -> dict:
+    """Verdicts of the main claim runs (results/claims/c1-c3.json); empty while sealed."""
+    if not unsealed:
+        return {}
+    return {k: load_json(f"results/claims/{k}.json").get("verdict") for k in ("c1", "c2", "c3")
+            if exists(f"results/claims/{k}.json")}
 
 
 STATUS_WORDS = {"ok": "Accepted: lines up with the map",
@@ -564,6 +575,11 @@ def practice_layers() -> list[dict]:
     return out
 
 
+STREAM_WORDS = {"structures": "shapes in the map", "lights": "lights at night", "heat": "warm spots", "glints": "flashes",
+                "change": "changes between photos", "colour": "odd colours", "gamma": "gamma rays", "radio": "radio"}
+AREA_WORDS = {"ahuna": "Ahuna Mons", "occator": "Occator", "global": "all of Ceres", "haulani": "Haulani"}
+
+
 def main_layers() -> list[dict]:
     out = []
     for area, where in (("ahuna", "Ahuna Mons"), ("occator", "Occator")):
@@ -574,7 +590,8 @@ def main_layers() -> list[dict]:
         if df.empty:
             continue
         stream, area = path.stem.removeprefix("tiers_"), path.parent.name
-        out.append(layer(f"cand_{stream}_{area}", "main", f"Candidates: {stream}, {area}",
+        out.append(layer(f"cand_{stream}_{area}", "main",
+                         f"Candidates: {STREAM_WORDS.get(stream, stream)}, {AREA_WORDS.get(area, area)}",
                          "Items that needed checking. A: unexplained after every check. B: weak or seen once. C: explained.",
                          rel, [pt(r.lat, r.lon, f"Candidate, group {r.tier}", [["Why", str(r.reason)]], main=r.tier == "A")
                                for r in df.itertuples()]))
@@ -745,8 +762,7 @@ def claims() -> dict:
            "controls": n["n_valid"], "source": "results/practice/claims_validation.json",
            "controls_source": "results/practice/claims_c2_controls.json"}
     if unsealed:
-        out["verdicts"] = {k: load_json(f"results/claims/{k}.json").get("verdict") for k in ("c1", "c2", "c3")
-                           if exists(f"results/claims/{k}.json")}
+        out["verdicts"] = claim_verdicts()
     return out
 
 

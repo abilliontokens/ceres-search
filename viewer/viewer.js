@@ -468,7 +468,7 @@ window.Ceres = (() => {
     mark(p[1], p[0]);
     look.uFrame.value.set(0, 0, -1, -1);
     if (box) { const w = box[1] - box[0] === 360 ? 360 : ((box[1] - box[0]) % 360 + 360) % 360; look.uFrame.value.set(box[0] + w / 2, (box[2] + box[3]) / 2, w / 2, (box[3] - box[2]) / 2); }
-    showCard({ title: p[3], tag: layer.group === "practice" ? DATA.practice_label : null, text: layer.group === "practice" ? layer.note : null,
+    showCard({ title: p[3], tag: layer.group === "practice" ? DATA.practice_label : null, text: layer.group !== "map" ? layer.note : null,
       rows: [...p[4], ["Where", coords(p[1], p[0])]], source: layer.source });
   }
   function areaCard(a) { showCard({ title: a.sealed ? `${a.name}: results sealed` : a.name, text: a.text, sealed: a.sealed, source: a.source }); }
