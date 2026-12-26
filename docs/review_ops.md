@@ -10,15 +10,15 @@ have the same model in both slots. A structure candidate needs both slots to say
 Sheet counts from `sheets.py plan` (`preregistration.md`, opening notes): Ahuna box 118
 sheets of 8 tiles (two panels), Ahuna region 214 sheets of 16 tiles, Occator box 58 sheets
 of 8 tiles. A launch opens no more images than omp lets the model keep in one request (next
-section): five sheets and their quarters per launch on slot A, one sheet and its four
-quarters on slot B, so the two slots are chunked separately:
+section): five sheets and their quarters per launch on both slots (each slot is chunked by
+its own model's K, which is 30 for both):
 
 | Set | Sheets | Tiles per sheet | Launches, slot A | Launches, slot B | Launches, both slots |
 |---|---|---|---|---|---|
-| Ahuna box | 118 | 8 | 24 | 118 | 142 |
-| Ahuna region | 214 | 16 | 43 | 214 | 257 |
-| Occator box | 58 | 8 | 12 | 58 | 70 |
-| Total | 390 | | 79 | 390 | 469, plus redos |
+| Ahuna box | 118 | 8 | 24 | 24 | 48 |
+| Ahuna region | 214 | 16 | 43 | 43 | 86 |
+| Occator box | 58 | 8 | 12 | 12 | 24 |
+| Total | 390 | | 79 | 79 | 158, plus redos |
 
 Why the care: the end-to-end dry run needed 15 launches, 4 killed batches and 1 void batch
 for 20 sheets (`results/practice/dryrun.json`, key `glitches`). Batches of several sheets
@@ -48,29 +48,31 @@ line 136 (`totalImages - providerImageBudget(model.provider)`).
 | Model | Budget (images per request) | Why | K (image reads per launch) | Sheets per launch | M (sheets with quarters) |
 |---|---|---|---|---|---|
 | `css/claude-opus-5-5` (slot A) | 64 | `imageCountBudget: 64` in `~/.omp/agent/models.yml`, set 2026-12-26 from the probe below | 30 | 5 | 5 |
-| `muse-code/muse-ember-1.1` (slot B) | 5 | no `image-count-budget` rule for muse-code, no models.yml entry | 5 | 1 | 1 |
+| `muse-code/muse-ember-1.1` (slot B) | 32 | `imageCountBudget: 32` under `muse-code.modelOverrides` in `~/.omp/agent/models.yml`, set 2026-12-26 from the probe below | 30 | 5 | 5 |
 | `anthropic/claude-sonnet-5-6` (redo, adjudicator) | 90 (600 on the official endpoint) | anthropic rule `image-count-budget 90` | 30 | 5 | 5 |
 
 There is also a byte budget, but only on official endpoints (Anthropic: 120,000,000 base64
 characters), far above a review launch. Rules (`max_image_reads`, `sheets_per_launch`,
 `quarter_sheets` in `src/review_ops.py`):
 - K = min(budget, 5 sheets x 5 images + 5 re-opens): never above the budget, so omp never has
-  an image to drop. Slot A and the redo model get K = 30: five full sheets plus five
-  re-opens. Slot B's K equals its budget: one sheet and its four quarters, nothing to spare
-  for a re-open (a re-open would be the 6th image and push the sheet image out).
-- A launch holds as many sheets as fit with all their quarters inside K, chunked per slot:
-  five sheets for A (the last chunks hold four when the count does not divide by five), one
-  for B.
+  an image to drop. Both slots and the redo model get K = 30: five full sheets plus five
+  re-opens. A model with no known budget (omp's floor 5) would get K = 5: one sheet and its
+  four quarters, nothing to spare for a re-open.
+- A launch holds as many sheets as fit with all their quarters inside K, chunked per slot by
+  that slot's model: five sheets for A and B (the last chunks hold four when the count does
+  not divide by five).
 - M = how many of the launch's sheets may have their quarters opened within K.
 - Both numbers are written into every reviewer's task as a hard rule ("Hard image cap for
   this launch: K = 30 image reads in total (re-opens included); M = 5 ..."), and the session
   check counts the images actually given and flags a launch over K (`too_many_images`).
 
-The budget for slot A is the user's `~/.omp/agent/models.yml` (the model entry wins over the
-catalog; backup `models.yml.bak-20261226`). If it changes, change `IMAGE_BUDGETS` in
-`src/review_ops.py` to match before planning. omp resolves it: `omp --mode rpc --model
-css/claude-opus-5-5`, commands `get_state` and `get_available_models`, both report
-`imageCountBudget: 64` for css/claude-opus-5-5 (and none for muse-code/muse-ember-1.1).
+Both slot budgets are the user's `~/.omp/agent/models.yml` (the model entry wins over the
+catalog; muse-code is a built-in provider, so its entry is a `modelOverrides` entry with no
+baseUrl or key). Backups: `models.yml.bak-20261226` (before css) and
+`models.yml.bak-20261226-muse` (before muse-code). If either changes, change `IMAGE_BUDGETS`
+in `src/review_ops.py` to match before planning. omp resolves them: `omp --mode rpc --model
+<model>`, commands `get_state` and `get_available_models`, report `imageCountBudget: 64` for
+css/claude-opus-5-5 and `imageCountBudget: 32` for muse-code/muse-ember-1.1.
 
 ### Gateway image probe (2026-12-26)
 
@@ -83,7 +85,7 @@ so every image sent was delivered; the wrong counts are the model's own miscount
 | Model (wire) | N = 5 | 10 | 20 | 40 | 80 | 120 | Largest N with a right count | Budget set |
 |---|---|---|---|---|---|---|---|---|
 | `css/claude-opus-5-5` (anthropic-messages, the css gateway) | 5 | 10 | 20 | 40 | 80 | 118 | 80 | 64 (80 less 20%) |
-| `muse-code/muse-ember-1.1` (openai-responses, api.meta.ai) | 5 | 10 | 20 | 40 | 83 | not sent | 40 | none: stays at omp's floor 5 (no approval to change it; 40 less 20% would be 32) |
+| `muse-code/muse-ember-1.1` (openai-responses, api.meta.ai) | 5 | 10 | 20 | 40 | 83 | not sent | 40 | 32 (40 less 20%; approved and set later on 2026-12-26) |
 
 Cells are the counts the model replied.
 
@@ -104,7 +106,7 @@ Run the sets one at a time (Ahuna box first). Everything below is after the free
 2. **Plan the batches** (server):
    `python src/review_ops.py plan --set ahuna --sheet-dir review/sheets/ahuna --per-sheet 8`
    (region: `--per-sheet 16`.) This writes `data/review_ops/ahuna/manifest.json`: for each
-   slot its own chunks of sheets sized by its K (five sheets for slot A, one for slot B), one batch per
+   slot its own chunks of sheets sized by its K (five sheets for slots A and B), one batch per
    launch, with a batch id (`ahuna-A007`), an agent name (`RevAhunaA007`), the model and agent
    type, its K (`max_image_reads`) and M (`quarter_sheets`), and its own output folder
    `data/review_ops/ahuna/batches/ahuna-A007`.

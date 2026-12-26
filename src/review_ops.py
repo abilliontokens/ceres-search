@@ -26,11 +26,12 @@ developer and tool-result messages of the conversation and, when the count excee
 budget (`if (u <= a) return o;`), drops the oldest down to it (in steps of 25% of the budget).
 The budget is `model.imageCountBudget` from models.yml, else the catalog rule
 `image-count-budget` of the provider, else the floor 5 (`var Ee = 5`; source
-`packages/snapcompact/src/snapcompact.ts`, `DEFAULT_PROVIDER_IMAGE_BUDGET = 5`). muse-code (no
-rule, no models.yml entry) gets 5; anthropic gets 90 (600 on the official endpoint); css
-claude-opus-5-5 gets 64 from `imageCountBudget: 64` in `~/.omp/agent/models.yml`, added
-2026-12-26 after probing the gateway (80 images counted right, 120 miscounted; 64 = 80 less a
-20% margin; `docs/review_ops.md`). The byte budget applies only to official
+`packages/snapcompact/src/snapcompact.ts`, `DEFAULT_PROVIDER_IMAGE_BUDGET = 5`). anthropic
+gets 90 (600 on the official endpoint). css claude-opus-5-5 gets 64 and muse-code
+muse-ember-1.1 gets 32 from `imageCountBudget` in `~/.omp/agent/models.yml`, added 2026-12-26
+after probing each gateway (css: 80 images counted right, 120 miscounted; muse-code: 40 right,
+80 miscounted; each budget is the largest right N less a 20% margin; `docs/review_ops.md`).
+The byte budget applies only to official
 endpoints (Anthropic: 120,000,000 base64 characters), far above a review launch. The older
 npm install (`~/.bun/install/global/node_modules/@oh-my-pi`, 18.8.7) has the same 5 floor
 (snapcompact.ts lines 543-556; provider-image-budget.ts line 136). So a reviewer launch may
@@ -90,7 +91,7 @@ REPLY_TYPES = {"reviewer"}  # no write tool: their CSV comes back in the final r
 IMAGES_PER_SHEET = 5  # the sheet plus its four quarters
 # Most images omp lets one request to the model carry (see "Image budget" in the docstring);
 # a model with no budget known here gets omp's floor.
-IMAGE_BUDGETS = {"css/claude-opus-5-5": 64, "muse-code/muse-ember-1.1": 5,
+IMAGE_BUDGETS = {"css/claude-opus-5-5": 64, "muse-code/muse-ember-1.1": 32,
                  "anthropic/claude-sonnet-5-6": 90}
 OMP_IMAGE_FLOOR = 5
 SPARE_READS = 5  # re-opens allowed on top of 5 full sheets, when the budget has room
@@ -186,7 +187,7 @@ def plan_batches(set_name: str, sheets: list[str], per_sheet: int,
     per launch.
 
     A chunk holds as many sheets as the slot's model can open with their quarters within K:
-    five for css (budget 64) and one for muse-code (budget 5), so the slots' chunks differ."""
+    five for css (budget 64) and muse-code (budget 32) alike, both with K = 30."""
     models = {**SLOT_MODELS, **(models or {})}
     for m in models.values():
         if m not in AGENT_TYPES or m not in IMAGE_BUDGETS:
