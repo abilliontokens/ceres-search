@@ -49,3 +49,5 @@
 - **Limits per size.** An early version pooled fake sizes, which let large fakes carry claims about small ones. Each size now stands on its own fakes.
 - **Lean.** 30 theorems build; the axiom audit lists only propext, Classical.choice and Quot.sound.
 - **A second radio route.** VLASS images are down at NRAO but served without a login by CADC. Four single-epoch snapshots hold Ceres (3 GHz, 2020 to 2025). All 15 planet controls are detected at 20 to 77 sigma. Ceres' position was not measured. Details in `docs/radio_access.md`.
+- **Phase 2 data check (server, 2026-12-26).** `nice -n 15 .venv/bin/python src/fetch.py --workers 1 check` on ubuntu-shared, exit 0, verbatim: `frames: 2050 files, 8.63 GB, 0 bad, 0 without a published MD5 []`; `index: 26 files, 0.14 GB, 0 bad, 26 without a published MD5 []`; `static: 18 files, 12.05 GB, 0 bad, 4 without a published MD5 []`.
+- **Disk guard (server, 2026-12-26).** `python src/diskguard.py --report` on ubuntu-shared, exit 0: `/home/abilliontokens/et-study/ceres-search: 46.23 GB used of 80 GB cap (57.8%)`. PC side: not recorded.
