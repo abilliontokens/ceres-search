@@ -167,13 +167,9 @@ def frame_crops(area: str, rows: list[dict]) -> dict:
 # ---------------------------------------------------------------- main review sets (Phase 7)
 
 def build_review(area: str, seed: int = 26) -> pd.DataFrame:
-    from run_structures import RESULTS, area_table, real_scores
+    from run_structures import RESULTS, real_scores
 
     real = real_scores(area)
-    if area == "occator":
-        real = real.merge(area_table("occator")[["tile_id", "line0", "samp0"]], on="tile_id")
-    if area == "ahuna":
-        real = real.merge(area_table("ahuna")[["tile_id", "line0", "samp0"]], on="tile_id")
     recall = pd.read_csv(RESULTS / "fakes" / f"structures_recall_{area if area != 'occator' else 'ahuna'}.csv")
     rng = np.random.default_rng(seed)
     maps = Maps()

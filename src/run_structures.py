@@ -219,7 +219,8 @@ def cmd_score(a) -> None:
             chunk = records[k0:k1]
             got = list(ex.map(_real_job, chunk, chunksize=8))
             tiles = [g[0] for g in got]
-            out = rows.iloc[k0:k1][["tile_id", "area", "source", "lat_c", "lon_c", "m_per_px", "missing_frac"]].copy()
+            keep = [c for c in ("tile_id", "area", "source", "lat_c", "lon_c", "line0", "samp0", "m_per_px", "missing_frac") if c in rows]
+            out = rows.iloc[k0:k1][keep].copy()
             out["sun_az"] = [g[1] for g in got]
             out["sun_el"] = [g[2] for g in got]
             out["sun_corr"] = [g[3] for g in got]
