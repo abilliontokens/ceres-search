@@ -57,10 +57,17 @@ def cadc_tap(query: str) -> pd.DataFrame:
 
 
 def exact(command: str, jd: np.ndarray, center: str | None = None) -> pd.DataFrame:
-    """Horizons positions at the given Julian dates (geocentric unless center is given)."""
+    """Horizons positions at the given Julian dates, row for row (geocentric unless center is given).
+    Horizons returns a TLIST in time order, so the times are queried sorted and mapped back."""
     extra = {"CENTER": center} if center else {}
-    return pd.concat([horizons(command, TLIST="'" + " ".join(f"{t:.6f}" for t in jd[i:i + 45]) + "'",
-                               TLIST_TYPE="JD", **extra) for i in range(0, len(jd), 45)], ignore_index=True)
+    jd = np.round(np.asarray(jd, float), 6)
+    u = np.unique(jd)
+    res = pd.concat([horizons(command, TLIST="'" + " ".join(f"{t:.6f}" for t in u[i:i + 45]) + "'",
+                              TLIST_TYPE="JD", **extra) for i in range(0, len(u), 45)], ignore_index=True)
+    res = res.sort_values("jd").reset_index(drop=True)
+    if len(res) != len(u) or np.abs(res.jd.to_numpy() - u).max() > 1e-5:
+        raise RuntimeError(f"Horizons returned {len(res)} rows for {len(u)} times")
+    return res.iloc[np.searchsorted(u, jd)].reset_index(drop=True)
 
 
 # --- VLASS snapshot search --------------------------------------------------------------------
