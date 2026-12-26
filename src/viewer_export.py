@@ -49,6 +49,7 @@ ALLOWED = [
     "results/radio_vlass_measured.csv", "results/radio_racsmid_controls.csv",
     "results/radio_catalogue_completeness.json",
     "results/practice/lights.json", "results/practice/heat.json", "results/practice/gamma.json",
+    "results/practice/phase6_selftest_gamma.json",
     "results/practice/dryrun.json",
     "results/practice/claims_validation.json", "results/practice/claims_c2_controls.json",
     "results/practice/structures_diagnostics.json", "results/practice/structures_recall_practice.csv",
@@ -742,6 +743,12 @@ def limits() -> dict:
            "heat_source": "results/practice/heat.json",
            "gamma": [[x["amplitude_cps_at_385km"], x["recovered_fraction"]] for x in ga["fakes"]],
            "gamma_background": ga["phases"]["CSH"]["mean_rate_cps"], "gamma_source": "results/practice/gamma.json"}
+    if exists("results/practice/phase6_selftest_gamma.json"):
+        p6 = load_json("results/practice/phase6_selftest_gamma.json")
+        out["gamma_scan"] = [[f["amplitude_cps_at_385km"], f["recovered"]["recall"]] for f in p6["scan"]["fakes"]]
+        out["gamma_fixed"] = [[f["amplitude_cps_at_385km"], f["targeted"]["recall"]] for f in p6["fixed_point"]["fakes"]]
+        out["gamma_fixed_place"] = p6["point"]["name"]
+        out["gamma_p6_source"] = "results/practice/phase6_selftest_gamma.json"
     areas = {k: v for k, v in li.get("tier_a", {}).get("areas", {}).items() if k == "practice"}
     if exists("results/practice/stack_sensitivity_haulani.csv"):
         s = load_csv("results/practice/stack_sensitivity_haulani.csv")

@@ -150,11 +150,16 @@
     if (l.changes) page.append(h("Changes on the ground"), p("Share of planted patches found when one photo was changed on purpose, by patch size and by how much brighter or darker the patch became. This is the first step only; a real change must pass further checks."),
       el("table", {}, el("thead", {}, el("tr", {}, ...["Patch width", ...l.changes_steps.map((c) => `${pct(c)} change`)].map((x) => el("th", { textContent: x })))), el("tbody", {}, ...l.changes.map((r) => el("tr", {}, el("td", { textContent: `${num(r.metres)} m` }), ...r.found.map((v) => el("td", { textContent: pct(v) })))))), src(l.changes_source));
 
-    const bars = el("div", { className: "bars" });
-    for (const [a, v] of l.gamma) { const i = el("i"); i.style.setProperty("--v", pct(v)); bars.append(el("span", { textContent: `${a.toFixed(1)} per s` }), i, el("span", { textContent: pct(v) })); }
-    page.append(h("Gamma-ray sources"), p(`Share of planted sources found, by the extra counts per second they would add with Dawn 385 km overhead. The normal background is about ${num(l.gamma_background)} counts per second.`), bars,
-      p("We cannot turn this into the strength of a source, because no published figure says how sensitive the instrument is."), src(`${l.gamma_source}; docs/facts.md`),
-      h("Radio transmitters"), p(`${DATA.radio.rows.some((q) => q.measured) ? "Estimates and measurements" : "Estimates only, nothing measured at Ceres yet"}: the ${DATA.radio.rows.length} radio images could show transmitters of about ${kw(Math.min(...DATA.radio.rows.map((q) => q.watts)))} to ${kw(Math.max(...DATA.radio.rows.map((q) => q.watts)))}. The Radio tab has the list.`), src(DATA.radio.source));
+    const barsOf = (rows) => { const b = el("div", { className: "bars" }); for (const [a, v] of rows) { const i = el("i"); i.style.setProperty("--v", pct(v)); b.append(el("span", { textContent: a.toFixed(1) + " per s" }), i, el("span", { textContent: pct(v) })); } return b; };
+    if (l.gamma_scan) {
+      page.append(h("Gamma-ray sources (practice)"), p("Practice self-test, not a limit. The real gamma limits will come from the Phase 6 fakes after the main run. Each bar is the share of planted sources found, by the extra counts per second they would add with Dawn 385 km overhead. The normal background is about " + num(l.gamma_background) + " counts per second."),
+        p("Searching the whole surface:"), barsOf(l.gamma_scan), p("Looking only at the target point (" + l.gamma_fixed_place + "):"), barsOf(l.gamma_fixed),
+        p("The older gamma-stream fakes in " + l.gamma_source + " are practice description only and are not quoted as limits. We cannot turn counts into the strength of a source, because no published figure says how sensitive the instrument is."), src(l.gamma_p6_source + "; " + l.gamma_source + "; docs/facts.md"));
+    } else {
+      page.append(h("Gamma-ray sources (practice)"), p("Practice description only, not a limit. The real gamma limits will come from the Phase 6 fakes after the main run. Share of planted sources found, by the extra counts per second they would add with Dawn 385 km overhead. The normal background is about " + num(l.gamma_background) + " counts per second."), barsOf(l.gamma),
+        p("We cannot turn this into the strength of a source, because no published figure says how sensitive the instrument is."), src(l.gamma_source + "; docs/facts.md"));
+    }
+    page.append(h("Radio transmitters"), p(`${DATA.radio.rows.some((q) => q.measured) ? "Estimates and measurements" : "Estimates only, nothing measured at Ceres yet"}: the ${DATA.radio.rows.length} radio images could show transmitters of about ${kw(Math.min(...DATA.radio.rows.map((q) => q.watts)))} to ${kw(Math.max(...DATA.radio.rows.map((q) => q.watts)))}. The Radio tab has the list.`), src(DATA.radio.source));
     return page;
   }
 
