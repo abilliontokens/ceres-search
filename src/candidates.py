@@ -434,35 +434,75 @@ def stack_tier(stream: str, r: dict, bar: float) -> tuple[str, str]:
     return "B, as strong as the practice background", f"score {float(r['score']):.2f} <= Haulani bar {bar:.2f}"
 
 
-def stack_background(stream: str, items: pd.DataFrame, area: str, open_main: bool) -> dict:
-    """Items passing (1)-(3) here against the Haulani count scaled two ways: by searched ground (km2)
-    and by exposure (sum over used pairs/frames of searched km2, from stack.py's cut-flow JSON).
-    The Poisson probability of at least the observed number uses the larger expectation."""
+def scale_background(n_bg: int, obs: int, area_bg: float, area_tgt: float,
+                     exposure_bg: float | None, exposure_tgt: float | None) -> dict:
+    """Expected count in the target from n_bg background items, scaled by searched ground (km2) and by
+    exposure (sum over used pairs/frames of searched km2). The Poisson probability of at least obs uses
+    the larger expectation. This is the exact computation of the main run; the practice self-test below
+    runs it on two halves of Haulani."""
     from scipy.stats import poisson
 
+    by_area = n_bg * area_tgt / area_bg
+    by_exposure = None if (exposure_bg is None or exposure_tgt is None or not exposure_bg) \
+        else n_bg * exposure_tgt / exposure_bg
+    exp = max(v for v in (by_area, by_exposure) if v is not None)
+    return {"observed": obs, "background_count": n_bg, "expected_by_area": round(by_area, 2),
+            "expected_by_exposure": None if by_exposure is None else round(by_exposure, 2),
+            "expected_background": round(exp, 2),
+            "expected_from": "the larger of area and exposure" if by_exposure is not None
+            else "area only (exposure_km2 missing in stack.py cut-flow)",
+            "poisson_p_at_least": float(poisson.sf(obs - 1, exp)) if exp > 0 else float(obs == 0)}
+
+
+def passed_1_3(df: pd.DataFrame) -> int:
+    return int(df["pass_all"].astype(str).str.lower().isin(["true", "1"]).sum())
+
+
+def stack_key(files: list[Path], key: str) -> float | None:
+    """Sum of one number over stack.py's cut-flow JSONs; None when any file lacks the key."""
+    vals = [json.loads(p.with_name(p.stem + "_cutflow.json").read_text()).get(key) for p in files]
+    return None if any(v is None for v in vals) else float(sum(vals))
+
+
+def stack_background(stream: str, items: pd.DataFrame, area: str, open_main: bool) -> dict:
+    """Items passing (1)-(3) here against the Haulani count, scaled by scale_background."""
     kind = {"glints": "glint"}.get(stream, stream)
-    def passed(df: pd.DataFrame) -> int:
-        return int(df["pass_all"].astype(str).str.lower().isin(["true", "1"]).sum())
-    def key_sum(files: list[Path], key: str) -> float | None:
-        vals = [json.loads(p.with_name(p.stem + "_cutflow.json").read_text()).get(key) for p in files]
-        return None if any(v is None for v in vals) else float(sum(vals))
-    obs = passed(items)
     here = [p for p in stack_file(kind, area, open_main) if p.exists()]
-    out = {"pass_1_3": obs, "searched_km2": round(key_sum(here, "searched_km2"), 1),
-           "exposure_km2": key_sum(here, "exposure_km2")}
+    out = {"pass_1_3": passed_1_3(items), "searched_km2": round(stack_key(here, "searched_km2"), 1),
+           "exposure_km2": stack_key(here, "exposure_km2")}
     if open_main:
         prac = [p for p in stack_file(kind, "haulani", False) if p.exists()]
-        n_h = passed(pd.concat([pd.read_csv(p) for p in prac], ignore_index=True))
-        by_area = n_h * out["searched_km2"] / key_sum(prac, "searched_km2")
-        exp_h = key_sum(prac, "exposure_km2")
-        by_exposure = None if (out["exposure_km2"] is None or not exp_h) \
-            else n_h * out["exposure_km2"] / exp_h
-        exp = max(v for v in (by_area, by_exposure) if v is not None)
-        out |= {"haulani_pass_1_3": n_h, "expected_by_area": round(by_area, 2),
-                "expected_by_exposure": None if by_exposure is None else round(by_exposure, 2),
-                "expected_background": round(exp, 2), "expected_from": "the larger of area and exposure"
-                if by_exposure is not None else "area only (exposure_km2 missing in stack.py cut-flow)",
-                "poisson_p_at_least": float(poisson.sf(obs - 1, exp)) if exp > 0 else float(obs == 0)}
+        n_h = passed_1_3(pd.concat([pd.read_csv(p) for p in prac], ignore_index=True))
+        out |= {"haulani_pass_1_3": n_h, **scale_background(
+            n_h, out["pass_1_3"], stack_key(prac, "searched_km2"), out["searched_km2"],
+            stack_key(prac, "exposure_km2"), out["exposure_km2"])}
+    return out
+
+
+def background_selftest() -> dict:
+    """Practice check of the main-run scaling, without main data: Haulani split at one third of its
+    longitude width (west third against east two thirds, and back). Searched area and exposure are split
+    in the same thirds, which assumes the searched share is the same in both parts. Writes
+    results/practice/background_selftest.json."""
+    lon0, lon1 = AREAS["haulani"][2], AREAS["haulani"][3]
+    split = lon0 + (lon1 - lon0) / 3
+    out = {"split_lon": split, "note": "searched km2 and exposure split in the same thirds as the box"}
+    for stream in ("change", "glints"):
+        items = load_stack(stream, "haulani", False, CutFlow(stream))
+        files = [p for p in stack_file({"glints": "glint"}.get(stream, stream), "haulani", False) if p.exists()]
+        area, exposure = stack_key(files, "searched_km2"), stack_key(files, "exposure_km2")
+        west, east = items["lon"] < split, items["lon"] >= split
+        n = {"west_third": passed_1_3(items[west]), "east_two_thirds": passed_1_3(items[east])}
+        frac = {"west_third": 1 / 3, "east_two_thirds": 2 / 3}
+        row = {"items": {"west_third": int(west.sum()), "east_two_thirds": int(east.sum())}, "pass_1_3": n}
+        for bg, tgt in (("west_third", "east_two_thirds"), ("east_two_thirds", "west_third")):
+            row[f"{bg}_as_background"] = scale_background(
+                n[bg], n[tgt], area * frac[bg], area * frac[tgt],
+                None if exposure is None else exposure * frac[bg],
+                None if exposure is None else exposure * frac[tgt])
+        out[stream] = row
+    path = ROOT / "results" / "practice" / "background_selftest.json"
+    path.write_text(json.dumps(out, indent=1))
     return out
 
 
@@ -517,6 +557,14 @@ def tier_gamma(r: dict, halves: tuple[str, str], v: dict) -> tuple[str, str]:
         return "A", f"above the global threshold, {s[0]:.1f} and {s[1]:.1f} sigma in the two halves"
     return "B", f"{s[0]:.1f} and {s[1]:.1f} sigma in the two halves"
 
+
+
+def tier_gamma_targeted(t: dict) -> tuple[str, str] | None:
+    """Fixed-position test (gamma.py 'ahuna', passes_ts_9): TS >= 9 gives at most Tier B, never Tier A.
+    Below 9 there is no candidate row; the cut-flow still reports the test."""
+    if not t["passes_ts_9"]:
+        return None
+    return "B", f"targeted excess at {t['name']}: TS {t['ts']:.1f} >= 9 at the fixed position (Tier B at most)"
 
 def tier_radio(r: dict, v: dict) -> tuple[str, str]:
     if (why := explained(v)):
@@ -837,19 +885,25 @@ def group_points(stream: str, df: pd.DataFrame, cf: CutFlow, m: Match) -> list[p
     return parts
 
 
-def gamma_items(open_main: bool, cf: CutFlow) -> tuple[pd.DataFrame, tuple[str, str], float]:
+def gamma_items(open_main: bool, cf: CutFlow) -> tuple[pd.DataFrame, tuple[str, str], float, dict | None]:
     if open_main:
+        from frames import AHUNA_LATLON
+
         res = json.loads((ROOT / "results" / "gamma" / "main.json").read_text())
         thr = res["threshold_ts"]
         peaks = pd.DataFrame(res.get("candidates", []))
         cf.start("peaks above the global threshold", len(peaks), f"TS > {thr} (99th percentile of 200 time shifts)")
-        return peaks.rename(columns={"lon_e": "lon"}), ("CSL", "CXL"), thr
+        t = res.get("ahuna")
+        targeted = None if t is None else {"name": "Ahuna", "lat": AHUNA_LATLON[0], "lon": AHUNA_LATLON[1],
+                                            "ts": t["ts"], "passes_ts_9": bool(t["passes_ts_9"])}
+        return peaks.rename(columns={"lon_e": "lon"}), ("CSL", "CXL"), thr, targeted
     return gamma_practice(cf)
 
 
-def gamma_practice(cf: CutFlow) -> tuple[pd.DataFrame, tuple[str, str], float]:
+def gamma_practice(cf: CutFlow) -> tuple[pd.DataFrame, tuple[str, str], float, dict]:
     """Practice analogue of the LAMO/XMO1 halves: the HAMO scan against its own threshold, with the
-    two halves in time as the independent sets. Closed areas are masked before peaks are picked."""
+    two halves in time as the independent sets. Closed areas are masked before peaks are picked.
+    The fixed-position test runs at Haulani's centre as the Ahuna stand-in."""
     import gamma as G
 
     thr = json.loads((ROOT / "results" / "practice" / "gamma.json").read_text())["threshold_ts"]
@@ -867,7 +921,9 @@ def gamma_practice(cf: CutFlow) -> tuple[pd.DataFrame, tuple[str, str], float]:
     peaks = pd.DataFrame(G.candidates(lat, lon, ts, a, thr, halves))
     cf.start("peaks above the practice threshold", len(peaks),
              f"HAMO scan outside the closed areas, TS > {thr} (practice shuffles); highest TS {ts.max():.1f}")
-    return peaks.rename(columns={"lon_e": "lon"}), ("CSH1", "CSH2"), thr
+    t, _, _ = G.exact_ts(phases, 5.76, 10.77)  # Haulani gazetteer centre, the Ahuna stand-in
+    targeted = {"name": "Haulani (stand-in)", "lat": 5.76, "lon": 10.77, "ts": t, "passes_ts_9": t >= 9}
+    return peaks.rename(columns={"lon_e": "lon"}), ("CSH1", "CSH2"), thr, targeted
 
 
 def radio_items(open_main: bool, cf: CutFlow) -> pd.DataFrame:
@@ -1487,15 +1543,25 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
     elif stream == "gamma":
         if a.area != "global" and not a.open_main:
             return {"status": "practice gamma runs Ceres-wide only (--area global)"}
-        items, halves, thr = gamma_items(a.open_main, cf)
+        items, halves, thr, targeted = gamma_items(a.open_main, cf)
         items = area_cuts(items, cf, a.area, a.open_main) if len(items) else items.assign(zone=[])
         cands = []
         for r in items.to_dict("records"):
             cid = cand_id(stream, r["lat"], r["lon"])
             tier, why = tier_gamma(r, halves, verdict(stream, cid))
-            cands.append({"id": cid, "stream": stream, "zone": r["zone"], "lat": r["lat"], "lon": r["lon"],
-                          "ts": r["ts"], **{f"sigma_{h}": r[f"sigma_{h}"] for h in halves}, "tier": tier, "reason": why})
+            cands.append({"id": cid, "stream": stream, "kind": "global scan peak", "zone": r["zone"],
+                          "lat": r["lat"], "lon": r["lon"], "ts": r["ts"],
+                          **{f"sigma_{h}": r[f"sigma_{h}"] for h in halves}, "tier": tier, "reason": why})
         stats = {"threshold_ts": thr, "halves": list(halves)}
+        if targeted is not None:
+            cf.note(f"targeted excess at {targeted['name']}", int(targeted["passes_ts_9"]),
+                    f"fixed position TS {targeted['ts']:.1f} (TS >= 9 gives Tier B at most, never Tier A)")
+            stats["targeted"] = targeted
+            if (tr := tier_gamma_targeted(targeted)):
+                cands.append({"id": f"gamma_targeted_{targeted['name'].split()[0].lower()}", "stream": stream,
+                              "kind": f"targeted excess at {targeted['name']}", "zone": a.area,
+                              "lat": targeted["lat"], "lon": targeted["lon"], "ts": targeted["ts"],
+                              "tier": tr[0], "reason": tr[1]})
     elif stream == "radio":
         if a.area != "global":
             return {"status": "radio has no ground position: --area global only"}
@@ -1616,7 +1682,7 @@ def calibrate_absence(frames_per_volume: int = 40, spots: int = 25, seed: int = 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("stream", choices=STREAMS + ("all", "absence-calibration"))
+    ap.add_argument("stream", choices=STREAMS + ("all", "absence-calibration", "background-selftest"))
     ap.add_argument("--area", required=True, choices=AREA_CHOICES)
     ap.add_argument("--open-main", action="store_true", help="main outputs (only after the freeze)")
     ap.add_argument("--reviews", help="structures: merged reviewer file from sheets.py merge")
@@ -1639,6 +1705,11 @@ def main() -> None:
         if a.area != "haulani":
             ap.error("absence-calibration runs on the Haulani practice frames: --area haulani")
         print(json.dumps({k: v for k, v in calibrate_absence().items() if k != "per_template"}, indent=1))
+        return
+    if a.stream == "background-selftest":
+        if a.area != "haulani" or a.open_main:
+            ap.error("background-selftest runs on Haulani practice data only: --area haulani, no --open-main")
+        print(json.dumps(background_selftest(), indent=1))
         return
     if a.stream == "all" and any(getattr(a, k) is not None for k in ("radius_km", "radius_px", "height_km", "min_det_sep_px")):
         ap.error("match overrides apply to one stream at a time")

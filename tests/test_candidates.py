@@ -172,3 +172,20 @@ def test_glint_rule_order_and_bar():
     assert C.stack_tier("glints", lone, bar=0.0)[0] == "B, not testable"
     once = ok | {"pass_repeat": False, "n_point_like": 1, "pass_all": False}
     assert C.stack_tier("glints", once, bar=0.0)[0] == "B"
+
+
+def test_scale_background_uses_larger_expectation():
+    # 6 background items in 100 km2 / exposure 1000; target 50 km2 / exposure 2000: area gives 3,
+    # exposure gives 12, and the Poisson probability must use 12.
+    r = C.scale_background(6, 4, 100.0, 50.0, 1000.0, 2000.0)
+    assert r["expected_by_area"] == 3.0 and r["expected_by_exposure"] == 12.0
+    assert r["expected_background"] == 12.0 and r["poisson_p_at_least"] > 0.99
+    r = C.scale_background(6, 4, 100.0, 50.0, None, None)
+    assert r["expected_background"] == 3.0 and r["expected_by_exposure"] is None
+    assert C.scale_background(0, 0, 100.0, 50.0, None, None)["poisson_p_at_least"] == 1.0
+
+
+def test_gamma_targeted_at_most_tier_b():
+    assert C.tier_gamma_targeted({"name": "Ahuna", "ts": 8.9, "passes_ts_9": False}) is None
+    tier, _ = C.tier_gamma_targeted({"name": "Ahuna", "ts": 50.0, "passes_ts_9": True})
+    assert tier == "B"
