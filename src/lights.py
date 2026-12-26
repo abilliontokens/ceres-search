@@ -765,6 +765,10 @@ def tier_a(records: list[dict], hot: dict[str, set[int]], open_main: bool) -> di
                        on_dtm=np.isfinite(df.lat), emi=0.0, parallax_emi=0.0)  # DTM points: no parallax
         df = df[np.isfinite(df.lat) & night_rule(df.lat, df.lon, df.res_m, df.sun_lat, df.sun_lon)]
         df = df[[not near_hot(int(h.line), int(h.samp), hot[h.camera], 1024) for h in df.itertuples()]]
+    if len(df):  # the shadow ray of real sources (once per frame and point: all powers share the pixel)
+        lit = {k: sunlit(h.lat, h.lon, h.h_m, h.sun_lat, h.sun_lon)
+               for k, h in {(h.frame, h.point): h for h in df.itertuples()}.items()}
+        df = df[[not lit[(h.frame, h.point)] for h in df.itertuples()]]
     m = MATCH["lights"]
     seen_frames = {int(p): len(set(g["frame"])) for p, g in (df.groupby("point") if len(df) else [])}
     cover_key = {int(p): tuple(sorted(set(g["frame"]))) for p, g in (df.groupby("point") if len(df) else [])}
