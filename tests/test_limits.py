@@ -7,7 +7,7 @@ from scipy.stats import binom
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from limits import limit, pooled_limits, recall_low  # noqa: E402
+from limits import limit, size_limits, recall_low  # noqa: E402
 
 
 @pytest.mark.parametrize("found,planted", [(3, 16), (15, 16), (49, 80), (1, 30)])
@@ -30,6 +30,12 @@ def test_limits_and_not_limited():
         limit(0, 0)
 
 
-def test_pooling_runs_from_each_minimum_size_upward():
-    out = pooled_limits([(12, 6, 6), (4, 0, 6), (8, 3, 6)])
-    assert [(r["min_size"], r["found"], r["planted"]) for r in out] == [(4, 9, 18), (8, 9, 12), (12, 6, 6)]
+def test_large_fakes_cannot_carry_a_small_size():
+    out = {r["size"]: r for r in size_limits([(12, 6, 6), (4, 0, 6), (8, 5, 6)])}
+    assert out[4]["text"] == "not limited" and out[4]["this_size_or_larger"] == "not limited"
+    assert out[4]["ladder_average"] != "not limited"  # the trap: 11 of 18 pooled would give a limit
+    assert out[8]["this_size_or_larger"] == out[8]["text"] == limit(5, 6)["text"]
+    assert out[12]["this_size_or_larger"] == limit(6, 6)["text"]
+    # A dip at a larger size weakens the claim for everything below it.
+    dip = {r["size"]: r for r in size_limits([(8, 10, 10), (12, 5, 10)])}
+    assert dip[8]["this_size_or_larger"] == limit(5, 10)["text"]

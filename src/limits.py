@@ -29,9 +29,17 @@ def limit(found: int, planted: int) -> dict:
     }
 
 
-def pooled_limits(rows: list[tuple[float, int, int]]) -> list[dict]:
-    """rows = (size, found, planted) for one fake type -> one limit per minimum size, pooling that size and
-    everything larger. All minimum sizes are reported, so none is picked after the fact."""
+def size_limits(rows: list[tuple[float, int, int]]) -> list[dict]:
+    """rows = (size, found, planted) for one fake type.
+
+    Each size gets its own limit from its own fakes. `this_size_or_larger` uses the LOWEST bound among
+    that size and all larger ones, so large, easy fakes cannot carry a claim about small objects.
+    `ladder_average` pools the sizes and holds only for objects spread over sizes like the fakes."""
     rows = sorted(rows)
-    return [{"min_size": s, **limit(sum(r[1] for r in rows[i:]), sum(r[2] for r in rows[i:]))}
-            for i, (s, _, _) in enumerate(rows)]
+    out = []
+    for i, (size, found, planted) in enumerate(rows):
+        worst = min(rows[i:], key=lambda r: recall_low(r[1], r[2]))
+        out.append({"size": size, **limit(found, planted),
+                    "this_size_or_larger": limit(worst[1], worst[2])["text"],
+                    "ladder_average": limit(sum(r[1] for r in rows[i:]), sum(r[2] for r in rows[i:]))["text"]})
+    return out
