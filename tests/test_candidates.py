@@ -75,38 +75,69 @@ def test_chance_repeats_match_observed_for_unrelated_frames():
     assert obs > 5 and abs(obs - exp) < 4 * np.sqrt(exp)
 
 
-def frames_table(az, art, heights, m_px=None, visible=None, days=None):
+def frames_table(az, art, heights, m_px=None, visible=None, days=None, residual=None, absence=None):
     n = len(az)
     return pd.DataFrame({"product": [f"F{i}" for i in range(n)],
                          "time": [f"2016-06-{d:02d}" for d in (days or range(1, n + 1))],
-                         "m_px": m_px or [35.0] * n, "grid_m": 32.0, "residual_px": 0.2, "sun_az": az,
-                         "height_m": heights, "visible": visible or [""] * n, "artificial": art})
+                         "m_px": m_px or [35.0] * n, "grid_m": 32.0, "residual_px": residual or [0.2] * n,
+                         "spot_inc": 50.0, "valid_frac": 1.0, "sun_az": az, "height_m": heights,
+                         "visible": visible or [""] * n, "artificial": art, "absence": absence or [""] * n})
+
+
+FULL = {"size_px": "6", "adjudicator_class": "artificial-looking"}  # 6 mosaic px = 5.5 px at 35 m/px
+SEAM = {"seam": "agrees"}
 
 
 def test_structure_tiers():
-    full = {"size_px": "6", "adjudicator_class": "artificial-looking"}
     ok = frames_table([90, 140], ["y", "y"], [100.0, 110.0])
-    assert C.tier_structure({"seam": "agrees"}, ok, full)[0] == "A"
-    assert C.tier_structure({"seam": "agrees"}, frames_table([90, 140], ["y", "n"], [100.0, 110.0]), full)[0] == "B"
-    assert C.tier_structure({"seam": "agrees"}, frames_table([90, 140], ["y", "y"], [100.0, 200.0]), full)[0] == "B"
-    assert C.tier_structure({"seam": "agrees"}, ok, full | {"size_px": "2"})[0] == "B"
-    assert C.tier_structure({"seam": "agrees"}, ok, full | {"adjudicator_class": "unclear"})[0] == "B"
-    assert C.tier_structure({"seam": "agrees"}, ok, full | {"adjudicator_class": "crater"}) == ("C", "adjudicator: crater")
-    assert C.tier_structure({"seam": "disagrees"}, ok, full | {"artifact_verdict": "artifact: mosaic seam"})[0] == "C"
+    assert C.tier_structure(SEAM, ok, FULL)[0] == "A"
+    assert C.tier_structure(SEAM, frames_table([90, 140], ["y", "n"], [100.0, 110.0]), FULL)[0] == "B"
+    assert C.tier_structure(SEAM, frames_table([90, 140], ["y", "y"], [100.0, 200.0]), FULL)[0] == "B"
+    assert C.tier_structure(SEAM, ok, FULL | {"size_px": "2"})[0] == "B"
+    assert C.tier_structure(SEAM, ok, FULL | {"adjudicator_class": "unclear"})[0] == "B"
+    assert C.tier_structure(SEAM, ok, FULL | {"adjudicator_class": "crater"}) == ("C", "adjudicator: crater")
+    assert C.tier_structure({"seam": "disagrees"}, ok, FULL | {"artifact_verdict": "artifact: mosaic seam"})[0] == "C"
 
 
-def test_one_sun_is_lighting_limited_and_absence_in_a_usable_frame_is_tier_c():
-    """Two sharp frames on different dates under one Sun; the only other Sun is a 144 m/px HAMO frame."""
-    one_sun = dict(az=[75, 80, 140], art=["y", "y", ""], heights=[100.0, 105.0, np.nan], m_px=[35.0, 35.0, 144.0])
-    full = {"size_px": "6", "adjudicator_class": "artificial-looking"}  # 1.3 px in the HAMO frame
-    seen = frames_table(**one_sun)
-    assert C.tier_structure({"seam": "agrees"}, seen, full)[0] == "B, lighting-limited"
-    hidden = frames_table(**one_sun, visible=["y", "y", "n"])
-    assert C.tier_structure({"seam": "agrees"}, hidden, full)[0] == "B, lighting-limited"  # too small to test
-    big = full | {"size_px": "20"}  # 4.4 px in the HAMO frame
-    assert C.tier_structure({"seam": "agrees"}, hidden, big)[0] == "C"
-    assert C.tier_structure({"seam": "agrees"}, frames_table(**one_sun | {"m_px": [35.0, 35.0, 35.0]}), full)[0] == "B"
-    same_day = frames_table(**one_sun, days=[3, 3, 5])
-    assert C.tier_structure({"seam": "agrees"}, same_day, full)[0] == "B"
-    summary = C.lighting_summary(C.lighting(seen, 6.0))
+def other_sun(m_px_other, residual_other=0.2):
+    """Two sharp frames on different dates under one Sun, plus an artificial-looking appearance under another."""
+    return frames_table([75, 80, 140], ["y", "y", "y"], [100.0, 105.0, 102.0], m_px=[35.0, 35.0, m_px_other],
+                        residual=[0.2, 0.2, residual_other])
+
+
+def test_only_usable_frames_count_for_tier_a():
+    tier, why = C.tier_structure(SEAM, other_sun(64.0), FULL)  # 3 px under the other Sun
+    assert tier == "B, lighting-limited" and "seen, not counted in 1" in why
+    assert C.tier_structure(SEAM, other_sun(38.4), FULL)[0] == "A"  # 5 px
+    assert C.tier_structure(SEAM, other_sun(38.4, residual_other=1.5), FULL)[0] == "B, lighting-limited"
+    assert C.tier_structure(SEAM, frames_table([75, 80, 140], ["y", "y", ""], [100.0, 105.0, np.nan],
+                                               days=[3, 3, 5]), FULL)[0] == "B"  # one date, other Sun usable
+    summary = C.lighting_summary(C.lighting(other_sun(64.0), 6.0))
     assert summary["max_az_diff_all"] == 65.0 and summary["max_az_diff_usable"] == 5.0
+    assert summary["obj_px_at_max_az_all"][1] == 3.0
+
+
+def test_absence_counts_only_where_planted_copies_are_found():
+    base = dict(az=[75, 80, 140], art=["y", "y", ""], heights=[100.0, 105.0, np.nan], m_px=[35.0, 35.0, 38.4],
+                visible=["y", "y", "n"])
+    tier, why = C.tier_structure(SEAM, frames_table(**base, absence=["", "", "evidence"]), FULL)
+    assert tier == "C" and why.startswith("absent in 1 usable frame")
+    tier, why = C.tier_structure(SEAM, frames_table(**base, absence=["", "", "absent but not testable: 12/20"]), FULL)
+    assert tier == "B" and "absent but not testable in 1" in why
+
+
+def absence(noise, at_spot=False, inc=50.0, seed=3):
+    rng = np.random.default_rng(seed)
+    crop = 100.0 * (1 + rng.normal(0, noise, (C.CROP_PX, C.CROP_PX)))
+    c = C.CROP_PX // 2
+    if at_spot:
+        crop = C.plant(crop, c, c, 5.0, 0.3, 0.0, 80.0, 40.0, 35.0)
+    return C.absence_test(crop, np.full(crop.shape, inc), 5.0, 0.3, 0.0, 80.0, 40.0, 35.0, rng)
+
+
+def test_absence_test_on_synthetic_frames():
+    quiet = absence(0.005)
+    assert quiet["verdict"] == "evidence" and quiet["found"] == C.ABSENCE_SPOTS
+    assert absence(0.60)["verdict"].startswith("absent but not testable")  # copies lost in the noise
+    assert absence(0.005, at_spot=True)["verdict"] == "absent but not testable: the filter finds something at the spot"
+    assert absence(0.005, inc=80.0)["verdict"] == "absent but not testable: spot incidence or valid pixels"

@@ -12,19 +12,22 @@ Streams and their inputs (practice set without --open-main, main set with it):
 
 Tiers (plan Phase 7 as decided for the freeze, with the reviewer-gate fallback of the lab notebook):
     A  structures: candidate only when both reviewers say 'artificial-looking'; then artificial-looking in
-       >= 2 projected frames whose sun azimuths differ by >= MIN_AZ_DIFF, shadow heights within 30%, seam
-       check agrees, size >= 3 px, adjudicator (third agent, third model) 'artificial-looking'.
+       >= 2 usable frames whose sun azimuths differ by >= MIN_AZ_DIFF, shadow heights from those frames within
+       30%, seam check agrees, size >= 3 px, adjudicator (third agent, third model) 'artificial-looking'.
+       Usable frame: registered within 1 px, feature >= 4 camera px long, local incidence < 75 deg and
+       >= 90% valid pixels at the spot. Labels in other frames are 'seen, not counted', for and against.
        lights: PSF-like in >= 2 independent frames at the same ground point. glints: point source in the
        raw frame in >= 2 frames at the same ground point. heat: flagged in >= 2 cubes from different
        dates. change: confirmed in a third frame. gamma: above the global threshold and >= 2 sigma in both
        halves. radio: >= 5 sigma at Ceres and < 3 sigma in every reference epoch (at least one).
     B  the same evidence seen once (one usable frame), smaller than 3 px, heights not measurable,
-       adjudicator 'unclear' or missing, or a check that could not be done. Structures seen in >= 2
-       sharp frames (<= 40 m/px) of different dates under one Sun, whose frames under another Sun show
-       them below 4 px, are 'B, lighting-limited'.
+       adjudicator 'unclear' or missing, or a check that could not be done. Structures seen in sharp
+       (<= 40 m/px) usable frames of >= 2 dates under one Sun, with no usable frame under another Sun,
+       are 'B, lighting-limited'.
     C  explained: the dossier's lookalike_verdict (docs/lookalikes.md) or artifact_verdict is filled in,
-       the adjudicator gives a natural class, or (structures) the feature is absent ('visible' = n) in a
-       usable frame: registered within 1 px and the feature >= 4 camera px long there.
+       the adjudicator gives a natural class, or (structures) the feature is marked not visible in a usable
+       frame where >= 90% of 20 planted copies nearby are found by the matched filter and the real spot
+       stays below the threshold. Otherwise that frame is 'absent but not testable' and changes nothing.
 Tiles flagged by one reviewer only are listed in the cut-flow ('one reviewer only'), never candidates.
 In main runs, items from practice frames or cubes leave the chain and go to practice_items_<stream>.csv,
 never above Tier B.
@@ -81,10 +84,24 @@ SHADOW_Z = -2.0           # shadow pixel: this many robust sigma below the crop 
 NIGHT_INC = 100.0         # plan 3.8: local incidence on the HAMO DTM
 COVER_MAX_M_PX = 1000.0   # covering frames listed in a dossier
 FRAME_MAX_M_PX = 40.0     # "sharp" frame for structures (as the Ahuna review sheets)
-USABLE_PX = 4.0           # a frame can test a structure when the feature is this many camera px long
+USABLE_PX = 4.0           # usable frame: the feature is at least this many camera px long there,
+USABLE_MAX_INC = 75.0     # local incidence at the spot below this,
+USABLE_VALID = 0.90       # and this share of valid pixels in a SPOT_WIN window around it (residual <= 1 px too)
+SPOT_WIN = 17             # grid px (32 m) around the feature for the valid-pixel share
+# Absence test (a usable frame marked visible = n): copies of the feature planted at ABSENCE_SPOTS nearby
+# spots of the same frame, at camera resolution, found by a matched filter at MF_Z (z of the filter response
+# against the crop's own response distribution). Absence is evidence only when >= ABSENCE_RECALL of the
+# copies are found and the real spot stays below MF_Z.
+MF_Z = 4.0                # fixed on Haulani practice frames (absence-calibration); see results/practice
+ABSENCE_SPOTS = 20
+ABSENCE_RECALL = 0.90
+CROP_PX = 81              # camera px, side of the crop around the spot
+SPOT_RING = (10, 35)      # camera px from the real spot to the planted copies
+HP_SIGMA = 4.0            # camera px, background removed before the matched filter
 NATURAL = {"crater", "crater chain or pits", "boulder or block", "fracture, graben or ridge", "mass wasting",
            "bright deposit", "dark deposit", "dome, mound or hill", "smooth plain", "image artifact", "shadow effect"}
-VERDICT_KEYS = ("lookalike_verdict", "artifact_verdict", "feature_px", "size_px", "adjudicator_class")
+VERDICT_KEYS = ("lookalike_verdict", "artifact_verdict", "feature_px", "size_px", "contrast", "height_m",
+                "adjudicator_class")
 
 
 @dataclass(frozen=True)
@@ -402,11 +419,16 @@ def max_az_pair(f: pd.DataFrame) -> tuple[float, list[str]]:
 
 
 def lighting(frames: pd.DataFrame, size_px: float) -> pd.DataFrame:
-    """Adds obj_px (the feature's long side in camera pixels of each frame) and usable (registered within
-    1 px and the feature at least USABLE_PX across)."""
+    """Adds obj_px (the feature's long side in camera pixels of each frame), usable (registered within 1 px,
+    feature >= USABLE_PX long, local incidence < USABLE_MAX_INC and >= USABLE_VALID valid pixels at the
+    spot) and counted: 'counted' for an artificial-looking label in a usable frame, 'seen, not counted'
+    for one in an unusable frame."""
     f = frames.copy()
     f["obj_px"] = (size_px * f["grid_m"].astype(float) / f["m_px"].astype(float)).round(2)
-    f["usable"] = (f["residual_px"].astype(float) <= 1.0) & (f["obj_px"] >= USABLE_PX)
+    f["usable"] = ((f["residual_px"].astype(float) <= 1.0) & (f["obj_px"] >= USABLE_PX)
+                   & (f["spot_inc"].astype(float) < USABLE_MAX_INC) & (f["valid_frac"].astype(float) >= USABLE_VALID))
+    seen = yes(f["artificial"]) & ~no(f["visible"])
+    f["counted"] = np.where(seen & f["usable"], "counted", np.where(seen, "seen, not counted", ""))
     return f
 
 
@@ -422,8 +444,9 @@ def lighting_summary(frames: pd.DataFrame) -> dict:
 
 
 def tier_structure(r: dict, frames: pd.DataFrame, v: dict) -> tuple[str, str]:
-    """frames: one row per projected clear frame (product, time, m_px, grid_m, residual_px, sun_az,
-    height_m and the reviewer's visible / artificial y/n)."""
+    """frames: one row per projected clear frame (product, time, m_px, grid_m, residual_px, spot_inc,
+    valid_frac, sun_az, height_m, the reviewer's visible / artificial y/n, and absence: the result of the
+    planted-copy test for usable frames marked not visible). Only usable frames count, for and against."""
     if (why := explained(v)):
         return "C", why
     adj = (v.get("adjudicator_class") or "").strip()
@@ -433,26 +456,28 @@ def tier_structure(r: dict, frames: pd.DataFrame, v: dict) -> tuple[str, str]:
     if not size:
         return "B", "size not measured"
     f = lighting(frames, float(size))
-    gone = f[f["usable"] & no(f["visible"])]
+    absent = f[f["usable"] & no(f["visible"])]
+    test = absent["absence"].astype(str) if "absence" in absent else pd.Series("", absent.index)
+    gone = absent[test == "evidence"]
     if len(gone):
-        return "C", (f"absent in {len(gone)} usable frame(s) where it would be >= {USABLE_PX:g} px: "
+        return "C", (f"absent in {len(gone)} usable frame(s) where planted copies were found: "
                      + ", ".join(f"{p} ({n:.1f} px)" for p, n in zip(gone["product"], gone["obj_px"])))
     why = []
     if float(size) < 3:
         why.append("smaller than 3 px")
-    art = f[yes(f["artificial"])]
+    art = f[f["counted"] == "counted"]
     d_art = max_az_pair(art)[0]
+    limited = False
     if len(art) < 2:
-        why.append(f"artificial-looking in {len(art)} frame(s)")
+        why.append(f"artificial-looking in {len(art)} usable frame(s)")
     elif not d_art >= MIN_AZ_DIFF:
         sharp = art[art["m_px"].astype(float) <= FRAME_MAX_M_PX]
         other = f[f["usable"] & (az_diff(f["sun_az"].to_numpy(float)[:, None],
-                                         art["sun_az"].to_numpy(float)[None, :]).min(1) >= MIN_AZ_DIFF)]
-        if pd.to_datetime(sharp["time"]).dt.date.nunique() >= 2 and other.empty:
-            why.append("lighting-limited: seen in sharp frames of different dates under one Sun; "
-                       f"frames under another Sun show it below {USABLE_PX:g} px")
-        else:
-            why.append(f"frames showing it differ by less than {MIN_AZ_DIFF:g} deg in sun azimuth")
+                                         sharp["sun_az"].to_numpy(float)[None, :]).min(1, initial=360.0) >= MIN_AZ_DIFF)]
+        limited = pd.to_datetime(sharp["time"]).dt.date.nunique() >= 2 and other.empty
+        why.append("lighting-limited: seen in sharp usable frames of different dates under one Sun; no usable "
+                   f"frame under another Sun" if limited else
+                   f"usable frames showing it differ by less than {MIN_AZ_DIFF:g} deg in sun azimuth")
     if len(art) >= 2:
         from stack import heights_consistent
 
@@ -464,9 +489,13 @@ def tier_structure(r: dict, frames: pd.DataFrame, v: dict) -> tuple[str, str]:
         why.append("no adjudicator label")
     elif adj != "artificial-looking":
         why.append(f"adjudicator: {adj}")
-    if why and why[0].startswith("lighting-limited"):
-        return "B, lighting-limited", "; ".join(why)
-    return ("B", "; ".join(why)) if why else ("A", "all structure checks pass")
+    notes = []
+    if len(absent) > len(gone):
+        notes.append(f"absent but not testable in {len(absent) - len(gone)} usable frame(s)")
+    if (f["counted"] == "seen, not counted").any():
+        notes.append(f"seen, not counted in {int((f['counted'] == 'seen, not counted').sum())} unusable frame(s)")
+    tier = "B, lighting-limited" if limited else ("B" if why else "A")
+    return tier, "; ".join(why + notes) or "all structure checks pass"
 
 
 # --- verdict files ------------------------------------------------------------------------------------
@@ -481,8 +510,13 @@ feature_px:
 # size_px: long side of the feature in mosaic pixels. adjudicator_class: the adjudicator's rubric class.
 size_px:
 adjudicator_class:
-# Also for structures, in frames.csv: 'visible' y/n (n in a usable frame makes it Tier C), 'artificial' y/n, and
-# 'shadow_px' where the automatic length is wrong. Size and usability per frame follow from size_px.
+# contrast, height_m: of the feature, for the absence test (empty: contrast from the mosaic, height from the
+# counted frames' shadows, else 0).
+contrast:
+height_m:
+# Also for structures, in frames.csv: 'visible' y/n and 'artificial' y/n per frame, 'shadow_px' where the
+# automatic length is wrong. visible = n in a usable frame runs the planted-copy absence test (column absence);
+# only 'evidence' there makes it Tier C. Labels in unusable frames are listed as 'seen, not counted'.
 """
 
 
@@ -910,8 +944,9 @@ def shadow_px(crop: np.ndarray, sun_az: float, max_px: int = 15) -> float:
 
 
 def structure_checks(d: Dossier, folder: Path, r: dict, v: dict) -> tuple[pd.DataFrame, dict]:
-    """Feature point, per-frame shadow heights and seam correlation from the projected clear frames."""
-    from isis_map import load
+    """Feature point, and per projected clear frame: Sun, registration, local incidence and valid share at
+    the spot, automatic shadow length and height, seam correlation."""
+    from isis_map import frame_angles, frame_rows, load
     from stack import index_of
     from tiles import get_tile, tile_sun
 
@@ -931,17 +966,20 @@ def structure_checks(d: Dossier, folder: Path, r: dict, v: dict) -> tuple[pd.Dat
         lon = (r["lon_c"] + (fs - (n - 1) / 2) * m / (R_KM * math.cos(math.radians(r["lat_c"]))) * 180 / math.pi) % 360
     info |= {"feature_lat": lat, "feature_lon": lon}
     area = d.regional(lat, lon)
-    cols = ["product", "time", "m_px", "residual_px", "sun_az", "sun_el", "grid_m", "shadow_px_auto", "height_m_auto", "seam_r",
-            "visible", "artificial", "shadow_px", "height_m"]
+    cols = ["product", "time", "m_px", "residual_px", "spot_inc", "valid_frac", "sun_az", "sun_el", "grid_m",
+            "shadow_px_auto", "height_m_auto", "seam_r", "visible", "artificial", "shadow_px", "height_m"]
     if area is None or area == "ikapati" or not (DATA / "proj" / area / "index.csv").exists():
         info["seam"] = "not done: no projected frames here"
         return pd.DataFrame(columns=cols), info
     grid = d.maps[f"regional_{area}"][0].grid
     line, samp = (int(round(float(x))) for x in grid.to_pix(lat, lon))
+    info |= {"area": area, "grid_line": line, "grid_samp": samp}
     mos = d.maps[f"regional_{area}"][0].window(line - 16, line + 17, samp - 16, samp + 17)
     idx = index_of(area)
     idx = idx[(idx["filter"] == 1) & (idx["line0"] <= line - 16) & (idx["line0"] + idx["h"] > line + 16)
               & (idx["samp0"] <= samp - 16) & (idx["samp0"] + idx["w"] > samp + 16)]
+    geo = frame_rows()
+    half = SPOT_WIN // 2
 
     def hp(a):
         a = np.where(np.isfinite(a), a, np.nanmedian(a))
@@ -955,9 +993,12 @@ def structure_checks(d: Dossier, folder: Path, r: dict, v: dict) -> tuple[pd.Dat
         if crop.shape != (33, 33) or not np.isfinite(crop[16, 16]):
             continue
         az, el = sun_az_el(lat, lon, f["sun_lat"], f["sun_lon"])
+        inc = frame_angles(area, geo.loc[f["product"]], line - 1, samp - 1, (3, 3))["local_incidence"][1, 1]
         L = shadow_px(crop, float(az))
         seam_r = float(np.corrcoef(hp(mos), hp(crop))[0, 1]) if az_diff(az, sun_az_mosaic) <= SEAM_AZ else math.nan
         rows.append({"product": f["product"], "time": f["time"], "m_px": f["m_px"], "residual_px": f["residual_px"],
+                     "spot_inc": round(float(inc), 1),
+                     "valid_frac": round(float(np.isfinite(crop[16 - half:17 + half, 16 - half:17 + half]).mean()), 3),
                      "sun_az": round(float(az), 1), "sun_el": round(float(el), 1), "grid_m": grid.m_per_px,
                      "shadow_px_auto": L,
                      "height_m_auto": round(L * grid.m_per_px * math.tan(math.radians(float(el))), 1) if L > 0 else math.nan,
@@ -968,6 +1009,143 @@ def structure_checks(d: Dossier, folder: Path, r: dict, v: dict) -> tuple[pd.Dat
         else f"no frame lit within {SEAM_AZ:g} deg of the mosaic"
     info["projected_clear_frames"] = len(fr)
     return fr, info
+
+
+# --- absence test -----------------------------------------------------------------------------------------
+
+def plant(img: np.ndarray, cy: float, cx: float, size: float, contrast: float, height_m: float,
+          sun_az: float, sun_el: float, m_px: float) -> np.ndarray:
+    """A square block of side `size` camera px, drawn as fakes.render_fake draws one (coverage, shadow
+    sweep, PSF), with the measured height instead of the default one."""
+    from fakes import MIN_SUN_EL, SHADOW_FACTOR, SIGMA_PSF, _coverage, _sweep, shadow_length_px
+
+    ok = np.isfinite(img)
+    base = np.where(ok, img, np.median(img[ok])).astype(np.float64)
+    c = {"type": "block", "size": size, "aspect": 1.0}
+    cov = _coverage(img.shape, c, cy, cx, 0.0)
+    local = float(np.median(base[max(int(cy) - 24, 0):int(cy) + 24, max(int(cx) - 24, 0):int(cx) + 24]))
+    delta = cov * (local * (1.0 + contrast) - base)
+    if height_m > 0:
+        shade = _sweep(cov >= 0.5, shadow_length_px(height_m, max(sun_el, MIN_SUN_EL), m_px), sun_az)
+        delta[shade] += (1.0 - cov[shade]) * (SHADOW_FACTOR - 1.0) * base[shade]
+    return np.where(ok, base + ndimage.gaussian_filter(delta, SIGMA_PSF), np.nan)
+
+
+def mf_highpass(a: np.ndarray) -> np.ndarray:
+    ok = np.isfinite(a)
+    a = np.where(ok, a, np.median(a[ok]) if ok.any() else 0.0)
+    return a - ndimage.gaussian_filter(a, HP_SIGMA)
+
+
+def mf_template(size: float, contrast: float, height_m: float, sun_az: float, sun_el: float, m_px: float) -> np.ndarray:
+    """The feature on a flat unit background, high-passed, zero mean, unit norm."""
+    from fakes import MIN_SUN_EL, shadow_length_px
+
+    reach = size + (shadow_length_px(height_m, max(sun_el, MIN_SUN_EL), m_px) if height_m > 0 else 0.0)
+    n = 2 * int(math.ceil(reach)) + 9
+    t = mf_highpass(plant(np.ones((n, n)), n // 2, n // 2, size, contrast, height_m, sun_az, sun_el, m_px) - 1.0)
+    t -= t.mean()
+    return t / max(np.linalg.norm(t), 1e-12)
+
+
+def mf_z(crop: np.ndarray, t: np.ndarray, stats: tuple[float, float] | None = None) -> tuple[np.ndarray, tuple]:
+    """Matched-filter z map of a crop; stats (median, robust sigma) of the response over valid pixels."""
+    resp = ndimage.correlate(mf_highpass(crop), t, mode="reflect")
+    if stats is None:
+        v = resp[np.isfinite(crop)]
+        med = float(np.median(v))
+        stats = (med, float(1.4826 * np.median(np.abs(v - med))))
+    return (resp - stats[0]) / max(stats[1], 1e-12), stats
+
+
+def z_at(z: np.ndarray, y: int, x: int) -> float:
+    return float(z[y - 1:y + 2, x - 1:x + 2].max())
+
+
+def absence_test(crop: np.ndarray, inc: np.ndarray, size: float, contrast: float, height_m: float,
+                 sun_az: float, sun_el: float, m_px: float, rng) -> dict:
+    """crop, inc: camera-resolution image and local incidence, the real spot at the centre.
+    verdict 'evidence' when the spot is testable, >= ABSENCE_RECALL of planted copies are found and the
+    real spot shows nothing; else 'absent but not testable: <reason>'."""
+    c = crop.shape[0] // 2
+    w = int(math.ceil(size)) + 3
+
+    def spot_ok(y, x):
+        win = crop[y - w:y + w + 1, x - w:x + w + 1]
+        return (win.size and np.isfinite(win).mean() >= USABLE_VALID and inc[y, x] < USABLE_MAX_INC)
+
+    t = mf_template(size, contrast, height_m, sun_az, sun_el, m_px)
+    z, stats = mf_z(crop, t)
+    out = {"spot_z": round(z_at(z, c, c), 2), "copies": 0, "found": 0}
+    if not spot_ok(c, c):
+        return out | {"verdict": "absent but not testable: spot incidence or valid pixels"}
+    spots = []
+    for _ in range(40 * ABSENCE_SPOTS):
+        r, a = rng.uniform(*SPOT_RING), rng.uniform(0, 2 * math.pi)
+        y, x = int(round(c + r * math.sin(a))), int(round(c + r * math.cos(a)))
+        if w + 1 <= y < crop.shape[0] - w - 1 and w + 1 <= x < crop.shape[1] - w - 1 and spot_ok(y, x):
+            spots.append((y, x))
+            if len(spots) == ABSENCE_SPOTS:
+                break
+    found = sum(z_at(mf_z(plant(crop, y, x, size, contrast, height_m, sun_az, sun_el, m_px), t, stats)[0], y, x) >= MF_Z
+                for y, x in spots)
+    out |= {"copies": len(spots), "found": int(found)}
+    if len(spots) < ABSENCE_SPOTS:
+        return out | {"verdict": f"absent but not testable: only {len(spots)} testable nearby spots"}
+    if found < ABSENCE_RECALL * ABSENCE_SPOTS:
+        return out | {"verdict": f"absent but not testable: {found}/{len(spots)} planted copies found"}
+    if out["spot_z"] >= MF_Z:
+        return out | {"verdict": "absent but not testable: the filter finds something at the spot"}
+    return out | {"verdict": "evidence"}
+
+
+def camera_crop(area: str, product: str, line: int, samp: int, f: int) -> tuple[np.ndarray, np.ndarray]:
+    """CROP_PX x CROP_PX crop (grid block means of f x f, about one camera pixel) of a projected frame and its
+    local incidence, centred on grid pixel (line, samp)."""
+    from isis_map import block_mean, frame_angles, frame_rows, load
+
+    d = load(area, product, with_angles=False)
+    h = CROP_PX * f
+    l0, s0 = line - h // 2, samp - h // 2
+    win = np.full((h, h), np.nan, np.float32)
+    y0, x0 = l0 - int(d["line0"]), s0 - int(d["samp0"])
+    src = d["dn"][max(y0, 0):y0 + h, max(x0, 0):x0 + h]
+    win[max(-y0, 0):max(-y0, 0) + src.shape[0], max(-x0, 0):max(-x0, 0) + src.shape[1]] = src
+    inc = frame_angles(area, frame_rows().loc[product], l0, s0, (h, h))["local_incidence"]
+    return block_mean(win, f), block_mean(inc, f)
+
+
+def mosaic_contrast(d: Dossier, area: str, line: int, samp: int, size_px: float) -> float:
+    """(mean over the feature's box) / (median of the ring 1.5 to 3 sizes out) - 1, on the mosaic."""
+    s = max(1, int(round(size_px)))
+    m = d.maps[f"regional_{area}"][0].window(line - 3 * s, line + 3 * s + 1, samp - 3 * s, samp + 3 * s + 1)
+    yy, xx = np.mgrid[-3 * s:3 * s + 1, -3 * s:3 * s + 1]
+    box = (np.abs(yy) <= s / 2) & (np.abs(xx) <= s / 2)
+    ring = (np.maximum(np.abs(yy), np.abs(xx)) >= 1.5 * s)
+    return float(np.nanmean(m[box]) / np.nanmedian(m[ring]) - 1.0)
+
+
+def run_absence(d: Dossier, info: dict, frames: pd.DataFrame, size_px: float, v: dict) -> pd.DataFrame:
+    """Absence test on every usable frame marked visible = n."""
+    todo = frames.index[frames["usable"] & no(frames["visible"])]
+    if not len(todo):
+        return frames
+    area, line, samp = info["area"], info["grid_line"], info["grid_samp"]
+    contrast = float(v["contrast"]) if (v.get("contrast") or "").strip() else mosaic_contrast(d, area, line, samp, size_px)
+    counted = frames.loc[frames["counted"] == "counted", "height_m"].astype(float)
+    height = float(v["height_m"]) if (v.get("height_m") or "").strip() else \
+        (float(counted.median()) if counted.notna().any() else 0.0)
+    info |= {"absence_contrast": round(contrast, 3), "absence_height_m": round(height, 1)}
+    frames = frames.assign(absence="", absence_found="", spot_z=np.nan)
+    for i in todo:
+        r = frames.loc[i]
+        f = max(1, int(round(float(r["m_px"]) / float(r["grid_m"]))))
+        crop, inc = camera_crop(area, r["product"], line, samp, f)
+        res = absence_test(crop, inc, size_px * float(r["grid_m"]) / float(r["m_px"]), contrast, height,
+                           float(r["sun_az"]), float(r["sun_el"]), float(r["m_px"]),
+                           np.random.default_rng(SEED + int(i)))
+        frames.loc[i, ["absence", "absence_found", "spot_z"]] = res["verdict"], f"{res['found']}/{res['copies']}", res["spot_z"]
+    return frames
 
 
 def merge_reviewer_columns(new: pd.DataFrame, path: Path) -> pd.DataFrame:
@@ -1117,8 +1295,8 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
             if r["blind_id"] in adj and not v.get("adjudicator_class"):
                 v["adjudicator_class"] = adj[r["blind_id"]]
             row = t.loc[r["tile_id"]].to_dict() | {"tile_id": r["tile_id"]}
-            frames = pd.DataFrame(columns=["product", "time", "m_px", "residual_px", "grid_m", "sun_az", "height_m",
-                                           "visible", "artificial"])
+            frames = pd.DataFrame(columns=["product", "time", "m_px", "residual_px", "spot_inc", "valid_frac", "grid_m",
+                                           "sun_az", "height_m", "visible", "artificial"])
             info = {"seam": "not done"}
             if dossier:
                 folder = dossier.write(stream, cid, r["lat"], r["lon"], pd.DataFrame([r]))
@@ -1127,6 +1305,8 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
             size = (v.get("size_px") or "").strip()
             if size and len(frames):
                 frames = lighting(frames, float(size))
+                if dossier:
+                    frames = run_absence(dossier, info, frames, float(size), v)
             light = lighting_summary(frames) if len(frames) else {}
             if dossier:
                 frames.to_csv(folder / "frames.csv", index=False)
@@ -1143,9 +1323,66 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
             **stats}
 
 
+def calibrate_absence(frames_per_volume: int = 40, spots: int = 25, seed: int = SEED) -> dict:
+    """Matched-filter z at random spots of Haulani practice frames (no plant: false alarms) and with a planted
+    block (recovery), per template: side 4 and 6 camera px, contrast -0.3 and +0.3, no height or a
+    block as tall as half its side. The threshold is the smallest multiple of 0.5 at which no template
+    has more than 1% false alarms."""
+    from isis_map import frame_rows
+    from stack import grid_of, index_of, sun_azimuth_elev
+
+    rng = np.random.default_rng(seed)
+    idx = index_of("haulani")
+    idx = idx[(idx["filter"] == 1) & (idx["residual_px"] <= 1.0)]
+    grid = grid_of("haulani")
+    geo = frame_rows()
+    templates = [(s, k, h) for s in (4.0, 6.0) for k in (-0.3, 0.3) for h in (0.0, 0.5)]
+    rows = []
+    for vol, g in idx.groupby("volume"):
+        for r in g.sample(min(frames_per_volume, len(g)), random_state=seed).to_dict("records"):
+            f = max(1, int(round(r["m_px"] / grid.m_per_px)))
+            for _ in range(spots):
+                line = int(rng.integers(r["line0"] + CROP_PX * f // 2, r["line0"] + r["h"] - CROP_PX * f // 2)) \
+                    if r["h"] > CROP_PX * f else None
+                samp = int(rng.integers(r["samp0"] + CROP_PX * f // 2, r["samp0"] + r["w"] - CROP_PX * f // 2)) \
+                    if r["w"] > CROP_PX * f else None
+                if line is None or samp is None:
+                    break
+                crop, inc = camera_crop("haulani", r["product"], line, samp, f)
+                c = CROP_PX // 2
+                if not (np.isfinite(crop).mean() >= USABLE_VALID and inc[c, c] < USABLE_MAX_INC):
+                    continue
+                lat, lon = grid.to_latlon(line, samp)
+                az, el = sun_azimuth_elev(float(lat), float(lon), *geo.loc[r["product"], ["sun_lat", "sun_lon"]])
+                for s, k, h in templates:
+                    hm = h * s * r["m_px"]
+                    t = mf_template(s, k, hm, az, el, r["m_px"])
+                    z, stats = mf_z(crop, t)
+                    zp = mf_z(plant(crop, c, c, s, k, hm, az, el, r["m_px"]), t, stats)[0]
+                    rows.append({"volume": vol, "product": r["product"], "size": s, "contrast": k, "height": h,
+                                 "z_empty": z_at(z, c, c),
+                                 "z_planted": z_at(zp, c, c)})
+    df = pd.DataFrame(rows)
+    grid_z = np.arange(2.0, 10.01, 0.5)
+    fa = {float(t): float(df.groupby(["size", "contrast", "height"])["z_empty"].apply(lambda v: (v >= t).mean()).max())
+          for t in grid_z}
+    chosen = float(next(t for t in grid_z if fa[float(t)] <= 0.01))
+    per = df.groupby(["volume", "size", "contrast", "height"]).apply(
+        lambda g: pd.Series({"spots": len(g), "false_alarm": (g["z_empty"] >= chosen).mean(),
+                             "recovered": (g["z_planted"] >= chosen).mean()})).reset_index()
+    out = {"threshold_z": chosen, "worst_template_false_alarm_at_threshold": fa[chosen],
+           "false_alarm_all_spots_at_threshold": float((df["z_empty"] >= chosen).mean()),
+           "worst_template_false_alarm_by_z": fa, "spots": int(len(df) // len(templates)),
+           "frames": int(df["product"].nunique()),
+           "per_template": per.round(3).to_dict("records")}
+    path = ROOT / "results" / "practice" / "absence_calibration.json"
+    path.write_text(json.dumps(out, indent=1))
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("stream", choices=STREAMS + ("all",))
+    ap.add_argument("stream", choices=STREAMS + ("all", "absence-calibration"))
     ap.add_argument("--area", required=True, choices=AREA_CHOICES)
     ap.add_argument("--open-main", action="store_true", help="main outputs (only after the freeze)")
     ap.add_argument("--reviews", help="structures: merged reviewer file from sheets.py merge")
@@ -1160,6 +1397,11 @@ def main() -> None:
     a = ap.parse_args()
     if a.area in CLOSED and not a.open_main:
         ap.error(f"{a.area} is blind until the freeze: pass --open-main")
+    if a.stream == "absence-calibration":
+        if a.area != "haulani":
+            ap.error("absence-calibration runs on the Haulani practice frames: --area haulani")
+        print(json.dumps({k: v for k, v in calibrate_absence().items() if k != "per_template"}, indent=1))
+        return
     if a.stream == "all" and any(getattr(a, k) is not None for k in ("radius_km", "radius_px", "height_km", "min_det_sep_px")):
         ap.error("match overrides apply to one stream at a time")
     kind = a.set_name or set_name(a.open_main)
