@@ -1,17 +1,25 @@
 """Night-side lights: find point sources in Framing Camera frames beyond the terminator (plan 3.8).
 
 Work is in raw detector geometry. ISIS gives every pixel its latitude, longitude, incidence and emission
-(phocube on the 470 km ellipsoid). Night pixels have incidence > 100 deg and emission < 80 deg and lie at
+(phocube on the 482 x 482 x 446 km ellipsoid). Night pixels have incidence > 100 deg and emission < 80 deg and lie at
 least 20 px from the limb. A source is a local maximum at least 5 sigma above the 9 x 9 median whose
 Gaussian FWHM is 0.8 to 3.0 px and whose centre holds at most 70% of the 3 x 3 sum (sharper is a cosmic
 ray). Long night exposures are smeared by the spacecraft's motion: the smear over the exposure is measured
 from the pointing one exposure later, and when it reaches 2 px a lamp must instead be a matched-filter peak
-whose light runs along the whole smear track (a compact spot there is a cosmic ray). Pixels that exceed 5 sigma at the same detector position in 3 or more practice frames are hot and are
-dropped. Fake lamps of in-band power P (W into 2 pi sr) measure the recall.
+whose light runs along the whole smear track (a compact spot there is a cosmic ray). Pixels that exceed 5 sigma
+at the same detector position in 3 or more practice frames are hot and are dropped. Fake lamps of in-band power
+P (W into 2 pi sr), drawn with each filter's optical PSF, measure the recall.
+
+Each source also gets its ground point on the HAMO DTM (lat_dtm, lon_dtm): the line of sight through the
+ellipsoid point is traced to the terrain. The ellipsoid point is off by h x tan(emission), kilometres at night
+emission angles, so repeats in different frames must be matched on the DTM point.
+
+Closed until the freeze: the Ahuna region and box, and the whole Occator crater box (lat 15..25, lon 235..245).
+The main run processes every night frame; practice frames keep their label and are counted separately.
 
 Usage (on the server):
     python src/lights.py run                 # practice frames: process, then report
-    python src/lights.py run --open-main     # all other night frames (after the freeze), then report
+    python src/lights.py run --open-main     # every night frame (after the freeze), then report
     python src/lights.py report [--open-main]
 """
 from __future__ import annotations
@@ -23,6 +31,7 @@ import shutil
 import tempfile
 from datetime import datetime, timedelta
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -33,14 +42,17 @@ from scipy.special import erf
 
 from diskguard import wait_for_memory
 from fetch import BASE, download, volume_md5
-from frames import AHUNA_LATLON, AREAS, REGION_KM, hash_mod, occator_box, select_night
+from frames import AHUNA_LATLON, AREAS, REGION_KM, hash_mod, select_night
 from isis import isis, read_cube
-from pds import DATA, ROOT, gc_km, read_label
+from pds import DATA, R_KM, ROOT, gc_km, read_label, read_map
 
 POWERS = [1, 3, 10, 30, 100, 300, 1000, 3000, 10000]  # W in band
 MIN_INC, MAX_EMI, LIMB_PX = 100.0, 80.0, 20
 NSIGMA, FWHM_PX, MAX_CENTRE = 5.0, (0.8, 3.0), 0.70
-PSF_SIGMA = 0.6
+# Optical PSF per filter F1..F8: 80% encircled-energy diameters 1.4, 0.9, 1.2, 1.0, 1.2, 0.9, 1.1, 2.2 px
+# (Schroeder et al. 2017, sec. 2), taken as optics only; a Gaussian holds 80% within 1.794 sigma. psf() adds the
+# pixel. The plan's 0.6 px is the blur of the structure fakes, wider than this camera draws a point.
+PSF_SIGMA = {f: d / (2 * 1.794) for f, d in enumerate((1.4, 0.9, 1.2, 1.0, 1.2, 0.9, 1.1, 2.2), start=1)}
 # Filter FWHM in nm (Sierks et al. 2011; calibration table for F1). The L1B values are per nm for every filter:
 # the label says W m-2 sr-1 for F1, but its dayside and night values only make sense per nm (as F2 to F8 do).
 BAND_NM = {1: 371.0, 2: 43.0, 3: 44.0, 4: 45.0, 5: 86.0, 6: 36.0, 7: 42.0, 8: 40.0}
@@ -49,6 +61,8 @@ MAX_GROUND_KM_S = 0.35  # faster than any Ceres orbit phase moves over the groun
 HOT_MIN_FRAMES = 3
 MAX_CAND, MAX_EXC = 3000, 5000
 MIN_NIGHT_PX = 200
+OCCATOR_CRATER = (15.0, 25.0, 235.0, 245.0)  # closed area; frames.occator_box() only picks frames of the square
+DTM = DATA / "maps" / "CE_HAMO_G_00N_180E_EQU_DTM.IMG"
 OUT = DATA / "lights"
 
 
@@ -88,12 +102,12 @@ def source_at(img: np.ndarray, bg: np.ndarray, line: int, samp: int) -> tuple[fl
     return float(cut[3, 3] / total), fwhm, float(total)
 
 
-def track_kernel(smear: tuple[float, float]) -> np.ndarray:
+def track_kernel(smear: tuple[float, float], psf_sigma: float = PSF_SIGMA[1]) -> np.ndarray:
     """PSF drawn along the smear track (dline, dsamp), unit total."""
     half = int(np.ceil(max(abs(smear[0]), abs(smear[1])) / 2)) + 3
     n = 2 * half + 1
     steps = np.linspace(-0.5, 0.5, int(4 * np.hypot(*smear)) + 1)
-    return sum(psf((n, n), half + t * smear[0], half + t * smear[1]) for t in steps) / len(steps)
+    return sum(psf((n, n), half + t * smear[0], half + t * smear[1], psf_sigma) for t in steps) / len(steps)
 
 
 def along_track(resid: np.ndarray, line: int, samp: int, smear, sigma: float) -> bool:
@@ -113,8 +127,8 @@ def along_track(resid: np.ndarray, line: int, samp: int, smear, sigma: float) ->
                 and max(sample(3.0).mean(), sample(-3.0).mean()) < 0.5 * mean)
 
 
-def detect_streaks(resid: np.ndarray, mask: np.ndarray, sigma: float, smear) -> list[dict]:
-    k = track_kernel(smear)
+def detect_streaks(resid: np.ndarray, mask: np.ndarray, sigma: float, smear, psf_sigma: float) -> list[dict]:
+    k = track_kernel(smear, psf_sigma)
     norm = float((k**2).sum())
     z = (signal.fftconvolve(resid, k[::-1, ::-1], mode="same") / (sigma * np.sqrt(norm))).astype(np.float32)
     peaks = mask & (z >= NSIGMA) & (ndimage.maximum_filter(z, 5) == z)
@@ -130,12 +144,13 @@ def detect_streaks(resid: np.ndarray, mask: np.ndarray, sigma: float, smear) -> 
 
 
 def detect(img: np.ndarray, mask: np.ndarray, sigma: float, bg: np.ndarray | None = None,
-           smear: tuple[float, float] = (0.0, 0.0)) -> list[dict]:
+           smear: tuple[float, float] = (0.0, 0.0), psf_sigma: float = PSF_SIGMA[1]) -> list[dict]:
     """All sources in the masked part of the image. smear = (dline, dsamp) over the exposure in px."""
     bg = background(img) if bg is None else bg
     resid = img - bg
     if np.hypot(*smear) >= SMEAR_MIN_PX:
-        return detect_streaks(resid, mask, sigma, smear)
+        return detect_streaks(resid, mask, sigma, smear, psf_sigma)
+    in_3x3 = float(erf(1.5 / (psf_sigma * np.sqrt(2))) ** 2)  # share of a centred source's flux in the 3 x 3
     peaks = mask & (resid >= NSIGMA * sigma) & (ndimage.maximum_filter(resid, 3) == resid)
     ll, ss = np.nonzero(peaks)
     order = np.argsort(resid[ll, ss])[::-1][:MAX_CAND]
@@ -143,24 +158,28 @@ def detect(img: np.ndarray, mask: np.ndarray, sigma: float, bg: np.ndarray | Non
     for line, samp in zip(ll[order], ss[order]):
         if (hit := source_at(img, bg, int(line), int(samp))) is not None:
             frac, fwhm, flux = hit
-            # the PSF puts 97.5% of a source's flux in the 3 x 3
             out.append({"line": int(line), "samp": int(samp), "z": float(resid[line, samp] / sigma),
-                        "flux": flux / 0.975, "frac": frac, "fwhm": fwhm})
+                        "flux": flux / in_3x3, "frac": frac, "fwhm": fwhm})
     return out
 
 
-def psf(shape: tuple[int, int], y: float, x: float) -> np.ndarray:
+def psf(shape: tuple[int, int], y: float, x: float, sigma: float = PSF_SIGMA[1]) -> np.ndarray:
     """Pixel-integrated Gaussian of unit total around (y, x), coordinates relative to the pixel centres."""
     def axis(n, c):
-        e = erf((np.arange(n + 1) - 0.5 - c) / (PSF_SIGMA * np.sqrt(2)))
+        e = erf((np.arange(n + 1) - 0.5 - c) / (sigma * np.sqrt(2)))
         return 0.5 * np.diff(e)
 
     return np.outer(axis(shape[0], y), axis(shape[1], x)).astype(np.float32)
 
 
 def lamp_radiance(power_w: float, res_m: float, filt: int) -> float:
-    """Radiance a pixel holding the whole lamp gains. Intensity P/(2 pi) over the pixel's area seen face on
-    (surface area times cos(emission)); colour filters are per nm."""
+    """Radiance a pixel holding the whole lamp gains, per nm of the filter.
+
+    Intensity I = P / (2 pi) reaches the camera as irradiance I / d^2; one pixel sees the solid angle IFOV^2,
+    so its radiance is I / (d IFOV)^2. res_m must therefore be slant distance x IFOV, which is ISIS's
+    PixelResolution (checked on FC21B0071946: 50.39 m = 540.12 km x 93.3 urad, while ObliquePixelResolution
+    is 129.8 m at emission 67 deg). This equals the plan's P / (2 pi) / (ground area x cos(emission)),
+    because a pixel's ground area is (d IFOV)^2 / cos(emission)."""
     return power_w / (2 * np.pi) / res_m**2 / BAND_NM.get(filt, 1.0)
 
 
@@ -168,7 +187,8 @@ def inject(img, mask, res, sigma, filt, rng, n: int, smear=(0.0, 0.0)) -> list[d
     """Recall of n fakes per power: the lamp is added to a crop of the frame and searched for there."""
     half = 15 + int(np.ceil(np.hypot(*smear) / 2))
     streak = np.hypot(*smear) >= SMEAR_MIN_PX
-    track = track_kernel(smear) if streak else None
+    width = PSF_SIGMA[filt]
+    track = track_kernel(smear, width) if streak else None
     ok = ndimage.binary_erosion(mask, iterations=4)
     ok[: half + 1], ok[-half - 1 :], ok[:, : half + 1], ok[:, -half - 1 :] = False, False, False, False
     ll, ss = np.nonzero(ok)
@@ -183,22 +203,65 @@ def inject(img, mask, res, sigma, filt, rng, n: int, smear=(0.0, 0.0)) -> list[d
             if streak:
                 shape = ndimage.shift(np.pad(track, half - len(track) // 2), (dy, dx), order=1)
             else:
-                shape = psf(crop.shape, half + dy, half + dx)
+                shape = psf(crop.shape, half + dy, half + dx, width)
             crop += lamp_radiance(power, float(res[line, samp]), filt) * shape
             near = np.zeros(crop.shape, bool)
             near[half - 3 : half + 4, half - 3 : half + 4] = True
-            out.append({"power": power, "found": bool(detect(crop, near, sigma, smear=smear)), "line": line,
-                        "samp": samp, "res": float(res[line, samp])})
+            out.append({"power": power, "found": bool(detect(crop, near, sigma, smear=smear, psf_sigma=width)),
+                        "line": line, "samp": samp, "res": float(res[line, samp])})
     return out
 
 
+def in_box(lat, lon, box) -> np.ndarray:
+    return (lat >= box[0]) & (lat <= box[1]) & ((lon - box[2]) % 360.0 <= box[3] - box[2])
+
+
 def blind_mask(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
-    """Pixels of the Ahuna region, the Ahuna box and the Occator box (closed until the freeze)."""
-    closed = gc_km(lat, lon, *AHUNA_LATLON) <= REGION_KM
-    for box in (AREAS["ahuna"], occator_box()):
-        if box is not None:
-            closed |= (lat >= box[0]) & (lat <= box[1]) & ((lon - box[2]) % 360.0 <= box[3] - box[2])
-    return closed
+    """Pixels of the Ahuna region, the Ahuna box and the Occator crater box (closed until the freeze)."""
+    return (gc_km(lat, lon, *AHUNA_LATLON) <= REGION_KM) | in_box(lat, lon, AREAS["ahuna"]) \
+        | in_box(lat, lon, OCCATOR_CRATER)
+
+
+@lru_cache(1)
+def dtm():
+    return read_map(DTM)
+
+
+def on_dtm(sc_km: np.ndarray, radii_km: np.ndarray, lat: float, lon: float,
+           reach_km: float = 60.0, step_km: float = 0.02) -> tuple[float, float, float]:
+    """(lat, lon, height in m above the 470 km sphere) where the line of sight from the spacecraft through the
+    ellipsoid point (lat, lon) first meets the HAMO DTM; NaN when it does not within reach_km of that point."""
+    d = np.array([np.cos(np.radians(lat)) * np.cos(np.radians(lon)),
+                  np.cos(np.radians(lat)) * np.sin(np.radians(lon)), np.sin(np.radians(lat))])
+    p = d / np.sqrt(((d / radii_km) ** 2).sum())
+    u = (p - sc_km) / np.linalg.norm(p - sc_km)
+    x = p + np.arange(-reach_km, reach_km, step_km)[:, None] * u
+    r = np.linalg.norm(x, axis=1)
+    la, lo = np.degrees(np.arcsin(x[:, 2] / r)), np.degrees(np.arctan2(x[:, 1], x[:, 0])) % 360.0
+    m = dtm()
+    line, samp = m.grid.to_pix(la, lo)
+    line = np.clip(np.round(line).astype(int), 0, m.grid.shape[0] - 1)
+    samp = np.round(samp).astype(int) % m.grid.shape[1]
+    h = m.data[line, samp].astype(float)
+    h[h == m.missing] = np.nan
+    above = r - (R_KM + h / 1000.0)
+    k = np.flatnonzero((above[:-1] > 0) & (above[1:] <= 0))
+    if not len(k):
+        return np.nan, np.nan, np.nan
+    k = k[0]
+    f = above[k] / (above[k] - above[k + 1])
+    return float(la[k] + f * (la[k + 1] - la[k])), float(lo[k] + f * ((lo[k + 1] - lo[k] + 180) % 360 - 180)) % 360.0, \
+        float(h[k])
+
+
+def view(cube: Path, work: Path, on: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(spacecraft position, target radii), body-fixed km, from campt at an on-body pixel and the cube label."""
+    ll, ss = np.nonzero(on)
+    mid = np.argmin((ll - ll.mean()) ** 2 + (ss - ss.mean()) ** 2)
+    text = isis("campt", from_=cube, cwd=work, sample=int(ss[mid]) + 1, line=int(ll[mid]) + 1)
+    sc = re.search(r"SpacecraftPosition\s*=\s*\(([^)]*)\)", text)[1]
+    radii = re.search(r"BODY2000001_RADII\s*=\s*\(([^)]*)\)", isis("catlab", from_=cube))[1]
+    return np.array([float(v) for v in sc.split(",")]), np.array([float(v) for v in radii.split(",")])
 
 
 def campt(cube: Path, work: Path, **where) -> dict[str, float]:
@@ -207,26 +270,38 @@ def campt(cube: Path, work: Path, **where) -> dict[str, float]:
             if (m := re.search(rf"\b{k}\s*=\s*([-\d.]+)", text))}
 
 
+SCLK_TICKS = 256  # Dawn SCLK fractions per second (SCLK01_MODULI_203 = (4294967296 256))
+
+
+def at_time(cube: Path, work: Path, name: str, delta_s: float) -> Path:
+    """Copy of the cube whose clock is moved by delta_s, with SPICE attached again (ISIS evaluates a frame at
+    start clock + exposure / 2)."""
+    out = work / f"{name}.cub"
+    shutil.copy(cube, out)
+    lab = isis("catlab", from_=cube)
+    sec, tick = (int(v) for v in re.search(r"SpacecraftClockStartCount\s*=\s*(\d+):(\d+)", lab).groups())
+    total = sec * SCLK_TICKS + tick + round(delta_s * SCLK_TICKS)
+    start = datetime.strptime(re.search(r"\bStartTime\s*=\s*(\S+)", lab)[1], "%Y-%jT%H:%M:%S.%f")
+    for key, value in (("SpacecraftClockStartCount", f"{total // SCLK_TICKS}:{total % SCLK_TICKS}"),
+                       ("StartTime", (start + timedelta(seconds=delta_s)).strftime("%Y-%jT%H:%M:%S.%f")[:-3])):
+        isis("editlab", from_=out, options="modkey", grpname="Instrument", keyword=key, value=value, cwd=work)
+    isis("spiceinit", from_=out, web="true", shape="ellipsoid", cwd=work, tries=5)
+    return out
+
+
 def measure_smear(cube: Path, work: Path, exposure_s: float, on: np.ndarray) -> tuple[float, float]:
-    """(dline, dsamp) a fixed ground point moves during the exposure: the frame's pointing is evaluated again
-    a whole number of seconds later and a ground point from mid-frame is located in it."""
+    """(dline, dsamp) a fixed ground point moves from the start to the end of the exposure: the frame's pointing
+    is evaluated at both ends and a ground point from mid-frame is located in each. The ends matter: Dawn's
+    attitude rate changes within seconds, so the motion over the next exposure length is a different vector
+    (on FC21B0072928 it pointed 26 degrees away from the star trails in the frame)."""
     ll, ss = np.nonzero(on)
     mid = np.argmin((ll - ll.mean()) ** 2 + (ss - ss.mean()) ** 2)
-    line, samp = int(ll[mid]) + 1, int(ss[mid]) + 1
-    here = campt(cube, work, sample=samp, line=line)
-    dt = max(1, round(exposure_s))
-    later = work / "later.cub"
-    shutil.copy(cube, later)
-    lab = isis("catlab", from_=cube)
-    sec, tick = re.search(r"SpacecraftClockStartCount\s*=\s*(\d+):(\d+)", lab).groups()
-    start = datetime.strptime(re.search(r"\bStartTime\s*=\s*(\S+)", lab)[1], "%Y-%jT%H:%M:%S.%f")
-    for key, value in (("SpacecraftClockStartCount", f"{int(sec) + dt}:{tick}"),
-                       ("StartTime", (start + timedelta(seconds=dt)).strftime("%Y-%jT%H:%M:%S.%f")[:-3])):
-        isis("editlab", from_=later, options="modkey", grpname="Instrument", keyword=key, value=value, cwd=work)
-    isis("spiceinit", from_=later, web="true", shape="ellipsoid", cwd=work, tries=5)
-    there = campt(later, work, type="ground", latitude=here["PlanetocentricLatitude"],
-                  longitude=here["PositiveEast360Longitude"])
-    return (there["Line"] - line) * exposure_s / dt, (there["Sample"] - samp) * exposure_s / dt
+    here = campt(cube, work, sample=int(ss[mid]) + 1, line=int(ll[mid]) + 1)
+    ground = {"type": "ground", "latitude": here["PlanetocentricLatitude"],
+              "longitude": here["PositiveEast360Longitude"]}
+    first = campt(at_time(cube, work, "start", -exposure_s / 2), work, **ground)
+    last = campt(at_time(cube, work, "end", exposure_s / 2), work, **ground)
+    return last["Line"] - first["Line"], last["Sample"] - first["Sample"]
 
 
 def geometry(img: Path, work: Path) -> tuple[np.ndarray, dict[str, np.ndarray]]:
@@ -244,11 +319,12 @@ def geometry(img: Path, work: Path) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     return read_cube(a)[0][0], geo
 
 
-def process(row: dict, practice: bool) -> dict:
+def process(row: dict, open_main: bool) -> dict:
+    """One night frame. Before the freeze (open_main False) the closed areas are masked out."""
     wait_for_memory()
     raw = DATA / "fc" / f"{row['product']}.IMG"
-    out = OUT / ("practice" if practice else "main") / f"{row['product']}.json"
-    rec = {k: row[k] for k in ("product", "volume", "time", "filter")}
+    out = OUT / ("main" if open_main else "practice") / f"{row['product']}.json"
+    rec = {k: row[k] for k in ("product", "volume", "time", "filter")} | {"practice": bool(row["practice"])}
     work = Path(tempfile.mkdtemp(prefix="cs_", dir=DATA / "tmp"))
     try:
         exposure = float(getattr(v := read_label(raw)["EXPOSURE_DURATION"], "value", v))
@@ -257,8 +333,10 @@ def process(row: dict, practice: bool) -> dict:
         mask = on & (g["inc"] > MIN_INC) & (g["emi"] < MAX_EMI) & np.isfinite(img)
         if not on.all():
             mask &= ndimage.distance_transform_edt(on) >= LIMB_PX
-        if practice:
-            mask &= ~blind_mask(g["lat"], g["lon"])
+        if not open_main:
+            closed = mask & blind_mask(g["lat"], g["lon"])
+            rec["n_closed"] = int(closed.sum())
+            mask &= ~closed
         rec |= {"exposure_ms": exposure, "n_night": int(mask.sum())}
         if mask.sum() < MIN_NIGHT_PX:
             rec["status"] = "no night pixels"
@@ -278,14 +356,17 @@ def process(row: dict, practice: bool) -> dict:
                 exc = np.flatnonzero((mask & (img - bg >= NSIGMA * sigma)).ravel())
                 rec["exceed"] = exc[:MAX_EXC].tolist()
                 rec["n_exceed"] = int(len(exc))
-                sources = detect(img, mask, sigma, bg, smear)
+                filt = int(row["filter"])
+                sources = detect(img, mask, sigma, bg, smear, PSF_SIGMA[filt])
+                sc, radii = view(work / "a.cub", work, on) if sources else (None, None)
                 for s in sources:
                     at = s["line"], s["samp"]
                     s |= {k: float(g[k][at]) for k in ("lat", "lon", "inc", "emi", "res")}
-                    s["power_w"] = s["flux"] / lamp_radiance(1.0, s["res"], int(row["filter"]))
+                    s["power_w"] = s["flux"] / lamp_radiance(1.0, s["res"], filt)
+                    s["lat_dtm"], s["lon_dtm"], s["h_dtm_m"] = on_dtm(sc, radii, s["lat"], s["lon"])
                 rec["sources"] = sources
                 rng = np.random.default_rng(hash_mod(row["product"], 2**32))
-                rec["fakes"] = inject(img, mask, res, sigma, int(row["filter"]), rng, 10 if practice else 1, smear)
+                rec["fakes"] = inject(img, mask, res, sigma, filt, rng, 1 if open_main else 10, smear)
     except Exception as e:  # recorded per frame; the report counts them and a rerun retries
         rec["status"] = f"error: {type(e).__name__}: {e}"[:300]
     finally:
@@ -298,8 +379,9 @@ def process(row: dict, practice: bool) -> dict:
 
 
 def night(open_main: bool) -> pd.DataFrame:
+    """Practice frames before the freeze; every night frame after it (practice ones keep their label)."""
     df = select_night()
-    return df[df["practice"] != open_main].reset_index(drop=True)
+    return (df if open_main else df[df["practice"]]).reset_index(drop=True)
 
 
 def kept_frames() -> set[str]:
@@ -333,7 +415,7 @@ def run(open_main: bool, workers: int, batch: int) -> None:
         with ThreadPoolExecutor(8) as ex:
             list(ex.map(get, [r for r in part if not (DATA / "fc" / f"{r['product']}.IMG").exists()]))
         with ProcessPoolExecutor(workers) as ex:
-            jobs = [ex.submit(process, r, not open_main) for r in part]
+            jobs = [ex.submit(process, r, open_main) for r in part]
             for n, j in enumerate(as_completed(jobs), 1):
                 rec = j.result()
                 if rec["status"].startswith("error"):
@@ -371,11 +453,7 @@ def classes(r: dict) -> dict[str, str]:
             "smear_px": smear}
 
 
-def report(open_main: bool) -> dict:
-    kind = "main" if open_main else "practice"
-    records = load_records(kind)
-    practice = load_records("practice") if open_main else records
-    hot = hot_pixels(practice)
+def summary(records: list[dict], hot: dict[str, set[int]]) -> tuple[dict, pd.DataFrame]:
     ok = [r for r in records if r["status"] == "ok"]
     cands, fakes, n_hot = [], [], 0
     for r in ok:
@@ -390,16 +468,14 @@ def report(open_main: bool) -> dict:
         for f in r["fakes"]:
             found = f["found"] and not near_hot(f["line"], f["samp"], hot[cam], 1024)
             fakes.append({**cl, "power": f["power"], "found": found})
-    OUT.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(cands).to_csv(OUT / f"candidates_{kind}.csv", index=False)
-    f = pd.DataFrame(fakes)
-    per_frame = np.array([sum(c["product"] == r["product"] for c in cands) for r in ok])
+    f = pd.DataFrame(fakes, columns=["filter", "m_px", "exposure_ms", "smear_px", "power", "found"])
+    n_src = pd.Series([c["product"] for c in cands], dtype=object).value_counts()
+    per_frame = np.array([n_src.get(r["product"], 0) for r in ok])
     out = {
-        "set": kind,
         "frames": len(records),
-        "status": pd.Series([r["status"].split(":")[0] for r in records]).value_counts().to_dict(),
+        "status": pd.Series([r["status"].split(":")[0] for r in records], dtype=object).value_counts().to_dict(),
         "night_pixels": int(sum(r["n_night"] for r in ok)),
-        "hot_pixels": {k: len(v) for k, v in hot.items()},
+        "closed_night_pixels_masked": int(sum(r.get("n_closed", 0) for r in records)),
         "sources_dropped_hot": n_hot,
         "sources": len(cands),
         "frames_with_a_source": int((per_frame > 0).sum()),
@@ -413,6 +489,23 @@ def report(open_main: bool) -> dict:
                   for c, g in f.groupby(key)}
             for key in ("filter", "m_px", "exposure_ms", "smear_px")},
     }
+    return out, pd.DataFrame(cands)
+
+
+def report(open_main: bool) -> dict:
+    """Counts, recall and candidates. In the main run, frames labelled practice are summarised separately
+    and kept out of the main numbers and the main candidate table."""
+    kind = "main" if open_main else "practice"
+    records = load_records(kind)
+    hot = hot_pixels(load_records("practice"))  # hot pixels come from the practice run only
+    main_recs = [r for r in records if not (open_main and r.get("practice"))]
+    out, cands = summary(main_recs, hot)
+    out = {"set": kind, "hot_pixels": {k: len(v) for k, v in hot.items()}} | out
+    OUT.mkdir(parents=True, exist_ok=True)
+    cands.to_csv(OUT / f"candidates_{kind}.csv", index=False)
+    if open_main:
+        out["practice_frames"], prac = summary([r for r in records if r.get("practice")], hot)
+        prac.to_csv(OUT / "candidates_main_practice_frames.csv", index=False)
     path = ROOT / "results" / kind / "lights.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1))

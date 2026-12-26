@@ -163,10 +163,13 @@ def cube_list(volume: str) -> pd.DataFrame:
 
 
 def select(open_main: bool) -> pd.DataFrame:
+    """Practice cubes (over the Haulani or Ikapati box, not the Ahuna box) before the freeze; every IR cube after
+    it, with the practice ones labelled."""
     df = pd.concat([cube_list(v) for v in VOLUMES], ignore_index=True)
+    hit = overlaps(df, AREAS[PRACTICE_BOXES[0]]) | overlaps(df, AREAS[PRACTICE_BOXES[1]])
+    df["practice"] = hit & ~overlaps(df, AREAS["ahuna"])
     if not open_main:
-        hit = overlaps(df, AREAS[PRACTICE_BOXES[0]]) | overlaps(df, AREAS[PRACTICE_BOXES[1]])
-        df = df[hit & ~overlaps(df, AREAS["ahuna"])]
+        df = df[df["practice"]]
     return df.reset_index(drop=True)
 
 
@@ -180,6 +183,13 @@ def read_qube(label: Path, data: Path) -> tuple[np.ndarray, np.ndarray, float]:
     wl = np.array([float(getattr(v, "value", v)) for v in q["BAND_BIN"]["BAND_BIN_CENTER"]])
     d = lab["SPACECRAFT_SOLAR_DISTANCE"]
     return cube, wl, float(getattr(d, "value", d)) / AU_KM
+
+
+def saturated(data: Path, shape: tuple[int, int, int], window: np.ndarray) -> np.ndarray:
+    """[line, sample] True where a band of the window holds the label's saturation code -32767. Such a pixel has
+    no radiance, so the hot-spot rule can never flag it; the report lists the daytime ones on their own."""
+    raw = np.memmap(data, ">f4", "r").reshape(shape)
+    return (raw[..., window] == -32767).any(-1)
 
 
 def fetch_cube(row: dict, work: Path) -> Path:
@@ -233,6 +243,7 @@ def process(row: dict, model: Path) -> dict:
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp.npz")
         np.savez_compressed(tmp, rad=rad.astype(np.float32), wl=wl[window], share=share,
+                            sat=saturated(label.with_suffix(".QUB"), cube.shape, window),
                             **{k: a.astype(np.float32) for k, a in g.items()})
         tmp.replace(out)
         return {"product": row["product"], "status": "ok"}
@@ -274,17 +285,18 @@ def residuals(row: dict, practice: bool) -> dict | None:
         return None
     with np.load(path) as z:
         d = {k: z[k] for k in z.files}
-    use = np.isfinite(d["rad"]) & (d["rad"] > 0) & (d["inc"] <= MAX_INC) & np.isfinite(d["lat"])
+    day = (d["inc"] <= MAX_INC) & np.isfinite(d["lat"])
     if practice:
-        use &= ~blind_mask(d["lat"], d["lon"])
+        day &= ~blind_mask(d["lat"], d["lon"])
+    use = day & np.isfinite(d["rad"]) & (d["rad"] > 0)
     if use.sum() < 200:
         return None
     band = Band(d["wl"])
     t = np.where(use, band.temperature(d["rad"]), np.nan)
     dt = np.full(t.shape, np.nan)
     dt[use], a, b = fit_residual(t[use], np.cos(np.radians(d["inc"][use])))
-    return d | {"use": use, "t": t, "dt": dt, "a": a, "b": b, "band": band,
-                "phase": VOLUMES[row["volume"]], "product": row["product"]}
+    return d | {"use": use, "day": day, "sat": d.get("sat", np.zeros(use.shape, bool)), "t": t, "dt": dt,
+                "a": a, "b": b, "band": band, "phase": VOLUMES[row["volume"]], "product": row["product"]}
 
 
 def recall(c: dict, lo: float, hi: float) -> np.ndarray:
@@ -302,24 +314,20 @@ def recall(c: dict, lo: float, hi: float) -> np.ndarray:
     return out
 
 
-def report(open_main: bool) -> dict:
-    kind = "main" if open_main else "practice"
-    rows = select(open_main).to_dict("records")
-    cubes = [c for r in rows if (c := residuals(r, not open_main)) is not None]
-    pooled = np.concatenate([c["dt"][c["use"]] for c in cubes])
-    if open_main:  # thresholds are fixed by the practice residuals
-        ref = json.loads((ROOT / "results/practice/heat.json").read_text())
-        lo, hi = ref["threshold_9999_K"], ref["threshold_99999_K"]
-    else:
-        lo, hi = (float(v) for v in np.percentile(pooled, [99.99, 99.999]))
-    flags, per_cube = [], []
+def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], list[dict]]:
+    """(numbers, flagged pixels, saturated daytime pixels) for a set of cubes."""
+    pooled = np.concatenate([c["dt"][c["use"]] for c in cubes]) if cubes else np.array([])
+    flags, sat, per_cube = [], [], []
     for c in cubes:
         f = flag(c["dt"], lo, hi)
         per_cube.append(int(f.sum()))
         flags += [{"product": c["product"], "phase": c["phase"], "line": int(i), "samp": int(j),
                    "lat": float(c["lat"][i, j]), "lon": float(c["lon"][i, j]), "dT": float(c["dt"][i, j]),
                    "T_b": float(c["t"][i, j]), "res_m": float(c["res"][i, j])} for i, j in np.argwhere(f)]
-    pd.DataFrame(flags).to_csv(VIR / f"candidates_{kind}.csv", index=False)
+        s = c["sat"] & c["day"]
+        sat += [{"product": c["product"], "phase": c["phase"], "line": int(i), "samp": int(j),
+                 "lat": float(c["lat"][i, j]), "lon": float(c["lon"][i, j]), "res_m": float(c["res"][i, j])}
+                for i, j in np.argwhere(s)]
     limits = {}
     for phase in sorted({c["phase"] for c in cubes}):
         mine = [c for c in cubes if c["phase"] == phase]
@@ -337,24 +345,51 @@ def report(open_main: bool) -> dict:
         }
     share = np.array([c["share"] for c in cubes], float)
     out = {
-        "set": kind, "cubes_listed": len(rows), "cubes_used": len(cubes), "pixels": int(len(pooled)),
-        "threshold_9999_K": lo, "threshold_99999_K": hi,
-        "residual_sigma_K": float(1.4826 * np.median(np.abs(pooled - np.median(pooled)))),
+        "cubes_used": len(cubes), "pixels": int(len(pooled)),
+        "residual_sigma_K": float(1.4826 * np.median(np.abs(pooled - np.median(pooled)))) if len(pooled) else None,
         "residual_sigma_K_per_cube_median": float(np.median(
-            [1.4826 * np.median(np.abs(c["dt"][c["use"]])) for c in cubes])),
+            [1.4826 * np.median(np.abs(c["dt"][c["use"]])) for c in cubes])) if cubes else None,
         "reflected_sunlight_share_at_5um": {"median": float(np.nanmedian(share)),
-                                            "max_cube": float(np.nanmax(share))},
-        "flagged_pixels": int(sum(per_cube)), "flagged_pixels_per_cube_mean": float(np.mean(per_cube)),
+                                            "max_cube": float(np.nanmax(share))} if cubes else None,
+        "flagged_pixels": int(sum(per_cube)),
+        "flagged_pixels_per_cube_mean": float(np.mean(per_cube)) if cubes else None,
         "cubes_with_flags": int(sum(n > 0 for n in per_cube)),
+        "saturated_daytime_pixels": len(sat),
         "by_phase": limits,
     }
+    return out, flags, sat
+
+
+def report(open_main: bool) -> dict:
+    """Thresholds, flags and recall. The main run reports the cubes labelled practice separately and keeps them
+    out of the main numbers and the main candidate table; its thresholds are the practice ones."""
+    kind = "main" if open_main else "practice"
+    rows = select(open_main).to_dict("records")
+    cubes = [c | {"practice": r["practice"]} for r in rows if (c := residuals(r, not open_main)) is not None]
+    if open_main:  # thresholds are fixed by the practice residuals
+        ref = json.loads((ROOT / "results/practice/heat.json").read_text())
+        lo, hi = ref["threshold_9999_K"], ref["threshold_99999_K"]
+    else:
+        lo, hi = (float(v) for v in np.percentile(np.concatenate([c["dt"][c["use"]] for c in cubes]), [99.99, 99.999]))
+    main_cubes = [c for c in cubes if not (open_main and c["practice"])]
+    numbers, flags, sat = summary(main_cubes, lo, hi)
+    out = {"set": kind, "cubes_listed": sum(not (open_main and r["practice"]) for r in rows),
+           "threshold_9999_K": lo, "threshold_99999_K": hi} | numbers
+    pd.DataFrame(flags).to_csv(VIR / f"candidates_{kind}.csv", index=False)
+    pd.DataFrame(sat).to_csv(VIR / f"saturated_{kind}.csv", index=False)
+    if open_main:
+        prac = [c for c in cubes if c["practice"]]
+        out["practice_cubes"], pflags, psat = summary(prac, lo, hi)
+        out["practice_cubes"]["cubes_listed"] = sum(bool(r["practice"]) for r in rows)
+        pd.DataFrame(pflags + [s | {"saturated": True} for s in psat]).to_csv(
+            VIR / "candidates_main_practice_cubes.csv", index=False)
     errors = VIR / f"errors_{kind}.json"
     out["cube_errors"] = len(json.loads(errors.read_text())) if errors.exists() else 0
     path = ROOT / "results" / kind / "heat.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(out, indent=1))
     if open_main:
-        ahuna_map(cubes)
+        ahuna_map(main_cubes)
     print(json.dumps(out, indent=1))
     return out
 

@@ -43,6 +43,7 @@ FAKE_SIGMAS = (1, 2, 3, 4, 5, 7, 10)  # fake amplitudes in units of the typical 
 SEED = 20261226
 RANGE_REF_KM = 385.0  # m = 1 at this range straight overhead
 CHUNK = 500  # grid points per block of templates
+SEP_DEG = 20.0  # peaks closer than this are one source; a fake counts only if the scan peaks this close to it
 # EPG fixed-width columns: name, 0-based start, width (from the PDS label)
 EPG_COLS = [("SCLK", 0, 10), ("ET_MID", 30, 12), ("LIVE_TIME", 51, 8), ("LON", 59, 8),
             ("LAT", 67, 8), ("DIST", 75, 12), ("TRIPLES_RATE", 197, 9), ("INSTR_CONFIG", 206, 4),
@@ -277,7 +278,8 @@ def add_fake(ph: Phase, a: float, lat: float, lon: float, rng) -> np.ndarray:
 
 
 def inject(phases, betas, mus, info, threshold, rng, n=FAKES, step=STEP_DEG) -> list[dict]:
-    """Poisson fakes at random places; recovered = max TS above threshold."""
+    """Poisson fakes at random places; recovered = the scan's highest peak is above threshold and within
+    SEP_DEG of the fake (a noise peak elsewhere is not a recovery)."""
     lat, lon = grid(step)
     total = info.sum(axis=0)
     sigma = float(np.median(1 / np.sqrt(total)))
@@ -298,7 +300,7 @@ def inject(phases, betas, mus, info, threshold, rng, n=FAKES, step=STEP_DEG) -> 
         best = ts.argmax(axis=0)
         cos = np.sum(unit(lat[best], lon[best]) * unit(true_lat, true_lon), axis=1)
         err = np.degrees(np.arccos(np.clip(cos, -1, 1)))
-        hit = ts[best, np.arange(n)] > threshold
+        hit = (ts[best, np.arange(n)] > threshold) & (err <= SEP_DEG)
         near = np.argmax(unit(lat, lon) @ unit(true_lat, true_lon).T, axis=0)
         out.append({
             "amplitude_cps_at_385km": round(amp, 5),
@@ -326,7 +328,7 @@ def prepare(tags, epg):
     return phases, betas, mus, info
 
 
-def candidates(lat, lon, ts, a, threshold, phases, sep_deg=20.0) -> list[dict]:
+def candidates(lat, lon, ts, a, threshold, phases, sep_deg=SEP_DEG) -> list[dict]:
     """Peaks above threshold, strongest first, with each phase's own fit."""
     peaks, vec = [], unit(lat, lon)
     for i in np.argsort(ts)[::-1]:
