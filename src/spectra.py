@@ -5,16 +5,18 @@ per-pixel geometry come from src/vir_heat.py). Per pixel: detector elements meas
 spikes are masked; a thermal term is removed by fitting radiance = R e(lambda) + 0.9 B(lambda, T) over
 4.40-5.05 um with R constant (e = solar irradiance / (pi d^2) from the VIR team's solar spectrum and the Sun
 distance in the label); I/F = (radiance - 0.9 B) / e, divided by the Lommel-Seeliger factor
-2 cos(i) / (cos(i) + cos(e)) with the local incidence from the HAMO DTM. Below 3.2 um the thermal share is under
-about 1%; beyond it the values depend on that thermal model (at 3.95 um it is about 30% of the signal).
+2 cos(i) / (cos(i) + cos(e)) with the local incidence from the HAMO DTM. Values whose level-normalised I/F departs
+from the cube's median shape by more than 50% are masked as readout glitches. Measured thermal share of the
+signal in the Haulani cubes: about 1% at 3.06 um and 1-2.5% at 3.2 um; beyond 3.2 um the values depend on the
+thermal model (23-43% of the signal at 3.95 um).
 
 Spot pixels have their centre within the radius; ring pixels lie between two larger radii. The output is the
 ratio spectrum spot / ring and the band depths at 2.7, 3.1, 3.4 and 3.95 um. Errors come from the ring: 200
 pseudo-spots, each the n ring pixels nearest a random ring pixel (n = spot pixel count), are treated exactly like
 the spot. The ratio spectrum is summarised by its level (median ratio over 1.2-2.4 um, an albedo contrast) and
 its shape (RMS over bands of the z-score of the level-normalised ratio against the pseudo-spots). A spot is
-flagged when either lies above the 99.9th percentile of random spots in the Haulani box of the same phase and
-spot pixel count class.
+flagged when the level, the shape or the fraction of masked values in the spot lies above the 99.9th percentile
+of random spots in the Haulani box of the same phase and spot pixel count class.
 
 Usage (on the server):
     python src/spectra.py practice [--spots 12000]   # bad channels, Haulani test, thresholds -> results/practice/spectra.json
@@ -62,6 +64,11 @@ SHARE_UM = (2.73, 3.06, 3.2, 3.38, 3.95, 4.10)  # where the thermal share of the
 SLOPE_UM = ((1.15, 1.25), (2.15, 2.25))  # ratio slope from 1.2 to 2.2 um (published: Haulani is bluer)
 SPIKE_SIGMA, SPIKE_MIN = 8.0, 0.15  # spike: log residual above 8 robust sigma of its band and above 0.15
 BAD_LOG, BAD_FRACTION = 0.10, 0.5   # persistent bad element: median log residual > 0.10, in >= half the cubes
+# Outlier: a pixel's level-normalised I/F differs from the cube median shape by more than 8 robust sigma of that
+# band and by more than 50%. This removes readout glitches spanning several samples and bands (seen: I/F of -0.7
+# from 3.39 to 3.56 um in five neighbouring samples of one line), and would also remove a real feature that strong;
+# the masked fraction in the spot is therefore reported and flagged.
+OUTLIER_SIGMA, OUTLIER_MIN = 8.0, 0.5
 PSEUDO = 200
 MIN_RING_PX = 20
 CLASSES = [(1, 1), (2, 3), (4, 7), (8, 15), (16, 31), (32, 63), (64, 10**9)]
@@ -201,8 +208,19 @@ def pixel_size(lat: np.ndarray, lon: np.ndarray, res: np.ndarray, use: np.ndarra
             "line_step_m": float(np.median(dl) * 1000) if dl.size else float("nan")}
 
 
+def outliers(wl: np.ndarray, iof: np.ndarray) -> np.ndarray:
+    """[n, band] values whose level-normalised I/F departs from the median shape of all pixels (see OUTLIER_*)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        level = np.nanmedian(iof[:, (wl >= NORM_UM[0]) & (wl <= NORM_UM[1])], 1)
+        d = iof / level[:, None]
+        d = d / np.nanmedian(d, 0) - 1
+        sig = 1.4826 * np.nanmedian(np.abs(d - np.nanmedian(d, 0)), 0)
+    return np.nan_to_num(np.abs(d), nan=0.0) > np.maximum(OUTLIER_SIGMA * np.nan_to_num(sig, nan=np.inf), OUTLIER_MIN)
+
+
 def load(row: dict, mask: np.ndarray | None, practice: bool, sun: np.ndarray) -> dict | None:
-    """One cube: usable pixels with I/F [n, band], temperature, spike flags, positions and geometry."""
+    """One cube: usable pixels with I/F [n, band], temperature, masked-value flags, positions and geometry."""
     g = geometry(row)
     if g is None:
         return None
@@ -223,8 +241,15 @@ def load(row: dict, mask: np.ndarray | None, practice: bool, sun: np.ndarray) ->
     if use.sum() < 50:
         return None
     iof, t, share = Model(wl, sun_au, sun).iof(rad[use], (2 * mu0 / (mu0 + mu))[use])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        keep = np.nanmedian(iof[:, (wl >= NORM_UM[0]) & (wl <= NORM_UM[1])], 1) > 0
+    iof, t, share = iof[keep], t[keep], share[keep]
+    out = outliers(wl, iof)
+    iof[out] = np.nan
+    use[use] = keep
     return {"product": row["product"], "phase": VOLUMES[row["volume"]], "wl": wl, "sun_au": sun_au,
-            "iof": iof, "t": t, "spike": spike[use], "lat": g["lat"][use], "lon": g["lon"][use],
+            "iof": iof, "t": t, "masked": spike[use] | out, "lat": g["lat"][use], "lon": g["lon"][use],
             "inc": g["inc"][use], "size": pixel_size(g["lat"], g["lon"], g["res"], use),
             "thermal_share": np.nanmedian(share, 0)}
 
@@ -332,7 +357,8 @@ def compare(c: dict, lat: float, lon: float, r_km: float, ring: tuple[float, flo
         "slope_1.2_to_2.2": float(slope), "slope_sigma": float(np.nanstd(p_slope)),
         "shape_rms_z": float(np.sqrt(np.mean(z[good] ** 2))), "shape_bands": int(good.sum()),
         "band_depth": bd,
-        "spikes_masked_in_spot": {f"{wl[b]:.3f}": int(m) for b, m in enumerate(c["spike"][spot].sum(0)) if m},
+        "masked_fraction_spot": float(c["masked"][spot].mean()), "masked_fraction_ring": float(c["masked"][ring_i].mean()),
+        "masked_in_spot_by_um": {f"{wl[b]:.3f}": int(m) for b, m in enumerate(c["masked"][spot].sum(0)) if m},
     }
     if note:
         out["note"] = note
@@ -369,6 +395,8 @@ def method() -> dict:
             "spike_rule": f"element residual > max({SPIKE_SIGMA} robust sigma of its band, {SPIKE_MIN})",
             "persistent_rule": f"median over lines and cubes of the sample-neighbour log residual > {BAD_LOG} "
                                f"and > {BAD_LOG} in at least {BAD_FRACTION:.0%} of cubes",
+            "outlier_rule": f"|level-normalised I/F / cube median shape - 1| > max({OUTLIER_SIGMA} robust sigma "
+                            f"of its band, {OUTLIER_MIN})",
             "solar_spectrum": SOLAR.name, "ground_correction_factor": "not applied (VIR_IR_CORRECTION_FACTOR is a "
             "per-band multiplier, which cancels in spot / ring ratios)"}
 
@@ -444,7 +472,7 @@ def random_spots(job: tuple[dict, int, int]) -> list[dict]:
         out.append({"phase": c["phase"], "status": "ok", "product": c["product"], "radius_km": r,
                     "spot_px": rec["spot_px"], "size_class": rec["size_class"], "z_level": rec["z_level"],
                     "level_sigma": rec["level_sigma"], "shape_rms_z": rec["shape_rms_z"], "dT_K": rec["dT_K"],
-                    "slope_sigma": rec["slope_sigma"],
+                    "slope_sigma": rec["slope_sigma"], "masked_fraction_spot": rec["masked_fraction_spot"],
                     **{f"bd{k}_{v}": rec["band_depth"][k][v] for k in BANDS for v in ("diff", "sigma", "z")}})
     return out
 
@@ -478,6 +506,7 @@ def thresholds(df: pd.DataFrame) -> dict:
                 "abs_z_band_depth": {k: pct(s[f"bd{k}_z"].abs().to_numpy()) for k in BANDS},
                 "median_level_sigma": float(s["level_sigma"].median()),
                 "median_slope_sigma": float(s["slope_sigma"].median()),
+                "masked_fraction_spot": pct(s["masked_fraction_spot"].to_numpy()),
                 "median_band_depth_sigma": {k: float(s[f"bd{k}_sigma"].median()) for k in BANDS},
             }
     return out
@@ -493,9 +522,12 @@ def flags(rec: dict, ref: dict) -> dict:
     if cls is None:
         return rec | {"flag": None, "flag_note": f"no random Haulani spots for {rec['phase']}, class {rec['size_class']}"}
     lim_level, lim_shape = cls["abs_z_level"]["99.9"], cls["shape_rms_z"]["99.9"]
+    lim_masked = cls["masked_fraction_spot"]["99.9"]
     out = rec | {"flag_level": abs(rec["z_level"]) > lim_level, "flag_shape": rec["shape_rms_z"] > lim_shape,
-                 "limits_99.9": {"abs_z_level": lim_level, "shape_rms_z": lim_shape, "random_spots": cls["spots"]}}
-    out["flag"] = out["flag_level"] or out["flag_shape"]
+                 "flag_masked": rec["masked_fraction_spot"] > lim_masked,
+                 "limits_99.9": {"abs_z_level": lim_level, "shape_rms_z": lim_shape, "masked_fraction_spot": lim_masked,
+                                 "random_spots": cls["spots"]}}
+    out["flag"] = out["flag_level"] or out["flag_shape"] or out["flag_masked"]
     if cls["few_spots"]:
         out["flag_note"] = f"threshold from only {cls['spots']} random spots"
     return out
@@ -524,16 +556,22 @@ def combine(recs: list[dict]) -> dict:
 
 # Published behaviour of Haulani's floor and bright ejecta against the surroundings (Tosi et al. 2017, LPSC 48
 # abstract 1857; Tosi et al. 2018 Icarus 304, Ac-H-6 quadrangle; Tosi et al. 2018 MAPS, Haulani temperature).
-EXPECTED = {"level": ("> 1", "brighter"), "slope_1.2_to_2.2": ("< 0", "bluer slope"),
-            "bd2.7_diff": ("< 0", "weaker 2.7 um (Mg phyllosilicate) band"),
-            "bd3.1_diff": ("< 0", "weaker 3.06 um (NH4 phyllosilicate) band"),
-            "bd3.95_diff": ("> 0", "more carbonate"),
-            "bd3.95_diff_minus_temperature_trend": ("> 0", "more carbonate"), "dT_K_median": ("< 0", "cooler")}
+EXPECTED = {"level": ("> 1", "level_sigma", "brighter"), "slope_1.2_to_2.2": ("< 0", "slope_sigma", "bluer slope"),
+            "bd2.7_diff": ("< 0", "bd2.7_sigma", "weaker 2.7 um (Mg phyllosilicate) band"),
+            "bd3.1_diff": ("< 0", "bd3.1_sigma", "weaker 3.06 um (NH4 phyllosilicate) band"),
+            "bd3.95_diff": ("> 0", "bd3.95_sigma", "more carbonate"),
+            "bd3.95_diff_minus_temperature_trend": ("> 0", "bd3.95_sigma", "more carbonate"),
+            "dT_K_median": ("< 0", None, "cooler")}
 
 
-def agrees(value: float, sign: str) -> bool:
+def agrees(value: float, sigma: float | None, sign: str) -> str:
+    """'yes' or 'no' when the value lies at least 2 sigma from the reference on one side, else 'not significant'
+    (sign only when there is no sigma)."""
     op, ref = sign.split()
-    return value > float(ref) if op == ">" else value < float(ref)
+    off = value - float(ref)
+    if sigma is not None and abs(off) < 2 * sigma:
+        return "not significant"
+    return "yes" if (off > 0) == (op == ">") else "no"
 
 
 def haulani_test(rows: list[dict], ref: dict, sun: np.ndarray) -> tuple[dict, dict]:
@@ -560,9 +598,10 @@ def haulani_test(rows: list[dict], ref: dict, sun: np.ndarray) -> tuple[dict, di
     for name, mine in recs.items():
         summary = combine(mine)
         for phase, row in summary.items():
-            row["agrees_with_published"] = {k: {"expected": f"{sign} ({what})", "measured": row[k],
-                                                "agrees": agrees(row[k], sign)}
-                                            for k, (sign, what) in EXPECTED.items() if k in row}
+            row["agrees_with_published"] = {
+                k: {"expected": f"{sign} ({what})", "measured": row[k], "sigma": row.get(sig),
+                    "agrees": agrees(row[k], row.get(sig), sign)}
+                for k, (sign, sig, what) in EXPECTED.items() if k in row}
         # Keep the full spectra only for the cube with the most spot pixels in each phase.
         keep = {max((r for r in mine if r["phase"] == p), key=lambda r: r["spot_px"])["product"] for p in summary}
         out[name] = {"spot": {"lat": HAULANI[0], "lon": HAULANI[1], **tests[name]}, "by_phase": summary,

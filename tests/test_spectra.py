@@ -44,9 +44,21 @@ def test_single_element_spike_is_masked_but_a_scene_edge_is_not():
     rng = np.random.default_rng(3)
     albedo = np.where(np.arange(40) < 20, 1.0, 2.0)[None, :, None]
     rad = (reflectance() * 10)[None, None, :] * albedo * (1 + 0.005 * rng.standard_normal((20, 40, 432)))
-    rad[5, 10, 417] *= 20
+    rad[5, 10, 417] *= 20  # sample 108 at 4.965 um reads like this in about half the cubes
     found = np.argwhere(sp.spikes(rad.astype(np.float32)))
     assert found.tolist() == [[5, 10, 417]]
+
+
+def test_glitch_block_is_masked_but_albedo_and_band_changes_are_not():
+    rng = np.random.default_rng(4)
+    iof = np.tile(reflectance(0.08), (500, 1)) * (1 + 0.01 * rng.standard_normal((500, WL.size)))
+    iof[:50] *= 1.3  # brighter terrain
+    iof[50:100, (WL >= 3.00) & (WL <= 3.13)] *= 0.95  # 5% deeper 3.1 um band
+    glitch = (WL >= 3.39) & (WL <= 3.56)
+    iof[200, glitch] = -0.7  # readout glitch seen in LAMO cubes
+    out = sp.outliers(WL, iof)
+    assert out[200, glitch].all()
+    assert out.sum() == glitch.sum()
 
 
 def synthetic_cube(plant_xy=None, plant_radius=0.0, depth31=0.0, seed=1):
@@ -64,7 +76,7 @@ def synthetic_cube(plant_xy=None, plant_radius=0.0, depth31=0.0, seed=1):
         iof[np.ix_(inside, band)] *= (1 - 0.08 + depth31) / (1 - 0.08)
     n = x.size
     return {"product": "synthetic", "phase": "LAMO", "wl": WL, "iof": iof.astype(np.float32),
-            "t": np.full(n, 220.0), "spike": np.zeros((n, WL.size), bool), "lat": lat, "lon": lon,
+            "t": np.full(n, 220.0), "masked": np.zeros((n, WL.size), bool), "lat": lat, "lon": lon,
             "inc": np.full(n, 30.0), "size": {"ifov_m": 100.0, "sample_step_m": 100.0, "line_step_m": 100.0}}
 
 
@@ -87,10 +99,13 @@ def test_plain_spot_is_not_unusual():
 
 def test_flags_use_the_matching_phase_and_size_class():
     ref = {"thresholds": {"LAMO": {"bd_diff_per_K": {"3.95": 0.002}, "by_size_class": {"4-7": {
-        "spots": 2000, "few_spots": False, "abs_z_level": {"99.9": 4.0}, "shape_rms_z": {"99.9": 2.0}}}}}}
+        "spots": 2000, "few_spots": False, "abs_z_level": {"99.9": 4.0}, "shape_rms_z": {"99.9": 2.0},
+        "masked_fraction_spot": {"99.9": 0.05}}}}}}
     rec = {"phase": "LAMO", "size_class": "4-7", "z_level": -5.0, "shape_rms_z": 1.0, "dT_K": -10.0,
-           "band_depth": {"3.95": {"diff": 0.01}}}
+           "masked_fraction_spot": 0.01, "band_depth": {"3.95": {"diff": 0.01}}}
     out = sp.flags(rec, ref)
-    assert out["flag"] and out["flag_level"] and not out["flag_shape"]
+    assert out["flag"] and out["flag_level"] and not out["flag_shape"] and not out["flag_masked"]
     assert out["band_depth"]["3.95"]["diff_minus_temperature_trend"] == pytest.approx(0.03)
+    masked = sp.flags(rec | {"z_level": 0.0, "masked_fraction_spot": 0.2}, ref)
+    assert masked["flag"] and masked["flag_masked"] and not masked["flag_level"]
     assert sp.flags(rec | {"size_class": "64+"}, ref)["flag"] is None
