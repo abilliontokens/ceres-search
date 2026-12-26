@@ -708,7 +708,7 @@ class Dossier:
             yy, xx = np.mgrid[:px, :px] - (px - 1) / 2
             ring = hgt[(np.hypot(yy, xx) > px * 0.25) & (np.hypot(yy, xx) <= px * 0.5)]
             gy, gx = np.gradient(hgt, size_km * 1000 / px)
-            out |= {"height_m": round(float(np.nanmean(c)), 1),
+            out |= {"height_m_above_470km": round(float(np.nanmean(c)), 1),
                     "relief_m_in_window": round(float(np.nanmax(hgt) - np.nanmin(hgt)), 1),
                     "height_above_ring_m": round(float(np.nanmean(c) - np.nanmedian(ring)), 1),
                     "slope_deg": round(float(np.degrees(np.arctan(np.nanmean(np.hypot(gx, gy)[px // 2 - 2:px // 2 + 2,
