@@ -183,7 +183,7 @@
    }
   }
  },
- "limits": {
+ "single_detection_limits": {
   "1": {
    "found": 1,
    "planted": 117,
@@ -284,7 +284,7 @@
    "frames": 117
   }
  },
- "limits_by_pixel_class": {
+ "single_detection_limits_by_pixel_class": {
   "150-400": {
    "1": {
     "found": 0,
@@ -689,5 +689,134 @@
     "frames": 64
    }
   }
+ },
+ "tier_a": {
+  "planted_points": 400,
+  "points_seen": 394,
+  "areas": {
+   "practice": {
+    "points": 400,
+    "by_power": {
+     "1": {
+      "found": 0,
+      "planted": 98,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 400,
+      "frames": 98,
+      "tier_a_points": 0,
+      "trial_clusters": 98
+     },
+     "3": {
+      "found": 0,
+      "planted": 98,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 400,
+      "frames": 98,
+      "tier_a_points": 0,
+      "trial_clusters": 98
+     },
+     "10": {
+      "found": 0,
+      "planted": 98,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 400,
+      "frames": 98,
+      "tier_a_points": 0,
+      "trial_clusters": 98
+     },
+     "30": {
+      "found": 0,
+      "planted": 98,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 400,
+      "frames": 98,
+      "tier_a_points": 0,
+      "trial_clusters": 98
+     },
+     "100": {
+      "found": 0,
+      "planted": 98,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 400,
+      "frames": 98,
+      "tier_a_points": 0,
+      "trial_clusters": 98
+     },
+     "300": {
+      "found": 4,
+      "planted": 98,
+      "recall": 0.0408,
+      "recall_low95": 0.0141,
+      "n_max": null,
+      "n_max_point": 73.5,
+      "text": "not limited",
+      "fakes": 400,
+      "frames": 98,
+      "tier_a_points": 19,
+      "trial_clusters": 98
+     },
+     "1000": {
+      "found": 49,
+      "planted": 98,
+      "recall": 0.5,
+      "recall_low95": 0.4127,
+      "n_max": 7.27,
+      "n_max_point": 6.0,
+      "text": "fewer than 7.3",
+      "fakes": 400,
+      "frames": 98,
+      "tier_a_points": 200,
+      "trial_clusters": 98
+     },
+     "3000": {
+      "found": 76,
+      "planted": 98,
+      "recall": 0.7755,
+      "recall_low95": 0.6952,
+      "n_max": 4.32,
+      "n_max_point": 3.87,
+      "text": "fewer than 4.3",
+      "fakes": 400,
+      "frames": 98,
+      "tier_a_points": 312,
+      "trial_clusters": 98
+     },
+     "10000": {
+      "found": 91,
+      "planted": 98,
+      "recall": 0.9286,
+      "recall_low95": 0.87,
+      "n_max": 3.45,
+      "n_max_point": 3.23,
+      "text": "fewer than 3.4",
+      "fakes": 400,
+      "frames": 98,
+      "tier_a_points": 373,
+      "trial_clusters": 98
+     }
+    }
+   }
+  },
+  "rule": "Tier A: matched in >= 2 frames both <= 60 m/px or >= 3 frames all <= 150 m/px (k = 4 x coarser pixel, detector separation >= 3 px, night_rule and shadow ray pass)"
  }
 }

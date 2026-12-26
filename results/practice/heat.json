@@ -15,6 +15,1020 @@
  "flagged_pixels_per_cube_mean": 0.9819819819819819,
  "cubes_with_flags": 19,
  "saturated_daytime_pixels": 0,
+ "tier_a": {
+  "haulani": {
+   "points": 4000,
+   "covered": 1250,
+   "covered_share": 0.3125,
+   "trial_clusters": 159,
+   "pixel_area_m2": 136890,
+   "by_temperature": {
+    "300": {
+     "0.137 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "0.411 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "4.11 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "13.7 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "41.1 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "137 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "411 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37e+03 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "4.11e+03 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37e+04 m2": {
+      "found": 116,
+      "planted": 159,
+      "recall": 0.7296,
+      "recall_low95": 0.6655,
+      "n_max": 4.51,
+      "n_max_point": 4.11,
+      "text": "fewer than 4.5",
+      "fakes": 1250,
+      "frames": 159
+     }
+    },
+    "400": {
+     "0.137 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "0.411 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "4.11 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "13.7 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "41.1 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "137 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "411 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37e+03 m2": {
+      "found": 150,
+      "planted": 159,
+      "recall": 0.9434,
+      "recall_low95": 0.9033,
+      "n_max": 3.32,
+      "n_max_point": 3.18,
+      "text": "fewer than 3.3",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "4.11e+03 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37e+04 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     }
+    },
+    "600": {
+     "0.137 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "0.411 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "4.11 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "13.7 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "41.1 m2": {
+      "found": 1,
+      "planted": 159,
+      "recall": 0.0063,
+      "recall_low95": 0.0003,
+      "n_max": null,
+      "n_max_point": 477.0,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "137 m2": {
+      "found": 151,
+      "planted": 159,
+      "recall": 0.9497,
+      "recall_low95": 0.911,
+      "n_max": 3.29,
+      "n_max_point": 3.16,
+      "text": "fewer than 3.3",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "411 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37e+03 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "4.11e+03 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37e+04 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     }
+    },
+    "1000": {
+     "0.137 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "0.411 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "4.11 m2": {
+      "found": 0,
+      "planted": 159,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "13.7 m2": {
+      "found": 109,
+      "planted": 159,
+      "recall": 0.6855,
+      "recall_low95": 0.6196,
+      "n_max": 4.84,
+      "n_max_point": 4.38,
+      "text": "fewer than 4.8",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "41.1 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "137 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "411 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37e+03 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "4.11e+03 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     },
+     "1.37e+04 m2": {
+      "found": 159,
+      "planted": 159,
+      "recall": 1.0,
+      "recall_low95": 0.9813,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1250,
+      "frames": 159
+     }
+    }
+   }
+  },
+  "ikapati": {
+   "points": 4000,
+   "covered": 1428,
+   "covered_share": 0.357,
+   "trial_clusters": 147,
+   "pixel_area_m2": 174471,
+   "by_temperature": {
+    "300": {
+     "0.174 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "0.523 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "5.23 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "17.4 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "52.3 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "174 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "523 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74e+03 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "5.23e+03 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74e+04 m2": {
+      "found": 129,
+      "planted": 147,
+      "recall": 0.8776,
+      "recall_low95": 0.8238,
+      "n_max": 3.64,
+      "n_max_point": 3.42,
+      "text": "fewer than 3.6",
+      "fakes": 1428,
+      "frames": 147
+     }
+    },
+    "400": {
+     "0.174 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "0.523 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "5.23 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "17.4 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "52.3 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "174 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "523 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74e+03 m2": {
+      "found": 141,
+      "planted": 147,
+      "recall": 0.9592,
+      "recall_low95": 0.921,
+      "n_max": 3.26,
+      "n_max_point": 3.13,
+      "text": "fewer than 3.3",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "5.23e+03 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74e+04 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     }
+    },
+    "600": {
+     "0.174 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "0.523 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "5.23 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "17.4 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "52.3 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "174 m2": {
+      "found": 142,
+      "planted": 147,
+      "recall": 0.966,
+      "recall_low95": 0.9298,
+      "n_max": 3.23,
+      "n_max_point": 3.11,
+      "text": "fewer than 3.2",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "523 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74e+03 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "5.23e+03 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74e+04 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     }
+    },
+    "1000": {
+     "0.174 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "0.523 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "5.23 m2": {
+      "found": 0,
+      "planted": 147,
+      "recall": 0.0,
+      "recall_low95": 0.0,
+      "n_max": null,
+      "n_max_point": null,
+      "text": "not limited",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "17.4 m2": {
+      "found": 124,
+      "planted": 147,
+      "recall": 0.8435,
+      "recall_low95": 0.7857,
+      "n_max": 3.82,
+      "n_max_point": 3.56,
+      "text": "fewer than 3.8",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "52.3 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "174 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "523 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74e+03 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "5.23e+03 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     },
+     "1.74e+04 m2": {
+      "found": 147,
+      "planted": 147,
+      "recall": 1.0,
+      "recall_low95": 0.9798,
+      "n_max": 3.06,
+      "n_max_point": 3.0,
+      "text": "fewer than 3.1",
+      "fakes": 1428,
+      "frames": 147
+     }
+    }
+   }
+  }
+ },
+ "chance_tier_a": {
+  "expected": 0.0,
+  "p95": 0.0,
+  "trials": 200,
+  "offset_km": [
+   0.57,
+   5.68
+  ],
+  "spots": 32
+ },
  "by_phase": {
   "HAMO": {
    "cubes": 39,
@@ -86,7 +1100,7 @@
     "600": 168.95,
     "1000": 50.69
    },
-   "limits": {
+   "single_detection_limits": {
     "300": {
      "0.169 m2": {
       "found": 0,
@@ -651,7 +1665,7 @@
     "600": 9.0,
     "1000": 0.9
    },
-   "limits": {
+   "single_detection_limits": {
     "300": {
      "0.009 m2": {
       "found": 0,
@@ -1216,7 +2230,7 @@
     "600": 53.11,
     "1000": 5.31
    },
-   "limits": {
+   "single_detection_limits": {
     "300": {
      "0.0177 m2": {
       "found": 0,
