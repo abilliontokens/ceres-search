@@ -14,7 +14,8 @@ Recipe as written there (scikit-image 0.26.0):
   by > 5% of the whole-tile mean with along-line std of the difference < 1% of that mean.
 - direction = degrees clockwise from north, atan2(dx, -dy), modulo 180. Right-angle pairs: any
   endpoint within 2 px of any endpoint, 90 +- 4 deg. Parallel pairs: angle difference <= 3 deg,
-  both >= 8 px, perpendicular gap (midpoint to the other's line) 2-12 px, overlap >= 50% of the
+  both >= 8 px; i before j in stable longest-first order; gap = j midpoint to the line through
+  i midpoint along i, 2-12 px; overlap of endpoint projections on i >= 50% of the
   shorter segment. Pairs with one segment within +-10 deg of the sun azimuth and the other
   within +-10 deg of perpendicular are skipped (both kinds).
 - score = (n_right + n_parallel) / sqrt(1 + n_segments); z per 10 deg latitude band
@@ -72,7 +73,7 @@ def segments(tile: np.ndarray) -> tuple[np.ndarray, dict]:
     seg = np.array([[p0[0], p0[1], p1[0], p1[1]] for p0, p1 in lines], float)
     counts["n_hough"] = len(seg)
     length = np.hypot(seg[:, 2] - seg[:, 0], seg[:, 3] - seg[:, 1])
-    seg = seg[np.argsort(-length)][:KEEP]
+    seg = seg[np.argsort(-length, kind="stable")][:KEEP]
     counts["n_kept300"] = len(seg)
     mean = float(img.mean())
     keep = []
@@ -123,16 +124,17 @@ def d2_score(tile: np.ndarray, sun_az: float) -> dict:
     # parallel pairs
     cand = (dang <= 3.0) & ~skip & (length[i] >= 8) & (length[j] >= 8)
     if cand.any():
+        # Pinned (preregistration cf2db90): i precedes j in longest-first order; gap is j's
+        # midpoint from the line through i's midpoint along u_i; overlap of both segments'
+        # endpoint projections onto u_i.
         ii, jj = i[cand], j[cand]
         mid_i = (seg[ii, 0:2] + seg[ii, 2:4]) / 2
         mid_j = (seg[jj, 0:2] + seg[jj, 2:4]) / 2
-        gap_j = np.abs((mid_j[:, 0] - seg[ii, 0]) * -uy[ii] + (mid_j[:, 1] - seg[ii, 1]) * ux[ii])
-        gap_i = np.abs((mid_i[:, 0] - seg[jj, 0]) * -uy[jj] + (mid_i[:, 1] - seg[jj, 1]) * ux[jj])
+        gap = np.abs((mid_j[:, 0] - mid_i[:, 0]) * -uy[ii] + (mid_j[:, 1] - mid_i[:, 1]) * ux[ii])
         pi = np.stack([seg[ii, 0] * ux[ii] + seg[ii, 1] * uy[ii], seg[ii, 2] * ux[ii] + seg[ii, 3] * uy[ii]], 1)
         pj = np.stack([seg[jj, 0] * ux[ii] + seg[jj, 1] * uy[ii], seg[jj, 2] * ux[ii] + seg[jj, 3] * uy[ii]], 1)
         overlap = np.minimum(pi.max(1), pj.max(1)) - np.maximum(pi.min(1), pj.min(1))
-        good = ((gap_j >= 2) & (gap_j <= 12) & (gap_i >= 2) & (gap_i <= 12)
-                & (overlap >= 0.5 * np.minimum(length[ii], length[jj])))
+        good = (gap >= 2) & (gap <= 12) & (overlap >= 0.5 * np.minimum(length[ii], length[jj]))
         out["n_parallel"] = int(good.sum())
     out["d2"] = (out["n_right"] + out["n_parallel"]) / math.sqrt(1 + n)
     return out
@@ -154,12 +156,16 @@ def band_z(df: pd.DataFrame, col="d2") -> pd.Series:
     return pd.Series(z, index=df.index)
 
 
-def _score_rows(tab: pd.DataFrame, maps) -> pd.DataFrame:
+def _score_rows(tab: pd.DataFrame, maps, raw_sun: bool = False) -> pd.DataFrame:
+    """raw_sun: use each tile's own hillshade fit (src/tiles.tile_sun) even when its correlation is
+    below 0.2, instead of the sun_az column (which holds the 8-neighbour fill for weak tiles)."""
     rows = []
     for r in tab.itertuples():
-        tile = T.get_tile(r._asdict(), maps)
-        s = d2_score(tile, float(r.sun_az))
-        rows.append({"tile_id": r.tile_id, "lat_c": r.lat_c, **s})
+        row = r._asdict()
+        tile = T.get_tile(row, maps)
+        az = T.tile_sun(row, tile, maps)[0] if raw_sun else float(r.sun_az)
+        s = d2_score(tile, az)
+        rows.append({"tile_id": r.tile_id, "lat_c": r.lat_c, "sun_az_used": az, **s})
     out = pd.DataFrame(rows)
     out["d2_z"] = band_z(out)
     return out
@@ -171,9 +177,10 @@ def cmd_practice(a):
     tab["sun_az"] = ref.sun_az.to_numpy()
     if a.limit:
         tab, ref = tab.head(a.limit), ref.head(a.limit)
-    mine = _score_rows(tab, T.Maps())
+    mine = _score_rows(tab, T.Maps(), raw_sun=a.sun == "raw")
     OUT.mkdir(parents=True, exist_ok=True)
-    mine.to_csv(OUT / "d2_practice.csv", index=False)
+    sfx = "_rawsun" if a.sun == "raw" else ""
+    mine.to_csv(OUT / f"d2_practice{sfx}.csv", index=False)
     m = mine.set_index("tile_id")
     r = ref.set_index("tile_id")
 
@@ -190,7 +197,7 @@ def cmd_practice(a):
         "d2_equal_frac": float((np.abs(m.d2 - r.d2) < 1e-9).mean()),
     }
     res["pass_80pct_top50"] = bool(res["top50_overlap_d2_z"] >= 40)
-    (OUT / "d2_practice.json").write_text(json.dumps(res, indent=1))
+    (OUT / f"d2_practice{sfx}.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
 
 
@@ -213,11 +220,16 @@ def cmd_region(a):
         az, el, corr = T.tile_sun(r._asdict(), T.get_tile(r._asdict(), maps), maps)
         sun.append({"sun_az": az, "sun_el": el, "sun_corr": corr})
     tab = pd.concat([tab, pd.DataFrame(sun)], axis=1)
+    raw = tab.copy()
     tab = T.fill_weak_sun(tab)
-    mine = _score_rows(tab, maps)
     OUT.mkdir(parents=True, exist_ok=True)
-    mine.to_csv(OUT / "d2_ahuna.csv", index=False)
-    print(mine.nlargest(50, "d2_z")[["tile_id", "d2", "d2_z", "n_segments"]].to_string())
+    # The text: weak tiles (correlation < 0.2) take the 8-neighbour fill. The committed practice
+    # D2 matches the tile's own fit instead (README A8), so both are written.
+    for name, t in (("d2_ahuna.csv", tab), ("d2_ahuna_rawsun.csv", raw)):
+        mine = _score_rows(t, maps)
+        mine.to_csv(OUT / name, index=False)
+        print(name)
+        print(mine.nlargest(50, "d2_z")[["tile_id", "d2", "d2_z", "n_segments"]].to_string())
 
 
 def main():
@@ -225,6 +237,8 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("practice")
     q.add_argument("--limit", type=int, default=0)
+    q.add_argument("--sun", choices=("filled", "raw"), default="filled",
+                   help="filled: sun_az column of practice.csv (text); raw: each tile's own fit (README A8)")
     q = sub.add_parser("region")
     q.add_argument("--open-main", action="store_true")
     a = p.parse_args()

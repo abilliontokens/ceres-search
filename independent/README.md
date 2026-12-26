@@ -41,8 +41,9 @@ After the tag `prereg-freeze-v1`: `c2.py run --open-main`, `d2.py region --open-
 | VLASS control rms, 19 snapshots (S_lim = 5 rms / 0.85) | re-measured from CADC cutouts | `radio_vlass_measured.csv` | 10% | max 0.40% |
 | VLASS control peaks, 19 snapshots | | `radio_vlass_measured.csv` | | 18 within 0.1%; Vesta 3.1 −4.6% (A7) |
 | D2 segment counts, 6,170 practice tiles | | `data/scores/practice.csv` | | 100% identical |
-| D2 score | | | | 97.4% identical (A4) |
-| D2 top-50 overlap (band z) | 46 of 50 | | ≥ 40 | pass |
+| D2 score, sun azimuth from the `sun_az` column (the text: weak tiles take the 8-neighbour fill) | | | | 97.7% identical (A8) |
+| D2 score, each tile's own sun fit (`--sun raw`) | | | | 99.2% identical (A4, A8) |
+| D2 top-50 overlap (band z), either sun reading | 46 of 50 | | ≥ 40 | pass |
 
 ASKAP S_lim itself cannot be checked before a CASDA login exists: no ASKAP image rms was ever
 measured. The ASKAP formulas, distances, bandwidths and thermal terms are checked above.
@@ -79,16 +80,13 @@ limit. Pin: "The HAMO global DTM wraps in longitude (column 0 follows the last c
 annulus, cavity, field samples and the 0.95 D completeness check all read across the 0°/360°
 edge." Also change "393 of 401 valid" to the count after the fix.
 
-**A4, D2 parallel-pair counting.** With identical segments in every tile, 162 of 6,170 tiles
-(2.6%) still differ by 1 to 3 pairs (mostly parallel pairs). None of 60 readings of the
-text reproduces them: gap from both midpoints, from one, from the shorter's midpoint to the
-longer's line, or their mean; overlap projected on the first, longer or shorter segment's axis;
-overlap as a share of the shorter or longer segment; inclusive or strict limits; Euclidean,
-Chebyshev or pixel-count (+1) lengths; angle difference with or without the 180° wrap. The
-top-50 overlap still passes (46 of 50). Pin from `src/detect.py`: which midpoint-to-line gap is
-tested (each segment's midpoint to the other's line, or one of them); the axis the overlap is
-projected on; the length used for "≥ 8 px" and for the 50% overlap; strict or inclusive at 2,
-12 and 3°.
+**A4, D2 parallel-pair counting (pinned in cf2db90 from `src/detect.py`, now coded here).**
+Segments sorted longest first with a stable sort; for i before j, gap = distance of j's midpoint
+from the line through i's midpoint along i's direction; overlap of both segments' endpoint
+projections onto i's direction ≥ 0.5 × the shorter length; all limits inclusive. Before this pin,
+none of 60 readings of the text reproduced the committed counts. With it and the tile's own sun
+fit (A8), 50 of 6,170 tiles (0.8%) still differ, each by one parallel pair, on tiles with a strong
+sun fit; the cause is not found.
 
 **A5, neighbour offset rounding.** Text: "7.28 km east and 16.47 km south". The committed value is
 7.2788 km (Δlon × R × cos of the mean of the two latitudes). The 1 m difference changes nothing
@@ -103,6 +101,17 @@ against 0.293 committed; rms agrees to 0.2%. The other 18 peaks agree within 0.1
 taken within one BMAJ of the straight track from `ra_start, dec_start` to `ra_end, dec_end`
 in `radio_vlass_snapshots.csv`. The cause is not found; it does not affect S_lim. If the
 committed code samples the track or the beam radius differently, pin which.
+
+**A8, which sun azimuth D2 uses on weak tiles.** The text says a tile whose best hillshade
+correlation is below 0.2 takes the median of its 8 neighbours, and the `sun_az` column of
+`data/scores/practice.csv` holds that filled value. D2 computed with it reproduces 97.7% of
+tiles; with each tile's own fit, before the fill, 99.2%. Two thirds of the remaining
+differences under the filled reading are on weak tiles (19% of all tiles are weak). So the
+committed D2 seems to use the unfilled fit, and the fill seems to happen after scoring
+[inference: `src/run_structures.py` calls `fill_weak_sun` on the scored table; not read further].
+Pin one: "D2's shadow-pair skip uses the tile's own hillshade azimuth even when its correlation is
+below 0.2; the 8-neighbour fill is applied afterwards, for the sheets and the stored `sun_az`",
+or change the code to the text. `d2.py region` writes both readings.
 
 ## After the freeze
 
