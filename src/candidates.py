@@ -238,8 +238,8 @@ def az_diff(a, b):
 def limits_km(df: pd.DataFrame, i, j, m: Match) -> np.ndarray:
     res = df["res_m"].to_numpy(float) / 1000.0
     lim = m.radius_km + m.radius_px * np.maximum(res[i], res[j])
-    if m.height_km:
-        t = np.tan(np.radians(df["emi"].to_numpy(float)))
+    if m.height_km:  # parallax_emi: emission angle of items still on the ellipsoid, 0 for DTM ground points
+        t = np.tan(np.radians(df["parallax_emi" if "parallax_emi" in df else "emi"].to_numpy(float)))
         lim = lim + m.height_km * (t[i] + t[j])
     return lim
 
@@ -503,24 +503,29 @@ def set_name(open_main: bool) -> str:
     return "main" if open_main else "practice"
 
 
-def practice_frames() -> set[str]:
-    from frames import select_night
-
-    n = select_night()
-    return set(n.loc[n["practice"], "product"])
-
-
 def load_lights(open_main: bool, cf: CutFlow) -> pd.DataFrame:
+    """lights.py sources; in the main set, also the sources of frames labelled practice (flagged). Positions
+    are the HAMO DTM ground points where lights.py found one, else the ellipsoid points."""
     kind = set_name(open_main)
     summary = json.loads((ROOT / "results" / kind / "lights.json").read_text())
-    df = pd.read_csv(DATA / "lights" / f"candidates_{kind}.csv")
-    cf.start("sources found by lights.py", int(summary["sources"]) + int(summary["sources_dropped_hot"]),
-             f"{summary['frames']} night frames, 5 sigma, FWHM 0.8-3 px, centre <= 70% of 3x3")
-    cf.upstream("detector hot pixel", int(summary["sources_dropped_hot"]),
-                "within 1 px of a pixel above 5 sigma in >= 3 practice frames")
-    assert cf.rows[-1]["n_out"] == len(df), "lights.json and the candidate table disagree"
-    return df.assign(frame=df["product"], camera=df["product"].str[:3], res_m=df["res"],
-                     practice=df["product"].isin(practice_frames()))
+    parts = [(summary, DATA / "lights" / f"candidates_{kind}.csv", False)]
+    if open_main:
+        parts.append((summary["practice_frames"], DATA / "lights" / "candidates_main_practice_frames.csv", True))
+    found = sum(int(s["sources"]) + int(s["sources_dropped_hot"]) for s, _, _ in parts)
+    hot = sum(int(s["sources_dropped_hot"]) for s, _, _ in parts)
+    df = pd.concat([pd.read_csv(p).assign(practice=flag) for _, p, flag in parts], ignore_index=True)
+    cf.start("sources found by lights.py", found, "5 sigma, FWHM 0.8-3 px, centre <= 70% of 3x3")
+    cf.upstream("detector hot pixel", hot, "within 1 px of a pixel above 5 sigma in >= 3 practice frames")
+    assert cf.rows[-1]["n_out"] == len(df), "lights.json and the candidate tables disagree"
+    dtm = np.isfinite(df["lat_dtm"]) if "lat_dtm" in df else pd.Series(False, df.index)
+    df = df.assign(lat_ellipsoid=df["lat"], lon_ellipsoid=df["lon"], frame=df["product"],
+                   camera=df["product"].str[:3], res_m=df["res"], on_dtm=dtm,
+                   parallax_emi=np.where(dtm, 0.0, df["emi"]))
+    if dtm.any():
+        df.loc[dtm, "lat"], df.loc[dtm, "lon"] = df.loc[dtm, "lat_dtm"], df.loc[dtm, "lon_dtm"]
+    cf.note("ground points on the HAMO DTM", int(dtm.sum()),
+            "the rest stay on the ellipsoid and match with the height_km parallax term")
+    return df
 
 
 def dtm_local_incidence(df: pd.DataFrame) -> np.ndarray:
@@ -552,9 +557,13 @@ def dtm_local_incidence(df: pd.DataFrame) -> np.ndarray:
 
 
 def cut_lights(df: pd.DataFrame, cf: CutFlow) -> pd.DataFrame:
+    if "sunlit" in df:
+        lit = df["sunlit"].astype(str).str.lower().eq("true").to_numpy()
+        df = cf.cut(df, ~lit, "sunlit terrain (horizon ray)",
+                    "lights.py: nothing on the HAMO DTM blocks the Sun from the ground point")
     inc = dtm_local_incidence(df) if len(df) else np.array([])
     df = df.assign(dtm_inc=inc)
-    return cf.cut(df, ~(inc <= NIGHT_INC), "lit terrain",
+    return cf.cut(df, ~(inc <= NIGHT_INC), "lit terrain (local incidence)",
                   f"local incidence on the HAMO DTM <= {NIGHT_INC:g} deg (plan 3.8; lights.py masks on the ellipsoid)")
 
 
@@ -565,12 +574,13 @@ def vir_times() -> pd.Series:
 
 
 def load_heat(open_main: bool, cf: CutFlow) -> pd.DataFrame:
-    from vir_heat import select
-
-    df = pd.read_csv(DATA / "vir" / f"candidates_{set_name(open_main)}.csv")
+    """vir_heat.py flagged pixels; in the main set, also those of cubes labelled practice (flagged)."""
+    parts = [(DATA / "vir" / f"candidates_{set_name(open_main)}.csv", False)]
+    if open_main:
+        parts.append((DATA / "vir" / "candidates_main_practice_cubes.csv", True))
+    df = pd.concat([pd.read_csv(p).assign(practice=flag) for p, flag in parts], ignore_index=True)
     cf.start("flagged pixels", len(df), "dT above the 99.99th percentile in >= 2 touching pixels, or the 99.999th")
-    return df.assign(frame=df["product"], time=df["product"].map(vir_times()),
-                     practice=df["product"].isin(set(select(False)["product"])))
+    return df.assign(frame=df["product"], time=df["product"].map(vir_times()))
 
 
 def spots_heat(df: pd.DataFrame, cf: CutFlow) -> pd.DataFrame:
