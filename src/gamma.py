@@ -3,9 +3,10 @@
 Counts in 0.5 to 2.7 MeV (L1B channels 56..303 at 8.9 keV per channel) of each BGO spectrum
 are joined to the pointing table on SCLK and fitted with
     counts ~ Poisson(LIVE_TIME * (exp(X beta) + a * m(t)))
-X: constant, sphere solid angle f(DIST), triples rate, instrument setting, spherical harmonics to degree 4 of the
-sub-spacecraft point and a piecewise-linear time term (knot every KNOT_DAYS; needed for
-chi2/dof <= 1.5). m(t) = (385 km / range to surface point s)^2 while s is above the
+X: constant, sphere solid angle f(DIST), triples rate, instrument setting, spherical harmonics
+to degree 4 of the sub-spacecraft point, plus two terms the data need for chi2/dof <= 1.5: a
+quadratic in the direction to Ceres in the instrument frame (DIR_U, DIR_V, DIR_W; the response
+depends on where the spacecraft points) and a piecewise-linear time term (knot every KNOT_DAYS). m(t) = (385 km / range to surface point s)^2 while s is above the
 spacecraft's horizon, else 0, so a is counts/s at 385 km straight overhead.
 The scan uses the score statistic (background profiled), TS = U^2/I for U > 0.
 
@@ -44,7 +45,8 @@ RANGE_REF_KM = 385.0  # m = 1 at this range straight overhead
 CHUNK = 500  # grid points per block of templates
 # EPG fixed-width columns: name, 0-based start, width (from the PDS label)
 EPG_COLS = [("SCLK", 0, 10), ("ET_MID", 30, 12), ("LIVE_TIME", 51, 8), ("LON", 59, 8),
-            ("LAT", 67, 8), ("DIST", 75, 12), ("TRIPLES_RATE", 197, 9), ("INSTR_CONFIG", 206, 4)]
+            ("LAT", 67, 8), ("DIST", 75, 12), ("TRIPLES_RATE", 197, 9), ("INSTR_CONFIG", 206, 4),
+            ("DIR_U", 123, 13), ("DIR_V", 136, 13), ("DIR_W", 149, 13)]
 
 
 def read_epg() -> pd.DataFrame:
@@ -106,11 +108,12 @@ def sh4(lat, lon) -> np.ndarray:
 
 @dataclass
 class Phase:
-    """One mission phase: counts side (y, live, moving) and geometry side (fixed, lat, lon, dist)."""
+    """One mission phase: counts side (y, live, moving) and geometry side (fixed, lat, lon, dist).
+    Triples, time, pointing and setting terms describe the instrument, so they stay with the counts."""
     name: str
     y: np.ndarray
     live: np.ndarray
-    moving: np.ndarray  # background columns that belong to the counts: triples, time hinges
+    moving: np.ndarray  # background columns that belong to the counts: triples, time, pointing
     fixed: np.ndarray  # background columns that belong to the geometry: constant, f(DIST), SH4
     lat: np.ndarray
     lon: np.ndarray
@@ -133,7 +136,9 @@ def make_phase(name: str, df: pd.DataFrame) -> Phase:
     trip = df.TRIPLES_RATE.to_numpy(float)
     # other high-voltage settings than the most common one get their own level
     modes = [(df.INSTR_CONFIG == c).to_numpy(float) for c in df.INSTR_CONFIG.value_counts().index[1:]]
-    moving = np.column_stack([trip / np.median(trip) - 1, days / KNOT_DAYS, *hinges, *modes])
+    u, v, w = (df[c].to_numpy(float) for c in ("DIR_U", "DIR_V", "DIR_W"))
+    pointing = [u, v, w, u * u, v * v, u * v, u * w, v * w]  # w*w = 1 - u*u - v*v
+    moving = np.column_stack([trip / np.median(trip) - 1, days / KNOT_DAYS, *hinges, *pointing, *modes])
     omega = solid_angle(df.DIST.to_numpy())
     fixed = np.column_stack([np.ones(len(df)), omega - omega.mean(), sh4(df.LAT, df.LON)])
     return Phase(name, df.counts.to_numpy(float), df.LIVE_TIME.to_numpy(float), moving, fixed,
