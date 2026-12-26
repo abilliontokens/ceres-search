@@ -328,6 +328,13 @@ def glint_stack(frames: list[dict]) -> list[list[dict]]:
     scores = [np.nanmedian(fit(b, sample)[1][enough[sample[1:]]]) if enough[sample[1:]].any() else np.inf
               for b in BETA_GRID]
     resid, sig = fit(BETA_GRID[int(np.nanargmin(scores))], (slice(None),))
+    # A MAD from a dozen values is often far too small: no pixel gets less than the block's typical
+    # relative noise.
+    level = nanmed(y)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        rel = (sig / level)[enough]
+    if rel.size:
+        sig = np.maximum(sig, np.nanmedian(rel) * level)
     sig = np.where(enough & (sig > 0), sig, np.nan)
     out = []
     for i in range(len(frames)):
