@@ -42,6 +42,7 @@ PSF_SIGMA = 0.6
 BAND_NM = {2: 43.0, 3: 44.0, 4: 45.0, 5: 86.0, 6: 36.0, 7: 42.0, 8: 40.0}
 HOT_MIN_FRAMES = 3
 MAX_CAND, MAX_EXC = 3000, 5000
+MIN_NIGHT_PX = 200
 OUT = DATA / "lights"
 
 
@@ -173,7 +174,7 @@ def process(row: dict, practice: bool) -> dict:
         if practice:
             mask &= ~blind_mask(g["lat"], g["lon"])
         rec |= {"exposure_ms": exposure, "n_night": int(mask.sum())}
-        if mask.sum() < 2000:
+        if mask.sum() < MIN_NIGHT_PX:
             rec["status"] = "no night pixels"
         else:
             img = np.where(np.isfinite(img), img, np.nanmedian(img)).astype(np.float32)
