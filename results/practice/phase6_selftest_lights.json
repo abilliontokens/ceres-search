@@ -1,7 +1,7 @@
 {
  "item": "lights",
  "set": "practice",
- "freeze_tag": null,
+ "freeze_tag": "prereg-freeze-v1",
  "rule": "frozen: same DTM ground point in >= 2 frames both <= 60 m/px or >= 3 frames all <= 150 m/px, every pair matched (candidates.light_repeat); relaxed: any matched pair",
  "records": 175,
  "records_used": 175,
@@ -101,257 +101,257 @@
    "frozen_rule_at_all_points": {
     "1": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "3": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "10": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "30": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "100": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "300": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "1000": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "3000": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "10000": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     }
    },
    "relaxed_rule_at_all_points": {
     "1": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "3": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "10": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "30": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "100": {
      "found": 0,
-     "planted": 2,
+     "planted": 98,
      "recall": 0.0,
      "recall_low95": 0.0,
      "n_max": null,
      "n_max_point": null,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 0,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "300": {
-     "found": 0,
-     "planted": 2,
-     "recall": 0.0,
-     "recall_low95": 0.0,
+     "found": 4,
+     "planted": 98,
+     "recall": 0.0408,
+     "recall_low95": 0.0141,
      "n_max": null,
-     "n_max_point": null,
+     "n_max_point": 73.5,
      "text": "not limited",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 19,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "1000": {
-     "found": 1,
-     "planted": 2,
+     "found": 49,
+     "planted": 98,
      "recall": 0.5,
-     "recall_low95": 0.0253,
-     "n_max": null,
+     "recall_low95": 0.4127,
+     "n_max": 7.27,
      "n_max_point": 6.0,
-     "text": "not limited",
+     "text": "fewer than 7.3",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 200,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "3000": {
-     "found": 1,
-     "planted": 2,
-     "recall": 0.5,
-     "recall_low95": 0.0253,
-     "n_max": null,
-     "n_max_point": 6.0,
-     "text": "not limited",
+     "found": 76,
+     "planted": 98,
+     "recall": 0.7755,
+     "recall_low95": 0.6952,
+     "n_max": 4.32,
+     "n_max_point": 3.87,
+     "text": "fewer than 4.3",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 312,
-     "trial_clusters": 2
+     "trial_clusters": 98
     },
     "10000": {
-     "found": 1,
-     "planted": 2,
-     "recall": 0.5,
-     "recall_low95": 0.0253,
-     "n_max": null,
-     "n_max_point": 6.0,
-     "text": "not limited",
+     "found": 91,
+     "planted": 98,
+     "recall": 0.9286,
+     "recall_low95": 0.87,
+     "n_max": 3.45,
+     "n_max_point": 3.23,
+     "text": "fewer than 3.4",
      "fakes": 400,
-     "frames": 2,
+     "frames": 98,
      "points": 400,
      "found_points": 373,
-     "trial_clusters": 2
+     "trial_clusters": 98
     }
    }
   }
@@ -395,6 +395,10 @@
    "10000": [
     373,
     373
+   ],
+   "trial_clusters": [
+    98,
+    98
    ]
   },
   "agree": true
