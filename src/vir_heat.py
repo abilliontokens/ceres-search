@@ -29,6 +29,7 @@ import pandas as pd
 from scipy import ndimage
 
 from diskguard import wait_for_memory
+from limits import limit
 from fetch import BASE, download, volume_md5
 from frames import AREAS, overlaps
 from isis import ENV, ISISDATA, IsisError, isis, read_cube, shape_model
@@ -296,7 +297,8 @@ def residuals(row: dict, practice: bool) -> dict | None:
     dt = np.full(t.shape, np.nan)
     dt[use], a, b = fit_residual(t[use], np.cos(np.radians(d["inc"][use])))
     return d | {"use": use, "day": day, "sat": d.get("sat", np.zeros(use.shape, bool)), "t": t, "dt": dt,
-                "a": a, "b": b, "band": band, "phase": VOLUMES[row["volume"]], "product": row["product"]}
+                "a": a, "b": b, "band": band, "phase": VOLUMES[row["volume"]], "product": row["product"],
+                "time": row.get("time", "")}
 
 
 def recall(c: dict, lo: float, hi: float) -> np.ndarray:
@@ -311,7 +313,98 @@ def recall(c: dict, lo: float, hi: float) -> np.ndarray:
             rad = c["band"].with_hot_spot(c["rad"][use], c["t"][use], t_hot, fill)
             dt = c["band"].temperature(rad) - model
             out[i, j] = np.mean((dt > hi) | ((dt > lo) & near))
+
+
+def fake_dt(c: dict, t_hot: float, fill: float) -> tuple[np.ndarray, np.ndarray]:
+    """(dt, near) when a fake hot spot sits in each usable pixel in turn; near: a neighbour is above lo."""
+    use = c["use"]
+    model = c["t"][use] - c["dt"][use]
+    rad = c["band"].with_hot_spot(c["rad"][use], c["t"][use], t_hot, fill)
+    return c["band"].temperature(rad) - model, None
+
+
+def tier_a_heat(cubes: list[dict], lo: float, hi: float) -> dict:
+    """Hot spots reaching Tier A (>= 2 cubes of different dates at the same ground point, within 2 VIR px),
+    among ground points covered by >= 2 cubes of different dates. Ground points are sampled usable pixels;
+    a point found in several cubes is one trial. Chance repeats come from shifting the flagged spots."""
+    from scipy.spatial import cKDTree
+
+    near_cube = []
+    pts = []  # (cube index, usable-pixel index, lat, lon, res_m, date)
+    date_of = {}
+    for ci, c in enumerate(cubes):
+        near_cube.append(ndimage.maximum_filter(np.nan_to_num(c["dt"], nan=-np.inf), footprint=np.array(
+            [[1, 1, 1], [1, 0, 1], [1, 1, 1]]), mode="constant", cval=-np.inf)[c["use"]] > lo)
+        idx = np.flatnonzero(c["use"].ravel())[::97]
+        for k in idx:
+            i, j = np.unravel_index(k, c["lat"].shape)
+            pts.append((ci, k, float(c["lat"][i, j]), float(c["lon"][i, j]), float(c["res"][i, j])))
+    xyz = np.c_[np.cos(np.radians([p[2] for p in pts])) * np.cos(np.radians([p[3] for p in pts])),
+                np.cos(np.radians([p[2] for p in pts])) * np.sin(np.radians([p[3] for p in pts])),
+                np.sin(np.radians([p[2] for p in pts]))] * 470.0
+    pairs = cKDTree(xyz).query_pairs(0.6, output_type="ndarray")
+    parent = list(range(len(pts)))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]; a = parent[a]
+        return a
+    for a, b in pairs:
+        ra, rb = find(int(a)), find(int(b))
+        if ra != rb:
+            parent[ra] = rb
+    groups = {}
+    for i in range(len(pts)):
+        groups.setdefault(find(i), []).append(i)
+    covered = {r: g for r, g in groups.items()
+               if len({cubes[pts[i][0]]["product"] for i in g}) >= 2
+               and len({str(cubes[pts[i][0]].get("time", cubes[pts[i][0]]["product"]))[:10] for i in g}) >= 2}
+    if not covered:
+        return {"covered_points": 0, "by_phase": {}}
+    # detections per (T, fill): cube index -> usable-index -> bool, recomputed cube by cube
+    area = float(np.median(np.concatenate(
+        [c["res"][c["use"]] ** 2 / np.cos(np.radians(c["emi"][c["use"]])) for c in cubes])))
+    member = {}
+    for r, g in covered.items():
+        for i in g:
+            member.setdefault(r, []).append(i)
+    found_dt = {}
+    for ci, c in enumerate(cubes):
+        use_idx = np.flatnonzero(c["use"].ravel())
+        pos = {int(u): n for n, u in enumerate(use_idx)}
+        hits = [i for i in range(len(pts)) if pts[i][0] == ci and find(i) in covered]
+        if not hits:
+            continue
+        for ti, t_hot in enumerate(HOT_K):
+            for fj, fill in enumerate(FILL):
+                dt, _ = fake_dt(c, t_hot, fill)
+                det = (dt > hi) | ((dt > lo) & near_cube[ci])
+                for i in hits:
+                    if det[pos[pts[i][1]]]:
+                        found_dt.setdefault((find(i), ti, fj), set()).add(ci)
+    out = {"covered_points": len(covered), "pixel_area_m2": round(area), "by_temperature": {}}
+    for ti, t_hot in enumerate(HOT_K):
+        by_fill = {}
+        for fj, fill in enumerate(FILL):
+            n_hit = sum(1 for r in covered
+                        if len({str(cubes[ci].get("time", cubes[ci]["product"]))[:10]
+                                for ci in found_dt.get((r, ti, fj), ())}) >= 2)
+            by_fill[f"{fill * area:.3g} m2"] = limit(n_hit, len(covered))
+        out["by_temperature"][str(t_hot)] = by_fill
     return out
+
+
+def chance_tier_a(flags: list[dict], cubes: list[dict]) -> dict:
+    """Expected chance Tier A heat repeats in this set: spots shifted per cube at random
+    (candidates.chance_repeats), recounting groups flagged on >= 2 dates."""
+    if not flags:
+        return {"expected": 0.0}
+    from candidates import MATCH, REPEAT, chance_repeats, spots_heat
+
+    spots = spots_heat(pd.DataFrame(flags))
+    times = {c["product"]: c.get("time", "") for c in cubes}
+    spots = spots.assign(frame=spots["product"], time=spots["product"].map(times))
+    return chance_repeats(spots, MATCH["heat"], REPEAT["heat"])
 
 
 def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], list[dict]]:
@@ -344,7 +437,7 @@ def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], 
                                                if (r[i] >= q / 100).any() else None)
                                       for i, t in enumerate(HOT_K)} for q in (50, 90)},
             # every usable pixel holds one fake; the pixels of a cube share its fit, so cubes are the clusters
-            "limits": {str(t): {f"{f * area:.3g} m2": cluster_limit(found_cube[:, i, j] * weight, weight)
+            "single_detection_limits": {str(t): {f"{f * area:.3g} m2": cluster_limit(found_cube[:, i, j] * weight, weight)
                                 for j, f in enumerate(FILL)} for i, t in enumerate(HOT_K)},
         }
     share = np.array([c["share"] for c in cubes], float)
@@ -359,6 +452,8 @@ def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], 
         "flagged_pixels_per_cube_mean": float(np.mean(per_cube)) if cubes else None,
         "cubes_with_flags": int(sum(n > 0 for n in per_cube)),
         "saturated_daytime_pixels": len(sat),
+        "tier_a": tier_a_heat(cubes, lo, hi),
+        "chance_tier_a": chance_tier_a(flags, cubes),
         "by_phase": limits,
     }
     return out, flags, sat

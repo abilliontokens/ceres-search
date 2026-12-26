@@ -273,16 +273,25 @@ def scan(phases: list[Phase], mus, betas, rng, step=STEP_DEG, shuffles=SHUFFLES)
     return lat, lon, ts[:, 0], a[:, 0], info, ts[:, 1:].max(axis=0), offsets
 
 
+def split_halves(ph: Phase) -> list[Phase]:
+    """The phase in two halves by time (each half keeps its own background columns sliced in time)."""
+    k = len(ph.y) // 2
+    s = slice(0, k), slice(k, None)
+    return [replace(ph, y=ph.y[a], live=ph.live[a], moving=ph.moving[a], fixed=ph.fixed[a],
+                     lat=ph.lat[a], lon=ph.lon[a], dist=ph.dist[a]) for a in s]
+
+
 def add_fake(ph: Phase, a: float, lat: float, lon: float, rng) -> np.ndarray:
-    m = templates(ph, np.array([lat]), np.array([lon]))[:, 0]
-    return ph.y + rng.poisson(a * m * ph.live)
 
 
 def inject(phases, betas, mus, info, threshold, rng, n=FAKES, step=STEP_DEG) -> list[dict]:
     """Poisson fakes at random places; recovered = the scan's highest peak is above threshold and within
-    SEP_DEG of the fake (a noise peak elsewhere is not a recovery)."""
+    SEP_DEG of the fake (a noise peak elsewhere is not a recovery). tier_a: also >= 2 sigma in every phase
+    (the two halves in practice, LAMO and XMO1 in the main run) at that peak."""
     lat, lon = grid(step)
-    total = info.sum(axis=0)
+    info_arr = np.array([info[p.name] if isinstance(info, dict) else info[i] for i, p in enumerate(phases)]) \
+        if isinstance(info, dict) else np.array(info)
+    total = info_arr.sum(axis=0)
     sigma = float(np.median(1 / np.sqrt(total)))
     out = []
     for f in FAKE_SIGMAS:
@@ -295,26 +304,34 @@ def inject(phases, betas, mus, info, threshold, rng, n=FAKES, step=STEP_DEG) -> 
                 y = add_fake(ph, amp, true_lat[i], true_lon[i], rng)
                 _, mu = fit(y, ph.live, ph.X, betas[p])
                 V[p][:, i] = ph.live * (y - mu) / mu
-        U = sum(np.concatenate([templates(ph, lat[s:s + CHUNK], lon[s:s + CHUNK]).T @ V[p]
-                                for s in range(0, len(lat), CHUNK)]) for p, ph in enumerate(phases))
+        Ulist = []
+        U = np.zeros((len(lat), n))
+        for p, ph in enumerate(phases):
+            Up = np.concatenate([templates(ph, lat[s:s + CHUNK], lon[s:s + CHUNK]).T @ V[p]
+                                 for s in range(0, len(lat), CHUNK)])
+            Ulist.append(Up)
+            U += Up
         ts, a = to_ts(U, total)
         best = ts.argmax(axis=0)
         cos = np.sum(unit(lat[best], lon[best]) * unit(true_lat, true_lon), axis=1)
         err = np.degrees(np.arccos(np.clip(cos, -1, 1)))
         hit = (ts[best, np.arange(n)] > threshold) & (err <= SEP_DEG)
+        sig_p = [Ulist[p][best, np.arange(n)] / np.sqrt(np.maximum(info_arr[p, best], 1e-12))
+                 for p in range(len(phases))]
+        hit_a = hit & np.all(np.array(sig_p) >= 2.0, axis=0) if len(phases) > 1 else hit
         near = np.argmax(unit(lat, lon) @ unit(true_lat, true_lon).T, axis=0)
         out.append({
             "amplitude_cps_at_385km": round(amp, 5),
             "sigma_units": f,
             "recovered_fraction": float(hit.mean()),
+            "tier_a_fraction": float(hit_a.mean()),
             "median_amplitude_at_true_place": round(float(np.median(a[near, np.arange(n)])), 5),
             "median_position_error_deg_recovered": round(float(np.median(err[hit])), 2) if hit.any() else None,
-            # each fake is its own injection and refit, so the fakes are independent trials over the shared data
             "limit": limit(int(hit.sum()), n),
+            "limit_tier_a": limit(int(hit_a.sum()), n),
         })
         print(out[-1], flush=True)
     return out
-
 
 def prepare(tags, epg):
     phases, betas, mus, info = [], [], [], {}
@@ -383,7 +400,17 @@ def run(tags, open_main: bool) -> dict:
     s_ts = to_ts(score(phases, mus, V, lat, lon)[0], info.sum(axis=0))[0][:, 0]
     i = int(s_ts.argmax())
     result["score_vs_exact_ts_at_null_peak"] = [round(float(s_ts[i]), 2), round(exact_ts(shifted, lat[i], lon[i])[0], 2)]
-    result["fakes"] = inject(phases, betas, mus, info, threshold, rng)
+    if not open_main:  # practice: the two halves of the one phase play LAMO and XMO1
+        halves = split_halves(phases[0])
+        hb, hm, hinfo = [], [], []
+        for h in halves:
+            b, mu = fit(h.y, h.live, h.X)
+            hb.append(b); hm.append(mu)
+            _, inf = score([h], [mu], [(h.live * (h.y - mu) / mu)[:, None]], lat, lon)
+            hinfo.append(inf[0])
+        result["fakes"] = inject(halves, hb, hm, np.array(hinfo), threshold, rng)
+    else:
+        result["fakes"] = inject(phases, betas, mus, info, threshold, rng)
     if open_main:
         result["candidates"] = candidates(lat, lon, ts, a, threshold, phases)
         t, amp, err = exact_ts(phases, *AHUNA_LATLON)
