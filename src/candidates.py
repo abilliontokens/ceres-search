@@ -77,6 +77,7 @@ SEAM_R = 0.5              # high-passed mosaic and frame must correlate this wel
 SHADOW_Z = -2.0           # shadow pixel: this many robust sigma below the crop median
 NIGHT_INC = 100.0         # plan 3.8: local incidence on the HAMO DTM
 COVER_MAX_M_PX = 1000.0   # covering frames listed in a dossier
+FRAME_MAX_M_PX = 40.0     # structure checks: projected clear frames this fine (as the review sheets)
 NATURAL = {"crater", "crater chain or pits", "boulder or block", "fracture, graben or ridge", "mass wasting",
            "bright deposit", "dark deposit", "dome, mound or hill", "smooth plain", "image artifact", "shadow effect"}
 VERDICT_KEYS = ("lookalike_verdict", "artifact_verdict", "feature_px", "size_px", "adjudicator_class")
@@ -867,7 +868,7 @@ def structure_checks(d: Dossier, folder: Path, r: dict, v: dict) -> tuple[pd.Dat
     line, samp = (int(round(float(x))) for x in grid.to_pix(lat, lon))
     mos = d.maps[f"regional_{area}"][0].window(line - 16, line + 17, samp - 16, samp + 17)
     idx = index_of(area)
-    idx = idx[(idx["filter"] == 1) & (idx["line0"] <= line - 16) & (idx["line0"] + idx["h"] > line + 16)
+    idx = idx[(idx["filter"] == 1) & (idx["m_px"] <= FRAME_MAX_M_PX) & (idx["line0"] <= line - 16) & (idx["line0"] + idx["h"] > line + 16)
               & (idx["samp0"] <= samp - 16) & (idx["samp0"] + idx["w"] > samp + 16)]
 
     def hp(a):
