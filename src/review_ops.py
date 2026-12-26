@@ -661,6 +661,8 @@ def board(man: dict, sessions, key: pd.DataFrame | None = None) -> dict:
                 reason += f" (fell back to {[f['to'] for f in check['fallbacks']]})"
             if check["omission_self_reports"]:
                 reason += f"; reviewer says: {check['omission_self_reports'][0]}"
+        elif status == "pending":  # a one-sheet batch whose only CSV never came back
+            status, reason = "incomplete", "the session ended cleanly, but no CSV came back"
         if b["batch"] in superseded_by and status in RELAUNCH + ("pending", "launched", "unchecked"):
             status = "superseded"
             reason = f"replaced by {superseded_by[b['batch']]}"

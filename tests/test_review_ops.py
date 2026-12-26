@@ -88,7 +88,7 @@ def test_reviewer_task_text_is_the_dry_run_contract_with_its_own_folder():
     assert [t["name"] for t in payload["tasks"]] == [b["agent"] for b in wave]
     for b in wave:
         b["launched"] = True
-    assert ops.next_wave(man, None, 4) == [] or ops.next_wave(man, None, 4)[0]["slot"] == "B"
+    assert [b["batch"] for b in ops.next_wave(man, None, 4)] == [f"dryrun-A{i:03d}" for i in range(5, 9)]
 
 
 # ---------------------------------------------------------------- session checks
