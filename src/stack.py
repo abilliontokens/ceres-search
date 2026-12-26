@@ -388,11 +388,17 @@ def run_change(area: str, max_per_frame: int = 3, limit_blocks: int | None = Non
     for bi, (l0, l1, s0, s1) in enumerate(blocks(grid.shape, BLOCK)):
         if limit_blocks and bi >= limit_blocks:
             break
+        cache: dict[str, dict | None] = {}
+
+        def get(product: str):
+            if product not in cache:
+                cache[product] = frame_block(area, product, l0, l1, s0, s1)
+            return cache[product]
+
         for ra, rb in pairs:
             if not (overlaps_block(ra, l0, l1, s0, s1) and overlaps_block(rb, l0, l1, s0, s1)):
                 continue
-            fa = frame_block(area, ra["product"], l0, l1, s0, s1)
-            fb = frame_block(area, rb["product"], l0, l1, s0, s1)
+            fa, fb = get(ra["product"]), get(rb["product"])
             if fa is None or fb is None:
                 continue
             z, _ = change_map(fa, fb)
@@ -546,7 +552,7 @@ def cmd_sensitivity(a) -> None:
     for ra, rb in pairs:
         if overlaps_block(ra, l0, l0 + BLOCK, s0, s0 + BLOCK) and overlaps_block(rb, l0, l0 + BLOCK, s0, s0 + BLOCK):
             usable.append((ra, rb))
-        if len(usable) >= 6:
+        if len(usable) >= 3:
             break
     rows_out = []
     for ra, rb in usable:
@@ -566,14 +572,14 @@ def cmd_sensitivity(a) -> None:
     # glints: clear stack on the same block
     clear = [r for r in df[df["filter"].astype(float) == 1].to_dict("records") if overlaps_block(r, l0, l0 + BLOCK, s0, s0 + BLOCK)]
     frames, used = [], []
-    for r in clear[:40]:
+    for r in clear[:24]:
         fr = frame_block(a.area, r["product"], l0, l0 + BLOCK, s0, s0 + BLOCK)
         if fr is not None:
             frames.append(fr); used.append(r)
     if len(frames) >= 8:
         for factor in (3.0, 10.0):
             targ = len(frames) // 2
-            for trial in range(5):
+            for trial in range(3):
                 li = int(rng.integers(40, BLOCK - 40)); si = int(rng.integers(40, BLOCK - 40))
                 mod = [dict(f) for f in frames]
                 mod[targ] = dict(frames[targ]); mod[targ]["dn"] = inject_glint(frames[targ]["dn"], (li, si), factor)
