@@ -66,27 +66,39 @@ numbers in the JSON). Each size is limited by its own fakes; "this size or large
 average follow `src/limits.py`. Practice runs on the two committed practice rounds and, when present,
 the dry-run merged table. Expected runtime: about 1 s (practice self-test: 1 s for 640 tiles).
 
-## Gamma (fixed position)
+## Gamma (global scan and fixed position)
 
     J p6gamma 4G -- P src/phase6.py gamma --open-main
 
 Needs `gamma.py main --open-main` done first: its `results/gamma/main.json` threshold is the frozen one
-and is not recomputed here. Plants 200 point sources at the Ahuna gazetteer centre at each of seven
-amplitudes (1 to 10 times the typical uncertainty of the amplitude), in both the LAMO and XMO1 data, and
-reports how often the scan finds each (peak above the threshold within 20 degrees, and at least 2 sigma
-in both phases for Tier A), and how often the fixed test at that point itself would clear its bar
-(score TS at least 9). The uncertainty of the amplitude at Ahuna itself is reported beside the grid
-median, because they need not agree. The practice stand-in is the Haulani centre on the HAMO data, as
-in the candidate tables. `--fakes N` changes the number per amplitude for a quick self-test only; the
-frozen value is 200.
+and is not recomputed here. For each of seven amplitudes, 2 to 8 sigma in steps of 1 sigma, it plants
+200 point sources, each in a fresh realisation of the counts (LAMO and XMO1 in the main set):
 
-`gamma.add_fake` adds only the source's own Poisson counts to the measured counts, so every fake at the
-one position sees the same background and the fractions step from 0 to 1 between neighbouring
-amplitudes (practice: scan recovery 0 at 5 sigma, 1 at 7 sigma; fixed-test bar 0 at 2 sigma, 1 at 3
-sigma). The JSON carries this note; the numbers hold for that position and those data.
+- **Counts.** Per GRaND row, the background is drawn around the fitted background model with variance
+  chi²/dof × mu (a gamma-Poisson draw, so the fakes carry the scatter the measured counts show around the
+  model; Poisson when chi²/dof ≤ 1), plus Poisson counts of the source from the frozen template. The
+  background is then refitted on each fake, as in `gamma.inject`.
+- **Seeds.** Fake i at amplitude f uses `numpy.random.default_rng([master_seed, kind, f, i])`, kind 0 for
+  the scan and 1 for the fixed test; the master seed (20261227) is written into the JSON.
+- **Global scan.** Fakes at random places, uniform on the sphere (the 2° scan grid covers it all).
+  Found when the scan's highest peak is above the threshold and within 20° of the fake; Tier A when it
+  is also at least 2 sigma in both phases there. Amplitudes are in units of the typical (grid median)
+  sigma of the amplitude.
+- **Fixed test.** Fakes at the Ahuna gazetteer centre, found when the score TS there reaches 9.
+  Amplitudes are in units of the sigma of the amplitude at that point.
 
-Expected runtime: the practice self-test took 62 s on the HAMO rows (11,126 used). The main run scans
-LAMO plus XMO1 with the same grid and fake count, so allow a few times that, about 5–10 minutes
+Every recall comes with the one-sided 95% Clopper-Pearson lower bound and the limit from `src/limits.py`.
+The practice stand-in is the Haulani centre on the two halves of the HAMO data, as in the candidate
+tables. `--fakes N` changes the number per amplitude for a quick self-test only; the frozen value is
+200.
+
+Practice self-test (HAMO, chi²/dof 1.30 and 1.28 in the two halves, threshold TS 43.22): scan recovery
+0.00, 0.005, 0.01, 0.14, 0.415, 0.765, 0.92 at 2–8 sigma (lower bounds 0.00, 0.0003, 0.0018, 0.10, 0.36,
+0.71, 0.88), the same for Tier A; fixed test at Haulani 0.19, 0.465, 0.785, 0.935, 1, 1, 1 (lower bounds
+0.15, 0.41, 0.73, 0.90, 0.985, 0.985, 0.985), all from `results/practice/phase6_selftest_gamma.json`.
+
+Expected runtime: the practice self-test took 91 s on the HAMO rows (11,126 used). The main run uses
+the same grid and fake count on LAMO plus XMO1, so allow a few times that, about 5–15 minutes
 (estimate, linear in rows).
 
 ## Practice self-tests
@@ -97,7 +109,7 @@ LAMO plus XMO1 with the same grid and fake count, so allow a few times that, abo
     P src/phase6.py gamma
 
 Each writes `results/practice/phase6_selftest_<item>.json`. Measured on the server before the freeze
-(one worker, `OMP_NUM_THREADS=1`, 2026-12-26): lights 17 s, heat 167 s, structures 1 s, gamma 62 s.
+(one worker, `OMP_NUM_THREADS=1`, 2026-12-26): lights 17 s, heat 167 s, structures 1 s, gamma 91 s.
 These practice runs prove the code paths; the lights frozen
 rule and all main numbers exist only after the freeze. `P src/phase6.py <item> --open-main` before the
 tag exits with code 2 and a refusal message, and `tests/test_phase6.py` tests that refusal, the frozen

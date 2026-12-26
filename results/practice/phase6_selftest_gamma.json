@@ -20,252 +20,281 @@
  "typical_sigma_a_cps": 0.58971,
  "sigma_a_at_point_cps": 0.49926,
  "fakes_per_amplitude": 200,
- "note": "gamma.add_fake adds only the source's own Poisson counts to the measured counts, so every fake at this one position sees the same background; the fractions therefore step from 0 to 1 between amplitudes and hold for this position and these data, not for a fresh background",
- "fakes": [
-  {
-   "amplitude_cps_at_385km": 0.58971,
-   "sigma_units": 1,
-   "recovered_fraction": 0.0,
-   "tier_a_fraction": 0.0,
-   "targeted_fraction": 0.0,
-   "median_amplitude_at_point": 0.54432,
-   "limit": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
+ "master_seed": 20261227,
+ "seed_rule": "fake i at amplitude f uses numpy default_rng([master_seed, kind, f, i]); kind 0 scan, 1 point",
+ "background_dispersion_chi2_dof": [
+  1.3025,
+  1.2835
+ ],
+ "counts": "every fake is a fresh realisation: per GRaND row, background drawn around the fitted background with variance chi2/dof x mu (gamma-Poisson), plus Poisson(source counts from the frozen template); the background is refitted on each fake",
+ "scan": {
+  "positions": "uniform on the sphere",
+  "rule": "highest scan peak above threshold_ts within 20 deg of the fake; tier_a also >= 2 sigma in every phase there",
+  "fakes": [
+   {
+    "sigma_units": 2,
+    "amplitude_cps_at_385km": 1.17942,
+    "recovered": {
+     "found": 0,
+     "planted": 200,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited"
+    },
+    "tier_a": {
+     "found": 0,
+     "planted": 200,
+     "recall": 0.0,
+     "recall_low95": 0.0,
+     "n_max": null,
+     "n_max_point": null,
+     "text": "not limited"
+    }
    },
-   "limit_tier_a": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
+   {
+    "sigma_units": 3,
+    "amplitude_cps_at_385km": 1.76912,
+    "recovered": {
+     "found": 1,
+     "planted": 200,
+     "recall": 0.005,
+     "recall_low95": 0.0003,
+     "n_max": null,
+     "n_max_point": 600.0,
+     "text": "not limited"
+    },
+    "tier_a": {
+     "found": 1,
+     "planted": 200,
+     "recall": 0.005,
+     "recall_low95": 0.0003,
+     "n_max": null,
+     "n_max_point": 600.0,
+     "text": "not limited"
+    }
    },
-   "limit_targeted": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
+   {
+    "sigma_units": 4,
+    "amplitude_cps_at_385km": 2.35883,
+    "recovered": {
+     "found": 2,
+     "planted": 200,
+     "recall": 0.01,
+     "recall_low95": 0.0018,
+     "n_max": null,
+     "n_max_point": 300.0,
+     "text": "not limited"
+    },
+    "tier_a": {
+     "found": 2,
+     "planted": 200,
+     "recall": 0.01,
+     "recall_low95": 0.0018,
+     "n_max": null,
+     "n_max_point": 300.0,
+     "text": "not limited"
+    }
+   },
+   {
+    "sigma_units": 5,
+    "amplitude_cps_at_385km": 2.94854,
+    "recovered": {
+     "found": 28,
+     "planted": 200,
+     "recall": 0.14,
+     "recall_low95": 0.1014,
+     "n_max": 29.6,
+     "n_max_point": 21.43,
+     "text": "fewer than 29.6"
+    },
+    "tier_a": {
+     "found": 28,
+     "planted": 200,
+     "recall": 0.14,
+     "recall_low95": 0.1014,
+     "n_max": 29.6,
+     "n_max_point": 21.43,
+     "text": "fewer than 29.6"
+    }
+   },
+   {
+    "sigma_units": 6,
+    "amplitude_cps_at_385km": 3.53825,
+    "recovered": {
+     "found": 83,
+     "planted": 200,
+     "recall": 0.415,
+     "recall_low95": 0.3564,
+     "n_max": 8.42,
+     "n_max_point": 7.23,
+     "text": "fewer than 8.4"
+    },
+    "tier_a": {
+     "found": 83,
+     "planted": 200,
+     "recall": 0.415,
+     "recall_low95": 0.3564,
+     "n_max": 8.42,
+     "n_max_point": 7.23,
+     "text": "fewer than 8.4"
+    }
+   },
+   {
+    "sigma_units": 7,
+    "amplitude_cps_at_385km": 4.12796,
+    "recovered": {
+     "found": 153,
+     "planted": 200,
+     "recall": 0.765,
+     "recall_low95": 0.7104,
+     "n_max": 4.22,
+     "n_max_point": 3.92,
+     "text": "fewer than 4.2"
+    },
+    "tier_a": {
+     "found": 153,
+     "planted": 200,
+     "recall": 0.765,
+     "recall_low95": 0.7104,
+     "n_max": 4.22,
+     "n_max_point": 3.92,
+     "text": "fewer than 4.2"
+    }
+   },
+   {
+    "sigma_units": 8,
+    "amplitude_cps_at_385km": 4.71767,
+    "recovered": {
+     "found": 184,
+     "planted": 200,
+     "recall": 0.92,
+     "recall_low95": 0.881,
+     "n_max": 3.41,
+     "n_max_point": 3.26,
+     "text": "fewer than 3.4"
+    },
+    "tier_a": {
+     "found": 184,
+     "planted": 200,
+     "recall": 0.92,
+     "recall_low95": 0.881,
+     "n_max": 3.41,
+     "n_max_point": 3.26,
+     "text": "fewer than 3.4"
+    }
    }
-  },
-  {
-   "amplitude_cps_at_385km": 1.17942,
-   "sigma_units": 2,
-   "recovered_fraction": 0.0,
-   "tier_a_fraction": 0.0,
-   "targeted_fraction": 0.0,
-   "median_amplitude_at_point": 1.13417,
-   "limit": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
+  ]
+ },
+ "fixed_point": {
+  "rule": "score TS at the fixed position >= 9; amplitudes in units of sigma_a_at_point_cps",
+  "fakes": [
+   {
+    "sigma_units": 2,
+    "amplitude_cps_at_385km": 0.99851,
+    "median_fitted_amplitude": 0.97604,
+    "median_ts": 3.82,
+    "targeted": {
+     "found": 38,
+     "planted": 200,
+     "recall": 0.19,
+     "recall_low95": 0.1456,
+     "n_max": 20.61,
+     "n_max_point": 15.79,
+     "text": "fewer than 20.6"
+    }
    },
-   "limit_tier_a": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
+   {
+    "sigma_units": 3,
+    "amplitude_cps_at_385km": 1.49777,
+    "median_fitted_amplitude": 1.4261,
+    "median_ts": 8.16,
+    "targeted": {
+     "found": 93,
+     "planted": 200,
+     "recall": 0.465,
+     "recall_low95": 0.4052,
+     "n_max": 7.4,
+     "n_max_point": 6.45,
+     "text": "fewer than 7.4"
+    }
    },
-   "limit_targeted": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
+   {
+    "sigma_units": 4,
+    "amplitude_cps_at_385km": 1.99702,
+    "median_fitted_amplitude": 2.03999,
+    "median_ts": 16.7,
+    "targeted": {
+     "found": 157,
+     "planted": 200,
+     "recall": 0.785,
+     "recall_low95": 0.7317,
+     "n_max": 4.1,
+     "n_max_point": 3.82,
+     "text": "fewer than 4.1"
+    }
+   },
+   {
+    "sigma_units": 5,
+    "amplitude_cps_at_385km": 2.49628,
+    "median_fitted_amplitude": 2.49066,
+    "median_ts": 24.89,
+    "targeted": {
+     "found": 187,
+     "planted": 200,
+     "recall": 0.935,
+     "recall_low95": 0.8986,
+     "n_max": 3.34,
+     "n_max_point": 3.21,
+     "text": "fewer than 3.3"
+    }
+   },
+   {
+    "sigma_units": 6,
+    "amplitude_cps_at_385km": 2.99553,
+    "median_fitted_amplitude": 3.02686,
+    "median_ts": 36.76,
+    "targeted": {
+     "found": 200,
+     "planted": 200,
+     "recall": 1.0,
+     "recall_low95": 0.9851,
+     "n_max": 3.05,
+     "n_max_point": 3.0,
+     "text": "fewer than 3.0"
+    }
+   },
+   {
+    "sigma_units": 7,
+    "amplitude_cps_at_385km": 3.49479,
+    "median_fitted_amplitude": 3.40727,
+    "median_ts": 46.58,
+    "targeted": {
+     "found": 200,
+     "planted": 200,
+     "recall": 1.0,
+     "recall_low95": 0.9851,
+     "n_max": 3.05,
+     "n_max_point": 3.0,
+     "text": "fewer than 3.0"
+    }
+   },
+   {
+    "sigma_units": 8,
+    "amplitude_cps_at_385km": 3.99405,
+    "median_fitted_amplitude": 3.91175,
+    "median_ts": 61.39,
+    "targeted": {
+     "found": 200,
+     "planted": 200,
+     "recall": 1.0,
+     "recall_low95": 0.9851,
+     "n_max": 3.05,
+     "n_max_point": 3.0,
+     "text": "fewer than 3.0"
+    }
    }
-  },
-  {
-   "amplitude_cps_at_385km": 1.76912,
-   "sigma_units": 3,
-   "recovered_fraction": 0.0,
-   "tier_a_fraction": 0.0,
-   "targeted_fraction": 1.0,
-   "median_amplitude_at_point": 1.7222,
-   "limit": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
-   },
-   "limit_tier_a": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
-   },
-   "limit_targeted": {
-    "found": 200,
-    "planted": 200,
-    "recall": 1.0,
-    "recall_low95": 0.9851,
-    "n_max": 3.05,
-    "n_max_point": 3.0,
-    "text": "fewer than 3.0"
-   }
-  },
-  {
-   "amplitude_cps_at_385km": 2.35883,
-   "sigma_units": 4,
-   "recovered_fraction": 0.0,
-   "tier_a_fraction": 0.0,
-   "targeted_fraction": 1.0,
-   "median_amplitude_at_point": 2.31172,
-   "limit": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
-   },
-   "limit_tier_a": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
-   },
-   "limit_targeted": {
-    "found": 200,
-    "planted": 200,
-    "recall": 1.0,
-    "recall_low95": 0.9851,
-    "n_max": 3.05,
-    "n_max_point": 3.0,
-    "text": "fewer than 3.0"
-   }
-  },
-  {
-   "amplitude_cps_at_385km": 2.94854,
-   "sigma_units": 5,
-   "recovered_fraction": 0.0,
-   "tier_a_fraction": 0.0,
-   "targeted_fraction": 1.0,
-   "median_amplitude_at_point": 2.89991,
-   "limit": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
-   },
-   "limit_tier_a": {
-    "found": 0,
-    "planted": 200,
-    "recall": 0.0,
-    "recall_low95": 0.0,
-    "n_max": null,
-    "n_max_point": null,
-    "text": "not limited"
-   },
-   "limit_targeted": {
-    "found": 200,
-    "planted": 200,
-    "recall": 1.0,
-    "recall_low95": 0.9851,
-    "n_max": 3.05,
-    "n_max_point": 3.0,
-    "text": "fewer than 3.0"
-   }
-  },
-  {
-   "amplitude_cps_at_385km": 4.12796,
-   "sigma_units": 7,
-   "recovered_fraction": 1.0,
-   "tier_a_fraction": 1.0,
-   "targeted_fraction": 1.0,
-   "median_amplitude_at_point": 4.07744,
-   "limit": {
-    "found": 200,
-    "planted": 200,
-    "recall": 1.0,
-    "recall_low95": 0.9851,
-    "n_max": 3.05,
-    "n_max_point": 3.0,
-    "text": "fewer than 3.0"
-   },
-   "limit_tier_a": {
-    "found": 200,
-    "planted": 200,
-    "recall": 1.0,
-    "recall_low95": 0.9851,
-    "n_max": 3.05,
-    "n_max_point": 3.0,
-    "text": "fewer than 3.0"
-   },
-   "limit_targeted": {
-    "found": 200,
-    "planted": 200,
-    "recall": 1.0,
-    "recall_low95": 0.9851,
-    "n_max": 3.05,
-    "n_max_point": 3.0,
-    "text": "fewer than 3.0"
-   }
-  },
-  {
-   "amplitude_cps_at_385km": 5.89708,
-   "sigma_units": 10,
-   "recovered_fraction": 1.0,
-   "tier_a_fraction": 1.0,
-   "targeted_fraction": 1.0,
-   "median_amplitude_at_point": 5.84305,
-   "limit": {
-    "found": 200,
-    "planted": 200,
-    "recall": 1.0,
-    "recall_low95": 0.9851,
-    "n_max": 3.05,
-    "n_max_point": 3.0,
-    "text": "fewer than 3.0"
-   },
-   "limit_tier_a": {
-    "found": 200,
-    "planted": 200,
-    "recall": 1.0,
-    "recall_low95": 0.9851,
-    "n_max": 3.05,
-    "n_max_point": 3.0,
-    "text": "fewer than 3.0"
-   },
-   "limit_targeted": {
-    "found": 200,
-    "planted": 200,
-    "recall": 1.0,
-    "recall_low95": 0.9851,
-    "n_max": 3.05,
-    "n_max_point": 3.0,
-    "text": "fewer than 3.0"
-   }
-  }
- ]
+  ]
+ }
 }

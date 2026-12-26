@@ -168,17 +168,35 @@ def _orbit(n=4000, seed=1):
     return G.make_phase("T", df)
 
 
-def test_fixed_point_fakes_grow_with_amplitude():
+def test_fake_counts_are_fresh_realisations_with_the_measured_scatter():
+    ph = _orbit()
+    mu = np.full(len(ph.y), 7200.0)
+    a = phase6.fake_counts(ph, mu, 1.5, 0.0, 0.0, 0.0, phase6.fake_rng(1, 0, 3, 0))
+    b = phase6.fake_counts(ph, mu, 1.5, 0.0, 0.0, 0.0, phase6.fake_rng(1, 0, 3, 1))
+    again = phase6.fake_counts(ph, mu, 1.5, 0.0, 0.0, 0.0, phase6.fake_rng(1, 0, 3, 0))
+    assert (a == again).all() and (a != b).any()   # one seed per fake: reproducible, and fakes differ
+    assert abs(np.var(a - mu) / mu.mean() - 1.5) < 0.1   # variance chi2/dof x mu, not the bare Poisson mu
+
+
+def test_point_fakes_recall_rises_with_counting_noise():
+    import gamma as G
+
+    ph = _orbit()
+    beta, mu = G.fit(ph.y, ph.live, ph.X)
+    rows = phase6.point_fakes([ph], [beta], [mu], [1.0], (23.0, 141.0), 5, n=40, sigmas=(1, 3, 8))
+    rec = [r["targeted"]["recall"] for r in rows]
+    assert rec[0] < 0.2                  # 1 sigma rarely reaches TS 9
+    assert 0.2 < rec[1] < 0.8            # 3 sigma: about half, set by the counting noise, not a 0/1 step
+    assert rec[2] == 1.0
+    assert rows[1]["targeted"]["planted"] == 40 and rows[1]["targeted"]["recall_low95"] < rec[1]
+
+
+def test_scan_fakes_find_strong_sources_at_random_places():
     import gamma as G
 
     ph = _orbit()
     beta, mu = G.fit(ph.y, ph.live, ph.X)
     lat, lon = G.grid(4.0)
     _, info = G.score([ph], [mu], [(ph.live * (ph.y - mu) / mu)[:, None]], lat, lon)
-    rows = phase6.fixed_point_fakes([ph], [beta], [mu], info, (23.0, 141.0), 9.0,
-                                    np.random.default_rng(3), n=8, step=4.0)
-    assert [r["sigma_units"] for r in rows] == list(G.FAKE_SIGMAS)
-    assert rows[-1]["tier_a_fraction"] == 1.0      # 10 sigma at the point is always found
-    assert rows[-1]["targeted_fraction"] == 1.0    # and clears the fixed-test bar there
-    assert rows[0]["targeted_fraction"] < 1.0      # 1 sigma is not a fixed-test excess every time
-    assert all(r["limit_tier_a"]["planted"] == 8 for r in rows)
+    rows = phase6.scan_fakes([ph], [beta], [mu], [1.0], info, 9.0, 5, n=8, step=4.0, sigmas=(10,))
+    assert rows[0]["recovered"]["recall"] == 1.0 and rows[0]["tier_a"]["planted"] == 8

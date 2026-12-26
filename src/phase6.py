@@ -29,13 +29,13 @@ structures -- the recall and limit tables under the frozen candidate rule (both 
     the three areas one table, checks that every fake carries a label from every reviewer, and checks the
     fake counts against the review-set ladder (sheets.REVIEW_SETS, sheets.LADDER). A short count means
     sheets were left out, so it is an error, not a small denominator.
-gamma  -- point sources planted at the fixed test position (the Ahuna gazetteer centre in the main set, the
-    Haulani centre on practice, as in candidates.gamma_practice), one point per amplitude, found when the
-    scan peaks above the frozen threshold within 20 degrees of it and at >= 2 sigma in both halves (gamma's
-    Tier A rule, section 10), and separately when the fixed-position score TS at that point reaches 9 (the
-    "targeted excess" bar). The stream's own fakes sit at random places (gamma.inject); this asks what the
-    same scan would find at the one place the fixed test looks at, where sigma_a is not the median of the
-    grid.
+gamma  -- 200 point sources per amplitude (2 to 8 sigma, 1 sigma apart), each in a fresh realisation of the
+    counts: per GRaND row a background drawn around the fitted model with the measured chi^2/dof scatter, plus
+    Poisson counts of the source, from an independent seed per fake (master seed recorded). (a) The global
+    scan: fakes at random places on the sphere, found when the scan peaks above the frozen threshold within
+    20 degrees of the fake, Tier A when also >= 2 sigma in both phases (section 10). (b) The fixed test: fakes
+    at the test position (the Ahuna gazetteer centre in the main set, the Haulani centre on practice, as in
+    candidates.gamma_practice), found when the score TS there reaches 9.
 
 Every limit uses the one-sided 95% Clopper-Pearson lower bound of the measured recall (limits.py), with frames
 and cubes as the trials for lights and heat (lights.cluster_limit) and one fake as one trial for gamma.
@@ -522,55 +522,112 @@ def structures(open_main: bool, merged: dict[str, Path] | None = None) -> dict:
 
 # ------------------------------------------------------------------ gamma
 
-def fixed_point_fakes(phases, betas, mus, info, point, threshold, rng, n=200, step=2.0) -> list[dict]:
-    """n Poisson point sources at one position per amplitude, through the frozen scan.
+GAMMA_SIGMAS = (2, 3, 4, 5, 6, 7, 8)  # fake amplitudes, 1 sigma apart, to show the rise of recall
 
-    recovered: the scan's highest peak is above `threshold` and within 20 degrees of the point, as in
-    gamma.inject. tier_a: also >= 2 sigma in every phase (one phase: recovered). targeted: the score TS at
-    the point itself >= 9, the fixed-test bar (the streams report an exact refit there; the score statistic
-    is what the scan uses and gamma.run checks the two against each other at a null peak). Amplitudes are
-    gamma.FAKE_SIGMAS times the typical (median over the grid) sigma of a, as the stream's fakes are, and the
-    sigma at the point itself is reported beside them."""
+
+def dispersion(ph, mu) -> float:
+    """chi^2/dof of the background fit on the measured counts, at least 1 (gamma.chi2_dof)."""
+    import gamma as G
+
+    return max(1.0, G.chi2_dof(ph.y, mu, ph.X.shape[1]))
+
+
+def fake_counts(ph, mu, c: float, amp: float, lat: float, lon: float, rng) -> np.ndarray:
+    """One fresh realisation of a phase's counts with a point source in it.
+
+    Background per GRaND row: counts drawn around the fitted background mu with variance c * mu (Poisson
+    when c = 1, otherwise a gamma-Poisson mixture), so the fakes carry the scatter the measured counts show
+    around the model (c = chi^2/dof of the fit). Source per row: Poisson(amp * m * live), m the frozen
+    template (gamma.templates), exactly what gamma.add_fake adds."""
+    import gamma as G
+
+    lam = mu if c <= 1.0 else rng.gamma(mu / (c - 1.0), c - 1.0)
+    m = G.templates(ph, np.array([lat]), np.array([lon]))[:, 0]
+    return rng.poisson(lam) + rng.poisson(amp * m * ph.live)
+
+
+def fake_residuals(phases, betas, disp, mus, amp, lat, lon, rng) -> list[np.ndarray]:
+    """Per phase, live * (y - mu_refit) / mu_refit for one fake: the background is refitted on the fake's
+    counts as gamma.inject does."""
+    import gamma as G
+
+    out = []
+    for p, ph in enumerate(phases):
+        y = fake_counts(ph, mus[p], disp[p], amp, lat, lon, rng)
+        _, mu = G.fit(y, ph.live, ph.X, betas[p])
+        out.append(ph.live * (y - mu) / mu)
+    return out
+
+
+def fake_rng(seed: int, kind: int, f: int, i: int) -> np.random.Generator:
+    """An independent stream per fake: (master seed, 0 = scan / 1 = fixed point, amplitude, fake index)."""
+    return np.random.default_rng([seed, kind, f, i])
+
+
+def scan_fakes(phases, betas, mus, disp, info, threshold, seed, n=200, step=2.0,
+               sigmas=GAMMA_SIGMAS) -> list[dict]:
+    """n point sources per amplitude at random places (uniform on the sphere, which the scan grid covers),
+    each in a fresh realisation of the counts, through the frozen scan. recovered: the scan's highest peak is
+    above `threshold` and within gamma.SEP_DEG of the fake (gamma.inject's rule); tier_a: also >= 2 sigma in
+    every phase at that peak. Amplitudes are multiples of the typical (median over the grid) sigma of a."""
     import gamma as G
 
     lat, lon = G.grid(step)
     info_arr = np.asarray(info)
     total = info_arr.sum(axis=0)
     sigma = float(np.median(1 / np.sqrt(total[total > 0])))
-    _, info_point = G.score(phases, mus, [np.zeros((len(ph.y), 1)) for ph in phases],
-                             np.array([point[0]]), np.array([point[1]]))
-    info_at_point = info_point.sum(axis=0)
-
     out = []
-    for f in G.FAKE_SIGMAS:
+    for f in sigmas:
         amp = f * sigma
         V = [np.empty((len(ph.y), n)) for ph in phases]
+        pos = np.empty((n, 2))
         for i in range(n):
-            for p, ph in enumerate(phases):
-                y = G.add_fake(ph, amp, point[0], point[1], rng)
-                _, mu = G.fit(y, ph.live, ph.X, betas[p])
-                V[p][:, i] = ph.live * (y - mu) / mu
+            rng = fake_rng(seed, 0, f, i)
+            pos[i] = np.degrees(np.arcsin(rng.uniform(-1, 1))), rng.uniform(0, 360)
+            for p, v in enumerate(fake_residuals(phases, betas, disp, mus, amp, pos[i, 0], pos[i, 1], rng)):
+                V[p][:, i] = v
         Ulist = [np.concatenate([G.templates(ph, lat[s:s + G.CHUNK], lon[s:s + G.CHUNK]).T @ V[p]
                                  for s in range(0, len(lat), G.CHUNK)])
                  for p, ph in enumerate(phases)]
-        U = sum(Ulist)
-        ts, a = G.to_ts(U, total)
+        ts, _ = G.to_ts(sum(Ulist), total)
         best = ts.argmax(axis=0)
-        err = np.degrees(np.arccos(np.clip(G.unit(lat[best], lon[best]) @ G.unit(*point), -1, 1)))
+        cos = np.sum(G.unit(lat[best], lon[best]) * G.unit(pos[:, 0], pos[:, 1]), axis=1)
+        err = np.degrees(np.arccos(np.clip(cos, -1, 1)))
         hit = (ts[best, np.arange(n)] > threshold) & (err <= G.SEP_DEG)
         sig_p = [Ulist[p][best, np.arange(n)] / np.sqrt(np.maximum(info_arr[p, best], 1e-12))
                  for p in range(len(phases))]
         hit_a = hit & np.all(np.array(sig_p) >= 2.0, axis=0) if len(phases) > 1 else hit
-        Up, _ = G.score(phases, mus, V, np.array([point[0]]), np.array([point[1]]))
-        ts_point, a_point = G.to_ts(Up, info_at_point)
-        tgt = ts_point[0] >= 9.0
-        out.append({"amplitude_cps_at_385km": round(amp, 5), "sigma_units": f,
-                    "recovered_fraction": float(hit.mean()), "tier_a_fraction": float(hit_a.mean()),
-                    "targeted_fraction": float(tgt.mean()),
-                    "median_amplitude_at_point": round(float(np.median(a_point[0])), 5),
-                    "limit": limit(int(hit.sum()), n), "limit_tier_a": limit(int(hit_a.sum()), n),
-                    "limit_targeted": limit(int(tgt.sum()), n)})
-        print(out[-1], flush=True)
+        out.append({"sigma_units": f, "amplitude_cps_at_385km": round(amp, 5),
+                    "recovered": limit(int(hit.sum()), n), "tier_a": limit(int(hit_a.sum()), n)})
+        print("scan", f, out[-1]["recovered"]["recall"], out[-1]["tier_a"]["recall"], flush=True)
+    return out
+
+
+def point_fakes(phases, betas, mus, disp, point, seed, n=200, sigmas=GAMMA_SIGMAS) -> list[dict]:
+    """n point sources per amplitude at the fixed test position, each in a fresh realisation of the counts;
+    found when the score TS at the position reaches 9 (the fixed-test bar). Amplitudes are multiples of the
+    sigma of a at that position."""
+    import gamma as G
+
+    plat, plon = np.array([point[0]]), np.array([point[1]])
+    _, info_point = G.score(phases, mus, [np.zeros((len(ph.y), 1)) for ph in phases], plat, plon)
+    total = info_point.sum(axis=0)
+    sigma = float(1 / np.sqrt(total[0]))
+    out = []
+    for f in sigmas:
+        amp = f * sigma
+        V = [np.empty((len(ph.y), n)) for ph in phases]
+        for i in range(n):
+            for p, v in enumerate(fake_residuals(phases, betas, disp, mus, amp, point[0], point[1],
+                                                 fake_rng(seed, 1, f, i))):
+                V[p][:, i] = v
+        U, _ = G.score(phases, mus, V, plat, plon)
+        ts, a = G.to_ts(U, total)
+        hit = ts[0] >= 9.0
+        out.append({"sigma_units": f, "amplitude_cps_at_385km": round(amp, 5),
+                    "median_fitted_amplitude": round(float(np.median(a[0])), 5),
+                    "median_ts": round(float(np.median(ts[0])), 2), "targeted": limit(int(hit.sum()), n)})
+        print("point", f, out[-1]["targeted"]["recall"], flush=True)
     return out
 
 
@@ -583,7 +640,7 @@ def gamma(open_main: bool, n: int = 200) -> dict:
     guard(open_main, "gamma")
     import gamma as G
 
-    rng = np.random.default_rng(SEED + 1)
+    seed = SEED + 1
     lat, lon = G.grid()
     if open_main:
         thr_file = ROOT / "results/gamma/main.json"
@@ -606,6 +663,7 @@ def gamma(open_main: bool, n: int = 200) -> dict:
         scan_info = np.array(scan_info)
         point, name = HAULANI_LATLON, "Haulani (stand-in for Ahuna)"
     threshold = float(json.loads(thr_file.read_text())["threshold_ts"])
+    disp = [dispersion(ph, mu) for ph, mu in zip(phases, mus)]
     _, info_point = G.score(phases, mus, [np.zeros((len(ph.y), 1)) for ph in phases],
                              np.array([point[0]]), np.array([point[1]]))
     out = {"point": {"name": name, "lat": point[0], "lon": point[1]},
@@ -613,11 +671,17 @@ def gamma(open_main: bool, n: int = 200) -> dict:
            "threshold_ts": threshold, "threshold_from": str(thr_file.relative_to(ROOT)),
            "typical_sigma_a_cps": round(float(np.median(1 / np.sqrt(scan_info.sum(axis=0)))), 5),
            "sigma_a_at_point_cps": round(float(1 / np.sqrt(info_point.sum())), 5),
-           "fakes_per_amplitude": n,
-           "note": ("gamma.add_fake adds only the source's own Poisson counts to the measured counts, so every fake "
-                    "at this one position sees the same background; the fractions therefore step from 0 to 1 "
-                    "between amplitudes and hold for this position and these data, not for a fresh background"),
-           "fakes": fixed_point_fakes(phases, betas, mus, scan_info, point, threshold, rng, n=n)}
+           "fakes_per_amplitude": n, "master_seed": seed,
+           "seed_rule": "fake i at amplitude f uses numpy default_rng([master_seed, kind, f, i]); kind 0 scan, 1 point",
+           "background_dispersion_chi2_dof": [round(c, 4) for c in disp],
+           "counts": ("every fake is a fresh realisation: per GRaND row, background drawn around the fitted "
+                      "background with variance chi2/dof x mu (gamma-Poisson), plus Poisson(source counts from the "
+                      "frozen template); the background is refitted on each fake"),
+           "scan": {"positions": "uniform on the sphere", "rule": "highest scan peak above threshold_ts within "
+                    "20 deg of the fake; tier_a also >= 2 sigma in every phase there",
+                    "fakes": scan_fakes(phases, betas, mus, disp, scan_info, threshold, seed, n=n)},
+           "fixed_point": {"rule": "score TS at the fixed position >= 9; amplitudes in units of sigma_a_at_point_cps",
+                           "fakes": point_fakes(phases, betas, mus, disp, point, seed, n=n)}}
     return write(open_main, "gamma", out)
 
 
