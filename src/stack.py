@@ -49,8 +49,10 @@ MAX_PAIRS = 3            # later frames kept per earlier frame (closest geometry
 LOCAL_INC_MAX = 80.0     # degrees; masked out
 CHANGE_Z = 6.0
 CONFIRM_Z = 3.0          # mean z over the blob in a third frame, same sign
+MAX_THIRD = 50           # strongest blobs per pair that get a third-frame check
 GLINT_Z = 8.0
 GLINT_MAX_PX = 16        # a point source (FWHM <= 3 px) cannot cover more
+MAX_RAW = 100            # strongest compact blobs per frame that get the raw-frame check
 MIN_BLOB_PX = 4
 BETA_GRID = np.linspace(0.0, 0.04, 17)   # per degree of phase
 BLOCK = 256              # reduced px
@@ -263,34 +265,44 @@ def third_frame(area: str, early: dict, late: dict, rows: list[dict], c: dict, l
     return "refuted" if seen else "no third frame"
 
 
-def change_task(task: tuple) -> list[dict]:
+def change_task(task: tuple) -> tuple[list[dict], list[dict]]:
+    """(blobs, one row per pair) for a batch of pairs."""
     area, pairs, rows = task
     wait_for_memory()
-    out = []
+    out, info = [], []
     for early, late in pairs:
         w = overlap(early, late)
-        if w is None:
-            continue
-        z = change_map(window(area, early, *w), window(area, late, *w))
-        found = blobs(np.abs(z) >= CHANGE_Z, z)
+        z = change_map(window(area, early, *w), window(area, late, *w)) if w else np.empty((0, 0))
+        found = blobs(np.abs(z) >= CHANGE_Z, z) if w else []
+        info.append({"early": early["product"], "late": late["product"], "factor": early["factor"],
+                     "valid_px": int(np.isfinite(z).sum()), "blobs": len(found)})
         for k, c in enumerate(sorted(found, key=lambda c: -abs(c["peak_z"]))):
-            # A pair with a bad normalisation yields thousands of blobs; only the strongest 50 get a third look.
-            status = third_frame(area, early, late, rows, c, w[0], w[2]) if k < 50 else "not checked"
+            status = third_frame(area, early, late, rows, c, w[0], w[2]) if k < MAX_THIRD else "not checked"
             out.append(c | {"line": c["line"] + w[0], "samp": c["samp"] + w[2], "factor": early["factor"],
                             "early": early["product"], "late": late["product"], "status": status})
-    return out
+    return out, info
 
 
-def run_change(area: str) -> pd.DataFrame:
+def run_change(area: str) -> tuple[pd.DataFrame, dict]:
     df = cached_index(area)
     rows = df[(df["filter"] == 1) & (df["residual_px"] <= RESID_MAX)].to_dict("records")
-    pairs = eligible_pairs(df, MAX_PAIRS)
-    pairs = [(a, b) for a, b in pairs if a["factor"] == b["factor"]]
+    capped = eligible_pairs(df, MAX_PAIRS)
+    pairs = [(a, b) for a, b in capped if a["factor"] == b["factor"]]
     print(f"{area}: {len(pairs)} pairs (at most {MAX_PAIRS} later frames per earlier frame)", flush=True)
     tasks = [(area, pairs[i:i + 8], rows) for i in range(0, len(pairs), 8)]
     with ProcessPoolExecutor(WORKERS) as ex:
-        hits = [h for part in ex.map(change_task, tasks) for h in part]
-    return pd.DataFrame(hits, columns=["line", "samp", "npix", "peak_z", "factor", "early", "late", "status"])
+        parts = list(ex.map(change_task, tasks))
+    hits = pd.DataFrame([h for p in parts for h in p[0]],
+                        columns=["line", "samp", "npix", "peak_z", "factor", "early", "late", "status"])
+    info = pd.DataFrame([i for p in parts for i in p[1]], columns=["early", "late", "factor", "valid_px", "blobs"])
+    used = info[info["valid_px"] > 0]
+    flow = {"clear_frames": int((df["filter"] == 1).sum()), "clear_frames_residual_ok": len(rows),
+            "eligible_pairs": len(eligible_pairs(df)), "after_pair_cap": len(capped), "same_factor": len(pairs),
+            "pairs_without_usable_overlap": len(info) - len(used), "pairs_searched": len(used),
+            "pairs_over_third_frame_limit": int((info["blobs"] > MAX_THIRD).sum()),
+            "blobs_per_pair_median": float(used["blobs"].median()) if len(used) else None,
+            "blobs": len(hits), "status": hits["status"].value_counts().to_dict()}
+    return hits, flow
 
 
 def add_latlon(df: pd.DataFrame, area: str) -> pd.DataFrame:
@@ -340,7 +352,7 @@ def glint_stack(frames: list[dict]) -> list[list[dict]]:
     for i in range(len(frames)):
         z = resid[i] / sig
         found = blobs(z >= GLINT_Z, z, min_px=1)
-        out.append([c for c in found if c["npix"] <= GLINT_MAX_PX])
+        out.append(found)
     return out
 
 
@@ -410,16 +422,19 @@ def raw_verify_task(task: tuple) -> list[dict]:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def glint_task(task: tuple) -> list[dict]:
+def glint_task(task: tuple) -> tuple[list[dict], tuple[int, int]]:
+    """(excess blobs, (pixels seen at all, pixels seen in >= 5 frames)) for one block."""
     area, factor, rows, (l0, l1, s0, s1) = task
     wait_for_memory()
     frames = [window(area, r, l0, l1, s0, s1) for r in rows]
-    return [c | {"line": c["line"] + l0, "samp": c["samp"] + s0, "factor": factor, "product": r["product"],
+    seen = sum(np.isfinite(f["dn"]) & (f["dn"] > 0) & (f["local_incidence"] < LOCAL_INC_MAX) for f in frames)
+    hits = [c | {"line": c["line"] + l0, "samp": c["samp"] + s0, "factor": factor, "product": r["product"],
                  "n_frames": len(rows)}
             for r, found in zip(rows, glint_stack(frames)) for c in found]
+    return hits, (int((seen > 0).sum()), int((seen >= 5).sum()))
 
 
-def run_glint(area: str) -> pd.DataFrame:
+def run_glint(area: str) -> tuple[pd.DataFrame, dict]:
     df = cached_index(area)
     grid = grid_of(area)
     tasks = []
@@ -429,24 +444,39 @@ def run_glint(area: str) -> pd.DataFrame:
             for s0 in range(0, grid.shape[1] // factor, BLOCK):
                 box = (l0, l0 + BLOCK, s0, s0 + BLOCK)
                 rows = [r for r in recs if overlaps_block(r, *box)]
-                if len(rows) >= 5:
+                if rows:
                     tasks.append((area, int(factor), rows, box))
     print(f"{area}: {len(tasks)} blocks", flush=True)
     with ProcessPoolExecutor(WORKERS) as ex:
-        hits = [h for part in ex.map(glint_task, tasks) for h in part]
-    print(len(hits), "excesses with z >= 8; checking them in the raw frames", flush=True)
-    shifts = {r.product: (r.dl, r.ds) for r in df.itertuples()}
-    by_frame: dict[str, list] = {}
+        parts = list(ex.map(glint_task, tasks))
+    hits = [h for p in parts for h in p[0]]
+    cover = {int(f): [sum(p[1][i] for t, p in zip(tasks, parts) if t[1] == f) for i in (0, 1)]
+             for f in {t[1] for t in tasks}}
+    print(len(hits), "excesses with z >= 8; checking the compact ones in the raw frames", flush=True)
+    done, by_frame = [], {}
     for h in hits:
-        by_frame.setdefault(h["product"], []).append(h)
-    # At most the 100 strongest per frame; a frame with more has a photometric problem, not 100 glints.
-    checks = [(area, p, sorted(c, key=lambda c: -c["peak_z"])[:100], shifts[p]) for p, c in by_frame.items()]
+        if h["npix"] > GLINT_MAX_PX:
+            done.append(h | {"raw": "over 16 px"})
+        else:
+            by_frame.setdefault(h["product"], []).append(h)
+    shifts = {r.product: (r.dl, r.ds) for r in df.itertuples()}
+    checks, over = [], 0
+    for p, c in by_frame.items():
+        c.sort(key=lambda c: -c["peak_z"])
+        checks.append((area, p, c[:MAX_RAW], shifts[p]))
+        done += [h | {"raw": "not checked"} for h in c[MAX_RAW:]]
+        over += len(c) > MAX_RAW
     shape_model(f"CE_LAMO_L_{REGION[area]}_EQU_DTM")
     (DATA / "tmp").mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor(WORKERS) as ex:
-        done = [h for part in ex.map(raw_verify_task, checks) for h in part]
-    return pd.DataFrame(done, columns=["line", "samp", "npix", "peak_z", "factor", "product", "n_frames",
-                                       "raw", "centre_frac", "fwhm"])
+        done += [h for part in ex.map(raw_verify_task, checks) for h in part]
+    out = pd.DataFrame(done, columns=["line", "samp", "npix", "peak_z", "factor", "product", "n_frames",
+                                      "raw", "centre_frac", "fwhm"])
+    flow = {"clear_frames": int((df["filter"] == 1).sum()), "blocks": len(tasks),
+            "px_seen_and_px_in_5_frames_by_factor": cover, "excess_blobs": len(out),
+            "frames_with_compact_blobs": len(by_frame), "frames_over_raw_limit": over,
+            "raw": out["raw"].str.slice(0, 60).value_counts().to_dict()}
+    return out, flow
 
 
 # --- colour ---------------------------------------------------------------------------------------
@@ -654,16 +684,23 @@ def cmd_cache(a) -> None:
                 print(k, "/", len(todo), flush=True)
 
 
+def write_stream(name: str, area: str, hits: pd.DataFrame, flow: dict, keep: pd.Series) -> None:
+    """Everything goes to the cache folder; the repo gets the kept rows and the cut-flow counts."""
+    hits = add_latlon(hits, area)
+    hits.to_csv(CACHE / area / f"{name}_all.csv", index=False)
+    hits[keep].to_csv(results_dir(area) / f"stack_{name}_{area}.csv", index=False)
+    (results_dir(area) / f"stack_{name}_{area}_cutflow.json").write_text(json.dumps(flow, indent=1))
+    print(json.dumps(flow, indent=1))
+
+
 def cmd_change(a) -> None:
-    hits = add_latlon(run_change(a.area), a.area)
-    hits.to_csv(results_dir(a.area) / f"stack_change_{a.area}.csv", index=False)
-    print(len(hits), "blobs;", hits["status"].value_counts().to_dict())
+    hits, flow = run_change(a.area)
+    write_stream("change", a.area, hits, flow, hits["status"].isin(["confirmed", "no third frame"]))
 
 
 def cmd_glint(a) -> None:
-    hits = add_latlon(run_glint(a.area), a.area)
-    hits.to_csv(results_dir(a.area) / f"stack_glint_{a.area}.csv", index=False)
-    print(len(hits), "checked;", hits["raw"].str.slice(0, 40).value_counts().to_dict())
+    hits, flow = run_glint(a.area)
+    write_stream("glint", a.area, hits, flow, ~hits["raw"].isin(["over 16 px", "not checked", "cosmic ray or extended"]))
 
 
 def cmd_colour(a) -> None:
@@ -745,6 +782,8 @@ def main() -> None:
     a = ap.parse_args()
     if a.area != "haulani" and a.cmd != "pairs" and not a.open_main:
         ap.error(f"{a.area} is blind until the freeze: pass --open-main")
+    if a.area == "occator" and a.cmd == "colour":
+        ap.error("colour is not run on Occator: its salt deposits are strongly coloured by nature")
     if a.cmd == "cutout" and (a.lat is None or a.lon is None):
         ap.error("cutout needs --lat and --lon")
     COMMANDS[a.cmd](a)
