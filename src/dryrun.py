@@ -7,11 +7,13 @@ candidate checks (candidates.py) on frames that carry the same planted objects.
 Usage (server, real checkout):
     python src/dryrun.py prepare        # plant 20 blocks, sheets in review/sheets/dryrun, key in data/review_keys
     python src/dryrun.py shadow         # /tmp clone whose data/proj/haulani is the planted frame set
-    python src/sheets.py merge --key data/review_keys/dryrun.csv --reviews <dir_a>,<dir_b>
-    python src/dryrun.py asreal         # merged file with every tile marked real, for candidates.py
-    (cd /tmp/cs-dryrun && <venv python> src/candidates.py structures --area haulani \
-        --reviews data/review_keys/dryrun_asreal_merged.csv)
-    python src/dryrun.py report [--notes notes.txt]   # results/practice/dryrun.json
+    python src/sheets.py merge --key data/review_keys/dryrun.csv --reviews A=<a1>+<a2>,B=<b1>+<b2>
+    (cd /tmp/cs-dryrun && <venv python> src/candidates.py structures --area haulani --with-fakes \
+        --set-name dryrun --reviews data/review_keys/dryrun_merged.csv)
+    python src/dryrun.py report --models '{"A": ..., "B": ...}' [--notes notes.txt]  # results/practice/dryrun.json
+
+candidates.py runs on the planted frames because the clone's data/proj/haulani is the planted set;
+--with-fakes lets the planted tiles flow as candidates.
 
 Planting: 20 blocks of 12 px (10 at +30%, 10 at -30%; aspect 1:1 and 2:1 alternately) go into
 Haulani tiles with fakes.render_fake. The same seed puts the block at the same ground position in
@@ -34,11 +36,11 @@ import numpy as np
 import pandas as pd
 from scipy import ndimage
 
-from fakes import SIGMA_PSF, fake_combos, long_side_px, render_fake, seed_for
+from fakes import MIN_SUN_EL, SIGMA_PSF, fake_combos, height_m, render_fake, seed_for, shadow_length_px
 from frames import index as geom_index
 from isis_map import save
 from pds import DATA, ROOT
-from sheets import KEY_DIR, frame_crops, make_sheets
+from sheets import KEY_DIR, _fake_item, frame_crops, make_sheets
 from stack import sun_azimuth_elev
 from tiles import REGIONAL_PX, Maps, get_tile
 
@@ -197,21 +199,30 @@ def cmd_prepare(a) -> None:
     items = []
     for r in chosen:
         tile = get_tile(r, maps)
-        frame, (faz, fel) = crops.get(r["tile_id"], (np.full_like(tile, np.nan), (np.nan, np.nan)))
-        item = {"tile_id": r["tile_id"], "kind": "real", "pick": "random", "m_per_px": r["m_per_px"],
-                "mosaic_sun_az": r["sun_az"], "mosaic_sun_el": r["sun_el"], "frame_sun_az": faz, "frame_sun_el": fel}
+        sun = (float(r["sun_az"]), float(r["sun_el"]))
+        info = {"lat_c": r["lat_c"], "lon_c": r["lon_c"], "sun_az_mosaic": round(sun[0], 2),
+                "sun_el_mosaic": round(sun[1], 2), "frame_product": ""}
+        frame = np.full_like(tile, np.nan)
+        if (c := crops.get(r["tile_id"])) is not None:
+            frame = c["crop"]  # from the planted frame set: already carries the block
+            info |= {"frame_product": c["product"], "frame_m_px": round(c["m_px"], 2), "frame_time": c["time"],
+                     "sun_az_frame": round(c["sun"][0], 2), "sun_el_frame": round(c["sun"][1], 2),
+                     "sun_az_diff": round(c["az_diff"], 2)}
         if "combo" in r:
-            c = r["combo"]
-            tile = render_fake(tile, c, r["sun_az"], r["sun_el"], r["m_per_px"], r["seed"])
-            item |= {"kind": "fake", "pick": "fake", "fake_type": c["type"], "fake_size": c["size"],
-                     "fake_long_side": long_side_px(c), "fake_contrast": c["contrast"], "fake_aspect": c["aspect"]}
-        item["images"] = [tile, frame]
-        items.append(item)
+            item = _fake_item(r, r["combo"], [tile], [sun])
+            item["images"].append(frame)
+            if "sun_el_frame" in info:
+                h = height_m(r["combo"], r["m_per_px"])
+                item["fake_shadow_px_frame"] = round(shadow_length_px(h, max(info["sun_el_frame"], MIN_SUN_EL), r["m_per_px"]), 2)
+        else:
+            item = {"images": [tile, frame], "m_per_px": r["m_per_px"], "tile_id": r["tile_id"], "kind": "real",
+                    "pick": "all"}
+        items.append(item | info)
     key = make_sheets(items, NAME)
     log.to_csv(KEY_DIR / f"{NAME}_plants.csv", index=False)
     pl = log[log["planted"]]
     print(f"{len(key)} tiles on {key['sheet'].nunique()} sheets; frames written {log['product'].nunique()}, "
-          f"block copies in frames {len(pl)}; tiles without a second panel {int(key['frame_sun_az'].isna().sum())}")
+          f"block copies in frames {len(pl)}; tiles without a second panel {int(key['frame_product'].eq('').sum())}")
     print(f"sheets: {ROOT / 'review' / 'sheets' / NAME}  key: {KEY_DIR / (NAME + '.csv')}")
 
 
@@ -237,70 +248,92 @@ def cmd_shadow(a) -> None:
     print("shadow root", root, "->", sorted(p.name for p in data.iterdir()))
 
 
-def cmd_asreal(a) -> None:
-    """The merged reviews with every tile marked real and the planting columns removed."""
-    m = pd.read_csv(KEY_DIR / f"{NAME}_merged.csv", dtype={"blind_id": str})
-    m = m.drop(columns=[c for c in m.columns if c.startswith("fake_")]).assign(kind="real", pick="random")
-    m.to_csv(KEY_DIR / f"{NAME}_asreal_merged.csv", index=False)
-    print(len(m), "rows ->", KEY_DIR / f"{NAME}_asreal_merged.csv")
+def _note_side(note) -> str:
+    s = str(note).strip().lower() if isinstance(note, str) else ""
+    return next((p for p in ("both", "left only", "right only") if s.startswith(p)), "none")
+
+
+def _auto_checks(folder: Path, r: pd.Series) -> dict:
+    """What the automatic structure checks of candidates.py saw of a planted block."""
+    out = {}
+    checks = folder / "checks.json"
+    if checks.exists():
+        c = json.loads(checks.read_text())
+        fl, fs = (int(v) for v in c["feature_px"].split(","))
+        out |= {"seam": c.get("seam"), "auto_feature_px_from_block": round(math.hypot(fl - r["fake_row"], fs - r["fake_col"]), 1)}
+    frames = folder / "frames.csv"
+    if frames.exists():
+        fr = pd.read_csv(frames)
+        h_true = height_m({"type": "block", "size": SIZE}, r["m_per_px"])
+        h = fr["height_m_auto"].dropna()
+        out |= {"projected_clear_frames": len(fr), "frames_with_auto_shadow": int(len(h)),
+                "true_height_m": h_true, "auto_height_m_median": round(float(h.median()), 1) if len(h) else None,
+                "auto_heights_within_30pct_of_true": int((abs(h - h_true) <= 0.3 * h_true).sum())}
+    return out
 
 
 def cmd_report(a) -> None:
     key = pd.read_csv(KEY_DIR / f"{NAME}.csv", dtype={"blind_id": str})
     merged = pd.read_csv(KEY_DIR / f"{NAME}_merged.csv", dtype={"blind_id": str})
     log = pd.read_csv(KEY_DIR / f"{NAME}_plants.csv")
-    tiers = pd.read_csv(a.tiers)
-    cutflow = pd.read_csv(a.cutflow)
+    cand_dir = Path(a.root) / "results" / NAME / "candidates" / AREA
+    tiers = pd.read_csv(cand_dir / "tiers_structures.csv", dtype={"blind_id": str})
+    cutflow = pd.read_csv(cand_dir / "cutflow_structures.csv")
     fake = key["kind"].eq("fake")
-    art = merged.assign(art=merged["class"].eq("artificial-looking"),
-                        cand=merged["class"].isin(["artificial-looking", "unclear"]))
+    m = merged.assign(art=merged["class"].eq("artificial-looking"), unclear=merged["class"].eq("unclear"),
+                      side=merged["note"].map(_note_side))
     per = {}
-    for rv, g in art.groupby("reviewer"):
+    for rv, g in m.groupby("reviewer"):
         gf, gr = g[g["kind"] == "fake"], g[g["kind"] == "real"]
-        per[rv] = {"model": a.models.get(rv), "planted_artificial": int(gf["art"].sum()),
-                   "planted_artificial_or_unclear": int(gf["cand"].sum()), "planted": len(gf),
-                   "untouched_artificial": int(gr["art"].sum()), "untouched_artificial_or_unclear": int(gr["cand"].sum()),
-                   "untouched": len(gr)}
-    wide = art.pivot_table(index="blind_id", columns="reviewer", values="art", aggfunc="first")
+        art = g[g["art"]]
+        per[rv] = {"model": a.models.get(rv), "planted": len(gf), "planted_artificial": int(gf["art"].sum()),
+                   "planted_unclear": int(gf["unclear"].sum()), "untouched": len(gr),
+                   "untouched_artificial": int(gr["art"].sum()), "untouched_unclear": int(gr["unclear"].sum()),
+                   "planted_classes": gf.loc[~gf["art"], "class"].value_counts().to_dict(),
+                   "artificial_note_side": art["side"].value_counts().to_dict(),
+                   "artificial_confidence": art["confidence"].value_counts().sort_index().to_dict()}
+    wide = m.pivot(index="blind_id", columns="reviewer", values="art")
     both = wide.all(axis=1)
     k = key.set_index("blind_id")
-    tier_col = next(c for c in tiers.columns if c.lower() == "tier")
-    id_col = next(c for c in ("blind_id", "tile_id", "id") if c in tiers.columns)
-    tiers = tiers.assign(tile_id=tiers[id_col].map(k["tile_id"]) if id_col == "blind_id" else tiers[id_col])
-    tier_of = tiers.set_index("tile_id")[tier_col].astype(str)
+    t = tiers.set_index("blind_id")
     blocks = []
     for bid, r in k[fake].iterrows():
-        classes = art[art["blind_id"] == bid].set_index("reviewer")["class"].to_dict()
-        t = tier_of.get(r["tile_id"])
+        rows = m[m["blind_id"] == bid].set_index("reviewer")
         pl = log[(log["tile_id"] == r["tile_id"]) & log["planted"]]
         close = pl[(pl["filter"] == 1) & (pl["m_px"] <= MAX_FRAME_M)]
+        tier = str(t.loc[bid, "tier"]) if bid in t.index else None
         if not both.get(bid, False):
-            lost = "review: " + ", ".join(f"{rv} said {c}" for rv, c in classes.items() if c != "artificial-looking")
-        elif t is None:
+            lost = "review: " + "; ".join(f"{rv} {c}" for rv, c in rows["class"].items() if c != "artificial-looking")
+        elif tier is None:
             lost = "candidate checks: not in the tier table"
-        elif t.upper().startswith("C"):
-            lost = f"candidate checks: Tier C ({tiers.set_index('tile_id').loc[r['tile_id']].to_dict()})"
+        elif tier == "C":
+            lost = f"candidate checks: Tier C ({t.loc[bid, 'reason']})"
         else:
             lost = ""
-        blocks.append({"blind_id": bid, "sheet": r["sheet"], "tile_id": r["tile_id"], "contrast": r["fake_contrast"],
-                       "aspect": r["fake_aspect"], "classes": classes, "tier": t, "lost_at": lost,
-                       "frames_with_block": len(pl), "close_up_clear_frames": len(close),
-                       "close_up_az_spread": az_spread(close["sun_az"].tolist())})
-    reached = [b for b in blocks if b["tier"] and b["tier"].upper()[:1] in ("A", "B")]
-    real_ids = set(k[~fake]["tile_id"])
-    real_cand = tiers[tiers["tile_id"].isin(real_ids)]
+        b = {"blind_id": bid, "sheet": r["sheet"], "contrast": r["fake_contrast"], "aspect": r["fake_aspect"],
+             "frame_sun_az_diff": r.get("sun_az_diff"), "labels": rows[["class", "confidence", "note"]].to_dict("index"),
+             "tier": tier, "tier_reason": t.loc[bid, "reason"] if tier else None, "lost_at": lost,
+             "frames_with_block": len(pl), "close_up_clear_frames_with_block": len(close),
+             "close_up_az_spread_deg": round(az_spread(close["sun_az"].tolist()), 1)}
+        if tier and isinstance(t.loc[bid, "dossier"], str):
+            b["auto_checks"] = _auto_checks(Path(a.root) / t.loc[bid, "dossier"], r)
+        blocks.append(b)
+    reached = [b for b in blocks if b["tier"] in ("A", "B")]
+    real_t = t[t.index.isin(k.index[~fake])]
     out = {
         "date": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M UTC"),
-        "setup": {"area": AREA, "planted": int(fake.sum()), "untouched": int((~fake).sum()),
-                  "block_px": SIZE, "contrast": CONTRAST, "sheets": int(key["sheet"].nunique()),
-                  "frames_with_planted_copies": int(log.loc[log["planted"], "product"].nunique())},
+        "setup": {"area": AREA, "planted": int(fake.sum()), "untouched": int((~fake).sum()), "block_px": SIZE,
+                  "contrast": CONTRAST, "sheets": int(key["sheet"].nunique()), "tiles_per_sheet": 8,
+                  "frames_with_planted_copies": int(log.loc[log["planted"], "product"].nunique()),
+                  "block_copies_in_frames": int(log["planted"].sum())},
         "pass_rule": "at least 10 of 20 planted blocks reach the candidate table at Tier B or better",
         "reached_tier_b_or_better": len(reached),
+        "tiers_of_planted": pd.Series([b["tier"] for b in blocks], dtype=object).fillna("none").value_counts().to_dict(),
         "passed": len(reached) >= 10,
         "reviewers": per,
-        "both_agree": {"planted": int(both[k.index[fake]].sum()), "untouched": int(both.reindex(k.index[~fake]).fillna(False).sum())},
-        "untouched_tiles_in_candidate_table": {t: int((real_cand[tier_col].astype(str).str.upper().str[:1] == t).sum())
-                                               for t in ("A", "B", "C")},
+        "both_artificial": {"planted": int(both.reindex(k.index[fake]).sum()),
+                            "untouched": int(both.reindex(k.index[~fake]).fillna(False).sum())},
+        "untouched_in_candidate_table": real_t["tier"].value_counts().to_dict(),
         "cutflow": cutflow.to_dict("records"),
         "blocks": blocks,
     }
@@ -308,21 +341,19 @@ def cmd_report(a) -> None:
         out["glitches"] = [ln.strip("- ").strip() for ln in Path(a.notes).read_text().splitlines() if ln.strip()]
     path = ROOT / "results" / "practice" / "dryrun.json"
     path.write_text(json.dumps(out, indent=1, default=str) + "\n")
-    print(json.dumps({k2: out[k2] for k2 in ("reached_tier_b_or_better", "passed", "reviewers", "both_agree",
-                                             "untouched_tiles_in_candidate_table")}, indent=1))
+    print(json.dumps({k2: out[k2] for k2 in ("reached_tier_b_or_better", "tiers_of_planted", "passed", "reviewers",
+                                             "both_artificial", "untouched_in_candidate_table")}, indent=1, default=str))
     print("->", path)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["prepare", "shadow", "asreal", "report"])
+    ap.add_argument("cmd", choices=["prepare", "shadow", "report"])
     ap.add_argument("--root", default=str(SHADOW_ROOT))
-    ap.add_argument("--tiers", help="candidates.py tier table (report)")
-    ap.add_argument("--cutflow", help="candidates.py structure cut-flow (report)")
-    ap.add_argument("--models", type=json.loads, default={}, help='{"dryrun_a": "model", ...}')
+    ap.add_argument("--models", type=json.loads, default={}, help='report: {"A": "model", "B": "model"}')
     ap.add_argument("--notes", help="text file, one glitch per line (report)")
     a = ap.parse_args()
-    {"prepare": cmd_prepare, "shadow": cmd_shadow, "asreal": cmd_asreal, "report": cmd_report}[a.cmd](a)
+    {"prepare": cmd_prepare, "shadow": cmd_shadow, "report": cmd_report}[a.cmd](a)
 
 
 if __name__ == "__main__":
