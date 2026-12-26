@@ -31,10 +31,14 @@ Tiers (plan Phase 7 as decided for the freeze, with the reviewer-gate fallback o
        passing (1)-(3) (results/practice/stack_bars.json); passing (1)-(3) only is 'B, as strong as the
        practice background'. A test that lacks frames gives 'B, not testable'. On Haulani itself the Tier A
        count of both streams is zero by construction (nothing beats its own maximum); the informative
-       practice numbers are the counts passing (1)-(3). Their expected number in a main area is the Haulani
-       count scaled by searched ground and by exposure (pairs/frames times km2); both are printed and the
-       Poisson probability uses the larger. Change dossiers are written only for places passing (1) and
-       (2), plus step-untestable ones; the rest stay table rows (counted in the cut-flow).
+       practice numbers are the counts passing (1)-(3). For the background these items are merged into
+       places (single linkage within 1 km, same on both sides; item counts are printed next to place
+       counts). The expected number of places in a main area is the Haulani place count scaled by searched
+       ground and by exposure (pairs/frames times km2); both are printed and the Poisson probability uses
+       the larger. Glint rows and dossiers also give the number of independent frame pairs (no shared
+       date) in which their place passed (1)-(3), as a description only. Change dossiers are written only
+       for places passing (1) and (2), plus step-untestable ones; the rest stay table rows (counted in the
+       cut-flow).
     B  the same evidence seen once (one usable frame), smaller than 3 px, heights not measurable,
        adjudicator 'unclear' or missing, or a check that could not be done. Structures seen in sharp
        (<= 40 m/px) usable frames of >= 2 dates under one Sun, with no usable frame under another Sun,
@@ -461,8 +465,66 @@ def scale_background(n_bg: int, obs: int, area_bg: float, area_tgt: float,
             "poisson_p_note": "not defined (no practice cases)" if n_bg == 0 else ""}
 
 
-def passed_1_3(df: pd.DataFrame) -> int:
-    return int(df["pass_all"].astype(str).str.lower().isin(["true", "1"]).sum())
+# Items passing (1)-(3) are counted as places for the background: single-linkage merge within this
+# great-circle distance (a chain of items each within it is one place). Chosen after seeing the Haulani
+# spots; any radius from 0.7 to 2.8 km gives the same practice counts (glint 4 items -> 2 places,
+# change 6 -> 6). Tiers, bar and dossiers stay per item.
+PLACE_MERGE_KM = 1.0
+
+
+def passing_1_3(df: pd.DataFrame) -> pd.DataFrame:
+    return df[df["pass_all"].astype(str).str.lower().isin(["true", "1"]).to_numpy()]
+
+
+def merge_places(lat, lon, radius_km: float = PLACE_MERGE_KM) -> np.ndarray:
+    """Single-linkage place labels: items within radius_km great-circle distance share a place,
+    chains included."""
+    lat, lon = np.asarray(lat, float), np.asarray(lon, float)
+    if not len(lat):
+        return np.zeros(0, int)
+    chord = 2 * R_KM * np.sin(radius_km / (2 * R_KM))
+    pairs = cKDTree(unit(lat, lon) * R_KM).query_pairs(chord, output_type="ndarray")
+    g = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(lat), len(lat)))
+    return connected_components(g, directed=False)[1]
+
+
+def count_1_3(df: pd.DataFrame) -> dict:
+    """Items passing (1)-(3) and the places they form (PLACE_MERGE_KM)."""
+    p = passing_1_3(df)
+    return {"items": len(p), "places": int(len(np.unique(merge_places(p["lat"], p["lon"]))))}
+
+
+def frame_date(product: str) -> str:
+    """yyDDD from an FC product name (FC21B0062828_16112173245F1B -> 16112)."""
+    return product.split("_")[1][:5]
+
+
+def independent_pairs(products) -> int:
+    """Number of frame pairs, among the given ';'-joined pairs, that share no date with each other
+    (greedy). A description for the reviewer, not a rule."""
+    pairs = sorted({frozenset(frame_date(p) for p in str(s).split(";")) for s in products}, key=sorted)
+    used, n = set(), 0
+    for pr in pairs:
+        if not pr & used:
+            used |= pr
+            n += 1
+    return n
+
+
+def place_table(stream: str, items: pd.DataFrame) -> pd.DataFrame:
+    """Places of the items passing (1)-(3): position, items and, for glints, independent frame pairs."""
+    p = passing_1_3(items).reset_index()
+    lab = merge_places(p["lat"], p["lon"])
+    rows = []
+    for u in np.unique(lab):
+        g = p[lab == u]
+        lat, lon = latlon(unit(g["lat"], g["lon"]).sum(0))
+        row = {"place": int(u), "lat": round(lat, 5), "lon": round(lon, 5), "items": len(g), "index": list(g["index"])}
+        if stream == "glints":
+            row["independent_pairs"] = independent_pairs(g["products"])
+        rows.append(row)
+    return pd.DataFrame(rows, columns=["place", "lat", "lon", "items", "index"] +
+                        (["independent_pairs"] if stream == "glints" else []))
 
 
 def stack_key(files: list[Path], key: str) -> float | None:
@@ -472,16 +534,18 @@ def stack_key(files: list[Path], key: str) -> float | None:
 
 
 def stack_background(stream: str, items: pd.DataFrame, area: str, open_main: bool) -> dict:
-    """Items passing (1)-(3) here against the Haulani count, scaled by scale_background."""
+    """Places passing (1)-(3) here against the Haulani places, scaled by scale_background. Item counts
+    are reported next to the place counts."""
     kind = {"glints": "glint"}.get(stream, stream)
     here = [p for p in stack_file(kind, area, open_main) if p.exists()]
-    out = {"pass_1_3": passed_1_3(items), "searched_km2": round(stack_key(here, "searched_km2"), 1),
-           "exposure_km2": stack_key(here, "exposure_km2")}
+    c = count_1_3(items)
+    out = {"pass_1_3_items": c["items"], "pass_1_3_places": c["places"], "place_merge_km": PLACE_MERGE_KM,
+           "searched_km2": round(stack_key(here, "searched_km2"), 1), "exposure_km2": stack_key(here, "exposure_km2")}
     if open_main:
         prac = [p for p in stack_file(kind, "haulani", False) if p.exists()]
-        n_h = passed_1_3(pd.concat([pd.read_csv(p) for p in prac], ignore_index=True))
-        out |= {"haulani_pass_1_3": n_h, **scale_background(
-            n_h, out["pass_1_3"], stack_key(prac, "searched_km2"), out["searched_km2"],
+        h = count_1_3(pd.concat([pd.read_csv(p) for p in prac], ignore_index=True))
+        out |= {"haulani_pass_1_3_items": h["items"], "haulani_pass_1_3_places": h["places"], **scale_background(
+            h["places"], c["places"], stack_key(prac, "searched_km2"), out["searched_km2"],
             stack_key(prac, "exposure_km2"), out["exposure_km2"])}
     return out
 
@@ -499,9 +563,12 @@ def background_selftest() -> dict:
         files = [p for p in stack_file({"glints": "glint"}.get(stream, stream), "haulani", False) if p.exists()]
         area, exposure = stack_key(files, "searched_km2"), stack_key(files, "exposure_km2")
         west, east = items["lon"] < split, items["lon"] >= split
-        n = {"west_third": passed_1_3(items[west]), "east_two_thirds": passed_1_3(items[east])}
+        c = {"west_third": count_1_3(items[west]), "east_two_thirds": count_1_3(items[east])}
+        n = {k: v["places"] for k, v in c.items()}
         frac = {"west_third": 1 / 3, "east_two_thirds": 2 / 3}
-        row = {"items": {"west_third": int(west.sum()), "east_two_thirds": int(east.sum())}, "pass_1_3": n}
+        row = {"items": {"west_third": int(west.sum()), "east_two_thirds": int(east.sum())},
+               "pass_1_3_items": {k: v["items"] for k, v in c.items()}, "pass_1_3_places": n,
+               "place_merge_km": PLACE_MERGE_KM}
         for bg, tgt in (("west_third", "east_two_thirds"), ("east_two_thirds", "west_third")):
             row[f"{bg}_as_background"] = scale_background(
                 n[bg], n[tgt], area * frac[bg], area * frac[tgt],
@@ -1176,6 +1243,8 @@ class Dossier:
         folder.mkdir(parents=True, exist_ok=True)
         items.to_csv(folder / "items.csv", index=False)
         info = {"id": cid, "stream": stream, "lat": lat, "lon": lon}
+        if "place_independent_pairs" in items:  # glints: description for the reviewer, not a rule
+            info["place_independent_pairs"] = int(items["place_independent_pairs"].max())
         if np.isfinite(lat):
             self.frames_at(lat, lon).to_csv(folder / "covering_frames.csv", index=False)
             info |= {"context": self.context(folder, lat, lon), "cutouts": self.cutout(folder, lat, lon),
@@ -1481,6 +1550,8 @@ def tier_groups(stream: str, parts: list[pd.DataFrame], verdict_of, m: Match, pr
         cands.append({"id": cid, "stream": stream, "zone": g["zone"].iloc[0], "lat": round(lat, 5),
                       "lon": round(lon, 5), "n_items": len(g), "n_frames": len(frames), "frames": ";".join(frames),
                       "first": str(g["time"].min()) if "time" in g else "", "tier": tier, "reason": why,
+                      **({"place_independent_pairs": int(g["place_independent_pairs"].max())}
+                         if "place_independent_pairs" in g else {}),
                       "_items": g})
     return cands
 
@@ -1501,16 +1572,25 @@ def run_points(stream: str, items: pd.DataFrame, cf: CutFlow, area: str, open_ma
                        f"reported separately in practice_items_{stream}.csv, cannot reach Tier A")
         practice = tier_groups(stream, [side[g == u] for g in [groups_of(side, m)] for u in np.unique(g)]
                                if len(side) else [], verdict_of, m, practice=True)
+    if stream == "glints":  # description for the reviewer, carried into the tier rows and dossiers
+        items = items.assign(place_independent_pairs=0)
+        for r in place_table(stream, items).to_dict("records"):
+            items.loc[r["index"], "place_independent_pairs"] = r["independent_pairs"]
     parts = group_points(stream, items, cf, m)
     stats = {}
     if stream in STACK_STEPS:
         stack_step_notes(stream, items, cf)
         stats = stack_background(stream, items, area, open_main)
+        cf.note(f"places passing (1)-(3), single-linkage merge within {PLACE_MERGE_KM:g} km",
+                stats["pass_1_3_places"], f"from {stats['pass_1_3_items']} items; the merge is used only for "
+                "the background count (tiers, bar and dossiers stay per item)")
+        stats["places_1_3"] = place_table(stream, items).drop(columns="index").to_dict("records")
         if open_main:
             p = stats["poisson_p_at_least"]
-            cf.note("expected background passing (1)-(3)", stats["expected_background"],
-                    f"Haulani {stats['haulani_pass_1_3']} scaled by area ({stats['expected_by_area']}) and by "
-                    f"exposure ({stats['expected_by_exposure']}); Poisson P(at least {stats['pass_1_3']}) = "
+            cf.note("expected background places passing (1)-(3)", stats["expected_background"],
+                    f"Haulani {stats['haulani_pass_1_3_places']} places ({stats['haulani_pass_1_3_items']} items) "
+                    f"scaled by area ({stats['expected_by_area']}) and by exposure ({stats['expected_by_exposure']}); "
+                    f"Poisson P(at least {stats['pass_1_3_places']} places) = "
                     + (stats["poisson_p_note"] if p is None else f"{p:.3g} at the larger expectation"))
     if stream in REPEAT:
         obs = int(sum(REPEAT[stream](g, m) for g in parts))

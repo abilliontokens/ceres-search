@@ -232,3 +232,24 @@ def test_summary_entries_survive_overlapping_runs(tmp_path):
     assert all(p.wait(timeout=120) == 0 for p in procs)
     s = json.loads(path.read_text())
     assert sorted(s) == sum(groups, []) and all(v == {"round": 19} for v in s.values())
+
+
+def _km_to_deg(km):
+    return np.degrees(km / C.R_KM)
+
+
+def test_place_merge_cluster_and_chain():
+    d = _km_to_deg(0.3)
+    lat = np.array([4.0, 4.0 + d, 4.0, 4.0])
+    lon = np.array([11.0, 11.0, 11.0 + d, 11.0 + _km_to_deg(3.0)])  # 3-item cluster + one 3 km away
+    assert len(np.unique(C.merge_places(lat, lon))) == 2
+    step = _km_to_deg(0.9)  # chain: each link 0.9 km, ends 3.6 km apart
+    assert len(np.unique(C.merge_places(np.zeros(5), 20.0 + step * np.arange(5)))) == 1
+
+
+def test_independent_pairs_counts_disjoint_dates():
+    same = "FC21B0062828_16112173245F1B;FC21B0065292_16132183219F1B"
+    swapped = "FC21B0065293_16132183439F1B;FC21B0062828_16112173245F1B"
+    other = "FC21B0057347_16049043527F1C;FC21B0053969_16029033309F1E"
+    assert C.independent_pairs([same, swapped]) == 1
+    assert C.independent_pairs([same, swapped, other]) == 2
