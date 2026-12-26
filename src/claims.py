@@ -604,7 +604,7 @@ def synth_oof(rng, kind):
     lobe, and a pyramid eroded by a 3 px Gaussian (0.75 km)."""
     if kind == "eroded_pyramid":
         z, meta = synth_pyramid(rng)
-        return ndimage.gaussian_filter(z, 3.0), {"kind": kind, **meta}
+        return ndimage.gaussian_filter(z, 3.0), {**meta, "kind": kind}
     z, meta = synth_dome(rng, "plain")
     X, Y = _frame_xy()
     rows, cols = np.indices(z.shape)
@@ -614,7 +614,7 @@ def synth_oof(rng, kind):
     else:
         bx, by = px + rng.uniform(-7, 7), py + rng.uniform(-7, 7)
         z = z + rng.uniform(800, 1500) * np.exp(-((X - bx) ** 2 + (Y - by) ** 2) / (2 * rng.uniform(2.5, 4.0) ** 2))
-    return z, {"kind": kind, **meta}
+    return z, {**meta, "kind": kind}
 
 
 def _synth_case(task):
@@ -794,7 +794,7 @@ def similarity(mountain, crater):
     finite = np.isfinite(b)
     b = (op @ np.where(finite, b - np.nanmean(b), 0)).reshape(m.shape)
     valid_warp = (op @ finite.astype(np.float32)).reshape(m.shape) > 0.999  # every contributing pixel present
-    m = inside & np.isfinite(a) & valid_warp
+    m &= valid_warp
     b *= m
     n = m.sum(1, dtype=np.float64)
     mf = m.astype(np.float32)

@@ -51,7 +51,7 @@ def test_c2_crater_against_its_own_inverted_copy_and_against_noise():
     prod, mountain = _crater_and_mountain()
     field, volume = claims.crater_field(prod, 0.0, 10.0, 19.0, neighbour=(7.0, -16.0, 12.0))
     ax = np.linspace(-14, 14, 64)
-    x, y = np.meshgrid(ax, ax)
+    x, y = np.meshgrid(ax, ax[::-1])  # y north, as in the fields
     masked_mountain = mountain.copy()
     masked_mountain[np.hypot(x + 7.0, y - 16.0) <= 0.9 * 19.0] = np.nan
     s, _ = claims.similarity(masked_mountain, field)
