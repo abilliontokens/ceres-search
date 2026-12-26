@@ -5,7 +5,7 @@
 # (cs-<job>-<time>.scope) with a hard memory cap. If a job outgrows its cap the kernel kills that
 # job only. Every job is resumable, so stop/start loses at most the units in flight.
 #
-#   src/jobs.sh start fetch|isis|features|inject|vir|gamma|radio
+#   src/jobs.sh start fetch|isis|gamma|radio
 #   src/jobs.sh stop  <job>|all
 #   src/jobs.sh run   <name> <mem> -- <command...>   # any ad-hoc heavy job, e.g. 6G
 #   src/jobs.sh status
@@ -21,9 +21,6 @@ cmd_for() {
   case "$1" in
     fetch)    echo "$NICE $PY src/fetch.py all" ;;
     isis)     echo "$NICE $PY src/isis_map.py --area ahuna --workers ${CS_WORKERS:-4}" ;;
-    features) echo "$NICE $PY src/run_structures.py score --area all" ;;
-    inject)   echo "$NICE $PY src/run_structures.py inject --area all --workers ${CS_WORKERS:-4}" ;;
-    vir)      echo "$NICE $PY src/vir_heat.py all --workers ${CS_WORKERS:-4}" ;;
     gamma)    echo "$NICE $PY src/gamma.py main --open-main" ;;
     radio)    echo "$NICE $PY src/radio.py measure --open-main" ;;
     *) echo "unknown job $1" >&2; return 1 ;;
@@ -33,8 +30,6 @@ cmd_for() {
 mem_for() {
   case "$1" in
     isis) echo 6G ;;
-    features|inject) echo 12G ;;
-    vir) echo 8G ;;
     gamma) echo 4G ;;
     *) echo 2G ;;
   esac

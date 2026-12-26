@@ -12,3 +12,4 @@ __pycache__/
 *.cub
 *.tif
 models/
+review/practice_r*/
