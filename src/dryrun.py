@@ -169,7 +169,8 @@ def plant_frames(plants: list[dict], f: pd.DataFrame) -> pd.DataFrame:
             dn[ys, xs] = np.where(ok[cy, cx], dn[ys, xs] + delta[cy, cx], dn[ys, xs])
             log.append(rec | {"planted": True, "extra_sigma_px": sig})
         save(PLANT_DIR / f"{prod}.npz", dn, **arrays)
-    pd.read_csv(src / "index.csv").to_csv(PLANT_DIR / "index.csv", index=False)
+    idx = pd.read_csv(src / "index.csv")
+    idx[idx["product"].isin(f["product"])].to_csv(PLANT_DIR / "index.csv", index=False)  # frames mapped so far
     return pd.DataFrame(log)
 
 
