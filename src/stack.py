@@ -1136,7 +1136,7 @@ def cmd_register_summary(a) -> None:
                                                   "p90": round(float(g.quantile(0.9)), 3), "max": round(float(g.max()), 3),
                                                   "share_within_1px": round(float((g <= 1).mean()), 3),
                                                   "share_over_0.5px": round(float((g > 0.5).mean()), 3)}
-                                         for k, g in q.groupby(q["early"].map(VOLUME_SET.get))["offset_before_px"] if k}
+                                         for k, g in q.groupby(q["volume"].map(VOLUME_SET))["offset_before_px"] if k}
     print(json.dumps(out, indent=1))
     (results_dir(a.area) / f"stack_register_{a.area}.json").write_text(json.dumps(out, indent=1))
     print(reg.assign(ok=ok).groupby(["volume", "filter"]).ok.agg(["size", "mean"]).to_string())
