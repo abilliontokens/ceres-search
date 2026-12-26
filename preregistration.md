@@ -26,7 +26,7 @@ Each item needs a decision, a result or a report before the tag. File and line r
 10. **C2 controls exclude craters within 40 km of Ahuna** (`src/claims.py:748-753`). This is in the Claims agent's assignment but not in the plan or any report. Write down the reason (keeping Ahuna closed during practice) or remove it.
 11. **C2 D2 percentiles of Ahuna's and Crater B's tiles** (plan Phase 8) are not computed by `claims.py c2` (`src/claims.py:1072-1100`). Decide whether they are computed against the 6,170 practice tiles as C3 is, or dropped.
 12. **Radio image-route planet gate is not coded.** `radio.py measure` measures every control snapshot (`src/radio.py:497-532`) but nothing selects the 2 Saturn and 2 Mars snapshots with the largest predicted disk S/N or tests ≥ 10σ in ≥ 3 of 4. The plan caps the asteroid placebos at 20 snapshots; the code measures all 41.
-13. **End-to-end dry run (plan Verification) has not been run.** As written it injects 12 px blocks into Haulani tiles and runs them through the detectors, which find 2.5% of them, so it would fail at the detector step. Decide the dry run for the Ahuna-box route (fakes straight into sheets, both reviewers, candidates.py).
+13. **End-to-end dry run (plan Verification) has no result yet.** The plan's version runs 12 px blocks through the detectors, which find 2.5% of them on Haulani, so it would fail at the detector step. `src/dryrun.py` (commit `a3c3693`) now tests the Ahuna-box route instead: 20 blocks of 12 px at ±30% planted in Haulani mosaic tiles and every covering frame, two-panel sheets, two reviewers who must agree, then `candidates.py`. Its pass rule (the plan's: ≥ 10 of 20 reach Tier B or better) and its result (`results/practice/dryrun.json`) must be recorded here.
 14. **Ahuna two-panel sheets use clear-filter frames only** (`src/sheets.py:149`); the plan does not restrict the filter. They have only been tried with 138 m/px Haulani frames (Structures report); AuditShape is testing them.
 15. **Lamp radiance uses the ISIS pixel resolution squared as the face-on area** (`src/lights.py:161-164`), with no explicit cos(emission) as in the plan formula. Confirm that ISIS's pixel resolution is the face-on size (AuditPower is checking units).
 16. **Main heat run includes the 111 practice cubes** (`src/vir_heat.py:165-170`), while the main lights run excludes the 175 practice frames (`src/lights.py:300-302`). Decide one rule.
@@ -206,7 +206,7 @@ Section 11 gives C1 to C3 in full.
 | Heat ≥ 50% recall at some area | e.g. 400 K, 90 m² in LAMO cubes | yes |
 | Gamma χ²/dof ≤ 1.5 on HAMO | 1.31 | yes |
 | Radio planets ≥ 10σ in ≥ 3 of 4 image snapshots | not tested (no CASDA login); catalogue route 5 of 5 bright Saturn snapshots at 53 to 93σ | open |
-| End-to-end dry run | not run | open |
+| End-to-end dry run | box route in `src/dryrun.py`; no result yet | open |
 
 Practice reviewer rounds (all reviewers AI agents; R2 discarded for inventing 144 rows):
 
