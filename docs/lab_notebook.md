@@ -38,3 +38,13 @@
 - **Rubric 2.1.** A section on two-picture sheets was added because version 2 did not say how to label them. Classes and the artificial-looking rule are unchanged, so this is not a second revision of the gate. The dry run is its first test.
 - **Citation errors corrected** in `facts.md` and `prior_work.md` (checked against Crossref and arXiv): the DOI given for De la Torre 2020 belonged to a review of airships (correct: 10.1016/j.actaastro.2019.11.013); the COSMIC VLASS paper is by Tremblay et al.; Lazio's title is "Solar System Technosignatures".
 - **Limits use the lower bound of recall.** 3.0 / recall assumes that recall is known exactly. With a few dozen fakes it is not, so limits are quoted with the one-sided 95% lower bound of the measured recall.
+- **Audit of lights, heat and gamma (AuditPower, before the freeze).** Main results:
+  - The plan's Tier A rule for lights (PSF-like in 2 frames at the same ground point) would give about 370 to 580 chance pairs in the main run, because practice frames hold 2.6 false sources each. New rule: 2 frames both at 60 m per pixel or finer, or 3 frames all at 150 m per pixel or finer; positions on the HAMO DTM within 4 px of the coarser frame; detector positions at least 3 px apart; the point in shadow by a ray trace. Expected chance Tier A: 0.10.
+  - Fake lamps had been blurred more than the camera blurs a point. With each filter's own PSF, recall at 10 kW falls from 0.957 to 0.789. Sub-pixel position can change a point's flux by up to 2x and is not modelled.
+  - Night positions were 1.7 km off at the median (ellipsoid instead of terrain); now traced to the DTM.
+  - The motion smear had been measured over the wrong interval; the corrected direction agrees with star trails in real frames.
+  - The lamp radiance formula and the gamma geometry are right.
+  - Single-detection recall cannot carry a limit, since the main run will hold thousands of single detections. Limits will be for steady sources that would have passed the full repeat rule.
+- **Audit of the structure checks.** Sharp clear frames of Ahuna show the Sun from nearly one direction (spread at one point at most 12.2 degrees), so Tier A is out of reach for structures under roughly 300 to 600 m. The rule was not loosened. Absence in a frame counts against a candidate only if planted copies would have been seen there, and only frames that could count against a candidate can count for it.
+- **Limits per size.** An early version pooled fake sizes, which let large fakes carry claims about small ones. Each size now stands on its own fakes.
+- **Lean.** 30 theorems build; the axiom audit lists only propext, Classical.choice and Quot.sound.
