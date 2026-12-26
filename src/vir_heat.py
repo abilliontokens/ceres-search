@@ -1,7 +1,7 @@
 """Daytime hot spots in VIR infrared cubes (plan 3.9).
 
 Per cube: ISIS geometry (dawnvir2isis, spiceinit with local Dawn kernels and the HAMO DTM, phocube),
-mean radiance over 4.90 to 5.00 um, brightness temperature for emissivity 0.9, and a small file per cube in
+median radiance of the bands from 4.90 to 5.00 um, brightness temperature for emissivity 0.9, and a small file per cube in
 data/vir/geo/. The report fits T_b = a + b cos(local incidence)^(1/4) per cube (incidence <= 70 deg),
 takes the residual dT, and flags 2 or more touching pixels above the 99.99th percentile of the practice
 residuals or one pixel above the 99.999th. Fake hot spots of temperature T_hot filling a fraction f of a
@@ -218,7 +218,8 @@ def process(row: dict, model: Path) -> dict:
             raise ValueError(f"geometry {g['inc'].shape} does not match the cube {cube.shape[:2]}")
         window = (wl >= WINDOW_UM[0]) & (wl <= WINDOW_UM[1])
         good = np.isfinite(cube[..., window]).sum(-1)
-        rad = np.where(good >= window.sum() // 2 + 1, np.nanmean(cube[..., window], -1), np.nan)
+        # The median, not the mean: single detector elements spike (sample 108 reads 20 times high at 4.965 um).
+        rad = np.where(good >= window.sum() // 2 + 1, np.nanmedian(cube[..., window], -1), np.nan)
         # Reflectance from 1.9 to 2.1 um, where heat adds nothing, gives the sunlight share near 5 um.
         ref_wl = wl[(wl >= 1.9) & (wl <= 2.1)]
         ref = np.nanmean(cube[..., (wl >= 1.9) & (wl <= 2.1)], -1)
