@@ -263,6 +263,7 @@ def _read_reviews(folders: str) -> dict[str, pd.DataFrame]:
         p = Path(part)
         files = sorted(p.glob("*.csv")) if p.is_dir() else [p]
         out[p.name] = pd.concat([pd.read_csv(f, dtype={"tile_id": str}) for f in files], ignore_index=True)
+        out[p.name]["tile_id"] = out[p.name]["tile_id"].str.strip().str.upper()  # printed IDs are upper case
     return out
 
 
