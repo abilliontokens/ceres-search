@@ -25,6 +25,7 @@ import pandas as pd
 from scipy import ndimage
 
 from frames import AHUNA_LATLON, AREAS, REGION_KM, hash_mod
+from pds import DATA, R_KM, Product, gc_km, read_map
 
 TILE_PX = 256
 STEP_PX = 128
