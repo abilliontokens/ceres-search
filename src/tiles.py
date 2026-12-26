@@ -10,6 +10,9 @@ for abs(lat) > 60 sampled (rotated north up) from the polar stereographic mosaic
 Centres step by 128 true px. Regional tiles are non-overlapping 128 px windows of the DLR
 mosaics. A practice tile is hash_mod(tile_id, 20) == 0, outside the Ahuna region, the
 Ahuna box and the Occator crater box.
+Sun azimuth per tile comes from hillshade correlation with the DTM (plan 3.3). The Lambert
+hillshade does not constrain the elevation, so it is taken from the median incidence of
+LAMO clear frames at the tile's latitude.
 """
 from __future__ import annotations
 
@@ -22,7 +25,6 @@ import pandas as pd
 from scipy import ndimage
 
 from frames import AHUNA_LATLON, AREAS, REGION_KM, hash_mod
-from pds import DATA, R_KM, Product, gc_km, read_map
 
 TILE_PX = 256
 STEP_PX = 128
@@ -254,7 +256,15 @@ def estimate_sun(tile: np.ndarray, dtm: np.ndarray, ground_m: float) -> tuple[fl
     return float(SUN_AZ[i % len(SUN_AZ)]), float(SUN_EL[i // len(SUN_AZ)]), float(corr[i])
 
 
+def mosaic_sun_el(lat: float) -> float:
+    """90 minus the median LAMO clear-frame incidence at this latitude (measured from GEOM_INDEX),
+    clipped to 10..45 degrees."""
+    inc = np.interp(abs(lat), [5, 15, 25, 35, 45, 55, 65, 75, 85], [45.5, 48.9, 53.4, 59.1, 65.0, 71.2, 77.4, 84.2, 88.7])
+    return float(np.clip(90.0 - inc, 10.0, 45.0))
+
+
 def tile_sun(row, tile: np.ndarray, maps: Maps) -> tuple[float, float, float]:
+    """(azimuth from the hillshade match, elevation from the latitude, correlation)."""
     ground = tile.shape[0] * row["m_per_px"]
     dtm_prod = maps[row["source"]][1]
     if row["source"].startswith("regional"):
@@ -262,7 +272,8 @@ def tile_sun(row, tile: np.ndarray, maps: Maps) -> tuple[float, float, float]:
         dtm = dtm_prod.window(l0, l0 + REGIONAL_PX, s0, s0 + REGIONAL_PX)
     else:
         dtm = _cut(dtm_prod, row, 64, ground / 64.0)
-    return estimate_sun(tile, dtm, ground)
+    az, _, corr = estimate_sun(tile, dtm, ground)
+    return az, mosaic_sun_el(row["lat_c"]), corr
 
 
 def fill_weak_sun(df: pd.DataFrame, min_corr: float = 0.2) -> pd.DataFrame:
