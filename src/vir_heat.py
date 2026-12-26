@@ -29,12 +29,11 @@ import pandas as pd
 from scipy import ndimage
 
 from diskguard import wait_for_memory
-from limits import limit
 from fetch import BASE, download, volume_md5
 from frames import AREAS, overlaps
 from isis import ENV, ISISDATA, IsisError, isis, read_cube, shape_model
-from lights import blind_mask, cluster_limit
-from pds import DATA, ROOT, read_geom_index, read_label
+from lights import AREA_SAMPLES, area_points, blind_mask, cluster_limit
+from pds import DATA, R_KM, ROOT, read_geom_index, read_label
 
 VOLUMES = {"DWNCHVIR_I1B": "HAMO", "DWNCLVIR_I1B": "LAMO", "DWNC6VIR_I1B": "XMO6", "DWNC7VIR_I1B": "XMO7"}
 PRACTICE_BOXES = ("haulani", "ikapati")
@@ -316,90 +315,73 @@ def recall(c: dict, lo: float, hi: float) -> np.ndarray:
     return out
 
 
-def fake_dt(c: dict, t_hot: float, fill: float) -> tuple[np.ndarray, np.ndarray]:
-    """(dt, near) when a fake hot spot sits in each usable pixel in turn; near: a neighbour is above lo."""
-    use = c["use"]
-    model = c["t"][use] - c["dt"][use]
-    rad = c["band"].with_hot_spot(c["rad"][use], c["t"][use], t_hot, fill)
-    return c["band"].temperature(rad) - model, None
-
-
-def tier_a_heat(cubes: list[dict], lo: float, hi: float) -> dict:
-    """Hot spots reaching Tier A (>= 2 cubes of different dates at the same ground point, within 2 VIR px),
-    among ground points covered by >= 2 cubes of different dates. Ground points are sampled usable pixels;
-    a point found in several cubes is one trial. Chance repeats come from shifting the flagged spots."""
+def tier_a_heat(cubes: list[dict], lo: float, hi: float, areas: list[str], n_per_area: int = 4000) -> dict:
+    """Steady hot spots reaching Tier A (flagged in cubes of >= 2 dates), per area. Ground points are uniform
+    over the area; a point is covered when usable pixels of cubes from >= 2 dates contain it (nearest pixel
+    within one pixel size). The spot is put into that pixel of every covering cube (all its light in one
+    pixel; no VIR spatial response or pointing error is modelled). Points with the same covering cubes form one
+    trial cluster (cluster_limit)."""
     from scipy.spatial import cKDTree
 
-    near_cube = []
-    pts = []  # (cube index, usable-pixel index, lat, lon, res_m, date)
-    date_of = {}
-    for ci, c in enumerate(cubes):
-        near_cube.append(ndimage.maximum_filter(np.nan_to_num(c["dt"], nan=-np.inf), footprint=np.array(
-            [[1, 1, 1], [1, 0, 1], [1, 1, 1]]), mode="constant", cval=-np.inf)[c["use"]] > lo)
-        idx = np.flatnonzero(c["use"].ravel())[::97]
-        for k in idx:
-            i, j = np.unravel_index(k, c["lat"].shape)
-            pts.append((ci, k, float(c["lat"][i, j]), float(c["lon"][i, j]), float(c["res"][i, j])))
-    u = np.c_[np.cos(np.radians([p[2] for p in pts])) * np.cos(np.radians([p[3] for p in pts])),
-              np.cos(np.radians([p[2] for p in pts])) * np.sin(np.radians([p[3] for p in pts])),
-              np.sin(np.radians([p[2] for p in pts]))]
-    # cluster sampled pixels from different cubes within 2 x the coarser pixel (the Tier A match radius);
-    # a cube contributes at most one pixel to a point, so one hot spot cannot chain a ground point together
-    cluster_of = np.full(len(pts), -1)
-    reps, rep_cube = [], []
-    for i, p in enumerate(pts):
-        hit = -1
-        for ci_, (ru, rres) in enumerate(reps):
-            if p[0] in rep_cube[ci_]:
-                continue
-            if 470.0 * np.arccos(np.clip(u[i] @ ru, -1, 1)) <= 2.0 * max(p[4], rres) / 1000.0:
-                hit = ci_
-                break
-        if hit < 0:
-            reps.append((u[i], p[4])); rep_cube.append({p[0]})
-            hit = len(reps) - 1
-        else:
-            rep_cube[hit].add(p[0])
-        cluster_of[i] = hit
+    trees = []
+    for c in cubes:
+        idx = np.flatnonzero(c["use"].ravel())
+        la, lo_ = np.radians(c["lat"].ravel()[idx]), np.radians(c["lon"].ravel()[idx])
+        xyz = np.c_[np.cos(la) * np.cos(lo_), np.cos(la) * np.sin(lo_), np.sin(la)] * R_KM
+        near = ndimage.maximum_filter(np.nan_to_num(c["dt"], nan=-np.inf), footprint=np.array(
+            [[1, 1, 1], [1, 0, 1], [1, 1, 1]]), mode="constant", cval=-np.inf)[c["use"]] > lo
+        res = c["res"].ravel()[idx] / 1000.0
+        area = res**2 / np.cos(np.radians(c["emi"].ravel()[idx]))
+        trees.append((cKDTree(xyz), idx, near, res, area))
+    rng = np.random.default_rng(20261226)
     dates = [str(c.get("time", ""))[:10] for c in cubes]
-    covered = {}
-    for r in range(len(reps)):
-        mem = np.flatnonzero(cluster_of == r)
-        if len(mem) >= 2 and len({dates[pts[i][0]] for i in mem}) >= 2:
-            covered[r] = mem
-    if not covered:
-        return {"covered_points": 0, "by_phase": {}}
-    area = float(np.median(np.concatenate(
-        [c["res"][c["use"]] ** 2 / np.cos(np.radians(c["emi"][c["use"]])) for c in cubes])))
-    found_dt = {}
-    for ci, c in enumerate(cubes):
-        use_idx = np.flatnonzero(c["use"].ravel())
-        pos = {int(u): n for n, u in enumerate(use_idx)}
-        hits = [i for i in range(len(pts)) if pts[i][0] == ci and cluster_of[i] in covered]
-        if not hits:
+    out = {}
+    for name in areas:
+        lat, lon = area_points(name, n_per_area, rng)
+        la, lo_ = np.radians(lat), np.radians(lon)
+        pts = np.c_[np.cos(la) * np.cos(lo_), np.cos(la) * np.sin(lo_), np.sin(la)] * R_KM
+        hits = [[] for _ in range(len(pts))]  # per point: (cube, usable-pixel position)
+        areas_m2 = []
+        for ci, (tree, _, _, res, area) in enumerate(trees):
+            d, k = tree.query(pts, distance_upper_bound=float(res.max()))
+            for p in np.flatnonzero(np.isfinite(d)):
+                if d[p] <= res[k[p]]:
+                    hits[p].append((ci, int(k[p])))
+                    areas_m2.append(area[k[p]] * 1e6)
+        covered = [p for p, h in enumerate(hits) if len({dates[ci] for ci, _ in h}) >= 2]
+        rec = {"points": len(pts), "covered": len(covered), "covered_share": round(len(covered) / len(pts), 4)}
+        out[name] = rec
+        if not covered:
             continue
+        area = float(np.median(areas_m2))
+        by_cube = {}
+        for p in covered:
+            for ci, k in hits[p]:
+                by_cube.setdefault(ci, []).append((p, k))
+        found = {}  # (t, fill) -> {point: set of dates}
+        for ci, items in by_cube.items():
+            c, (_, idx, near, _, _) = cubes[ci], trees[ci]
+            ks = np.array([k for _, k in items])
+            flat = idx[ks]
+            t, dt = c["t"].ravel()[flat], c["dt"].ravel()[flat]
+            for ti, t_hot in enumerate(HOT_K):
+                for fj, fill in enumerate(FILL):
+                    rad = c["band"].with_hot_spot(c["rad"].ravel()[flat], t, t_hot, fill)
+                    new = c["band"].temperature(rad) - (t - dt)
+                    for i in np.flatnonzero((new > hi) | ((new > lo) & near[ks])):
+                        found.setdefault((ti, fj), {}).setdefault(items[i][0], set()).add(dates[ci])
+        keys = {}
+        for p in covered:
+            keys.setdefault(tuple(sorted({ci for ci, _ in hits[p]})), []).append(p)
+        rec |= {"trial_clusters": len(keys), "pixel_area_m2": round(area), "by_temperature": {}}
         for ti, t_hot in enumerate(HOT_K):
+            by_fill = {}
             for fj, fill in enumerate(FILL):
-                dt, _ = fake_dt(c, t_hot, fill)
-                det = (dt > hi) | ((dt > lo) & near_cube[ci])
-                for i in hits:
-                    if det[pos[pts[i][1]]]:
-                        found_dt.setdefault((int(cluster_of[i]), ti, fj), set()).add(ci)
-    # trials: ground points that share the same covering cubes are one cluster
-    keys = {}
-    for r, mem in covered.items():
-        keys.setdefault(tuple(sorted({pts[i][0] for i in mem})), []).append(r)
-    out = {"covered_points": len(covered), "trial_clusters": len(keys), "pixel_area_m2": round(area),
-           "by_temperature": {}}
-    for ti, t_hot in enumerate(HOT_K):
-        by_fill = {}
-        for fj, fill in enumerate(FILL):
-            def tier_a(r):
-                return len({dates[ci] for ci in found_dt.get((r, ti, fj), ())}) >= 2
-            f_c = np.array([sum(tier_a(r) for r in rs) for rs in keys.values()], float)
-            n_c = np.array([len(rs) for rs in keys.values()], float)
-            by_fill[f"{fill * area:.3g} m2"] = cluster_limit(f_c, n_c)
-        out["by_temperature"][str(t_hot)] = by_fill
+                ok = {p for p, d_ in found.get((ti, fj), {}).items() if len(d_) >= 2}
+                f_c = np.array([sum(p in ok for p in ps) for ps in keys.values()], float)
+                n_c = np.array([len(ps) for ps in keys.values()], float)
+                by_fill[f"{fill * area:.3g} m2"] = cluster_limit(f_c, n_c)
+            rec["by_temperature"][str(t_hot)] = by_fill
     return out
 
 
@@ -426,8 +408,9 @@ def chance_tier_a(flags: list[dict], cubes: list[dict]) -> dict:
     return chance_repeats(spots, MATCH["heat"], REPEAT["heat"]) | {"spots": len(spots)}
 
 
-def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], list[dict]]:
-    """(numbers, flagged pixels, saturated daytime pixels) for a set of cubes."""
+def summary(cubes: list[dict], lo: float, hi: float, areas: list[str]) -> tuple[dict, list[dict], list[dict]]:
+    """(numbers, flagged pixels, saturated daytime pixels) for a set of cubes; areas are the ground regions the
+    Tier A hot-spot recall is reported for."""
     pooled = np.concatenate([c["dt"][c["use"]] for c in cubes]) if cubes else np.array([])
     flags, sat, per_cube = [], [], []
     for c in cubes:
@@ -471,7 +454,7 @@ def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], 
         "flagged_pixels_per_cube_mean": float(np.mean(per_cube)) if cubes else None,
         "cubes_with_flags": int(sum(n > 0 for n in per_cube)),
         "saturated_daytime_pixels": len(sat),
-        "tier_a": tier_a_heat(cubes, lo, hi),
+        "tier_a": tier_a_heat(cubes, lo, hi, areas),
         "chance_tier_a": chance_tier_a(flags, cubes),
         "by_phase": limits,
     }
@@ -490,14 +473,14 @@ def report(open_main: bool) -> dict:
     else:
         lo, hi = (float(v) for v in np.percentile(np.concatenate([c["dt"][c["use"]] for c in cubes]), [99.99, 99.999]))
     main_cubes = [c for c in cubes if not (open_main and c["practice"])]
-    numbers, flags, sat = summary(main_cubes, lo, hi)
+    numbers, flags, sat = summary(main_cubes, lo, hi, list(AREA_SAMPLES) if open_main else list(PRACTICE_BOXES))
     out = {"set": kind, "cubes_listed": sum(not (open_main and r["practice"]) for r in rows),
            "threshold_9999_K": lo, "threshold_99999_K": hi} | numbers
     pd.DataFrame(flags).to_csv(VIR / f"candidates_{kind}.csv", index=False)
     pd.DataFrame(sat).to_csv(VIR / f"saturated_{kind}.csv", index=False)
     if open_main:
         prac = [c for c in cubes if c["practice"]]
-        out["practice_cubes"], pflags, psat = summary(prac, lo, hi)
+        out["practice_cubes"], pflags, psat = summary(prac, lo, hi, list(PRACTICE_BOXES))
         out["practice_cubes"]["cubes_listed"] = sum(bool(r["practice"]) for r in rows)
         pd.DataFrame(pflags + [s | {"saturated": True} for s in psat]).to_csv(
             VIR / "candidates_main_practice_cubes.csv", index=False)

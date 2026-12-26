@@ -590,8 +590,8 @@ def area_points(area: str, n: int, rng) -> tuple[np.ndarray, np.ndarray]:
         return lat, (b[2] + rng.uniform(0, (b[3] - b[2]) % 360.0, k)) % 360.0
     if area == "ceres":
         return box((-90.0, 90.0, 0.0, 360.0), n)
-    if area == "ahuna_box":
-        return box(AREAS["ahuna"], n)
+    if area in ("ahuna_box", "haulani", "ikapati"):
+        return box(AREAS["ahuna" if area == "ahuna_box" else area], n)
     if area == "occator_crater":
         return box(OCCATOR_CRATER, n)
     lat, lon = np.empty(0), np.empty(0)
