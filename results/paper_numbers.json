@@ -1,0 +1,208 @@
+{
+ "frames": {
+  "day_le_200m_by_area": {
+   "ahuna": 792,
+   "haulani": 868,
+   "occator": 375
+  },
+  "day_le_200m_by_area_volume": {
+   "ahuna": {
+    "DWNC1FC2_1B": 241,
+    "DWNC2FC2_1B": 59,
+    "DWNC6FC1_1B": 48,
+    "DWNC6FC2_1B": 48,
+    "DWNCHFC2_1B": 204,
+    "DWNCLFC2_1B": 192
+   },
+   "haulani": {
+    "DWNC1FC2_1B": 343,
+    "DWNCHFC2_1B": 264,
+    "DWNCLFC2_1B": 261
+   },
+   "occator": {
+    "DWNC1FC2_1B": 29,
+    "DWNC2FC2_1B": 36,
+    "DWNC7FC1_1B": 6,
+    "DWNC7FC2_1B": 82,
+    "DWNCHFC2_1B": 136,
+    "DWNCLFC2_1B": 86
+   }
+  },
+  "night_le_1km": 2063,
+  "night_practice": 175,
+  "night_touching_ahuna_box": 84
+ },
+ "tiles": {
+  "global_table_rows": 139074,
+  "global_by_area": {
+   "ahuna": 655,
+   "global": 125130,
+   "occator": 327,
+   "region": 12962
+  },
+  "global_practice": 6170,
+  "haulani_regional": 1600,
+  "ikapati_regional": 1936,
+  "ahuna_regional": 784,
+  "occator_regional": 4356
+ },
+ "reviewers": {
+  "R1": {
+   "labelled": 240,
+   "of": 240,
+   "ids_corrected": {},
+   "artificial_rate_random_real": 0.0125,
+   "artificial_rate_all_real": 0.0125,
+   "candidate_rate_all_real": 0.0187,
+   "fake_recall_ge8px": 0.725,
+   "fake_recall_ge8px_incl_unclear": 0.725,
+   "fake_recall_by_type": {
+    "block": 0.9375,
+    "road": 0.625,
+    "pad": 0.375,
+    "lshape": 0.6875,
+    "grid": 1.0
+   },
+   "round": 1,
+   "fakes_found": 58,
+   "fakes": 80,
+   "random_real_flagged": 1,
+   "random_real": 80,
+   "by_type_counts": {
+    "block": "15/16",
+    "grid": "16/16",
+    "lshape": "11/16",
+    "pad": "6/16",
+    "road": "10/16"
+   }
+  },
+  "R3": {
+   "labelled": 240,
+   "of": 240,
+   "ids_corrected": {
+    "15XOE0": "15XOEO",
+    "EU6B80": "EU6B8O",
+    "QNXYE8": "QNXEY8"
+   },
+   "artificial_rate_random_real": 0.025,
+   "artificial_rate_all_real": 0.0437,
+   "candidate_rate_all_real": 0.0437,
+   "fake_recall_ge8px": 0.8375,
+   "fake_recall_ge8px_incl_unclear": 0.8375,
+   "fake_recall_by_type": {
+    "block": 1.0,
+    "road": 0.6875,
+    "pad": 0.8125,
+    "lshape": 0.75,
+    "grid": 0.9375
+   },
+   "round": 1,
+   "fakes_found": 67,
+   "fakes": 80,
+   "random_real_flagged": 2,
+   "random_real": 80,
+   "by_type_counts": {
+    "block": "16/16",
+    "grid": "15/16",
+    "lshape": "12/16",
+    "pad": "13/16",
+    "road": "11/16"
+   }
+  },
+  "round1_both": {
+   "fakes_found": 55,
+   "fakes": 80,
+   "random_real_flagged": 0,
+   "random_real": 80,
+   "by_type": {
+    "block": "15/16",
+    "grid": "15/16",
+    "lshape": "9/16",
+    "pad": "6/16",
+    "road": "10/16"
+   }
+  },
+  "R4": {
+   "labelled": 240,
+   "of": 240,
+   "ids_corrected": {},
+   "artificial_rate_random_real": 0.025,
+   "artificial_rate_all_real": 0.025,
+   "candidate_rate_all_real": 0.025,
+   "fake_recall_ge8px": 0.6375,
+   "fake_recall_ge8px_incl_unclear": 0.6375,
+   "fake_recall_by_type": {
+    "road": 0.5,
+    "grid": 0.875,
+    "pad": 0.3125,
+    "block": 0.9375,
+    "lshape": 0.5625
+   },
+   "round": 2,
+   "fakes_found": 51,
+   "fakes": 80,
+   "random_real_flagged": 4,
+   "random_real": 160,
+   "by_type_counts": {
+    "block": "15/16",
+    "grid": "14/16",
+    "lshape": "9/16",
+    "pad": "5/16",
+    "road": "8/16"
+   }
+  },
+  "R5": {
+   "labelled": 240,
+   "of": 240,
+   "ids_corrected": {},
+   "artificial_rate_random_real": 0.0187,
+   "artificial_rate_all_real": 0.0187,
+   "candidate_rate_all_real": 0.0187,
+   "fake_recall_ge8px": 0.725,
+   "fake_recall_ge8px_incl_unclear": 0.725,
+   "fake_recall_by_type": {
+    "road": 0.625,
+    "grid": 0.9375,
+    "pad": 0.3125,
+    "block": 1.0,
+    "lshape": 0.75
+   },
+   "round": 2,
+   "fakes_found": 58,
+   "fakes": 80,
+   "random_real_flagged": 3,
+   "random_real": 160,
+   "by_type_counts": {
+    "block": "16/16",
+    "grid": "15/16",
+    "lshape": "12/16",
+    "pad": "5/16",
+    "road": "10/16"
+   }
+  },
+  "round2_both": {
+   "fakes_found": 49,
+   "fakes": 80,
+   "random_real_flagged": 2,
+   "random_real": 160,
+   "by_type": {
+    "block": "15/16",
+    "grid": "14/16",
+    "lshape": "9/16",
+    "pad": "3/16",
+    "road": "8/16"
+   }
+  }
+ },
+ "detector_recall_on_reviewer_fake_mix_global_practice": {
+  "block": 0.0234,
+  "grid": 0.05,
+  "lshape": 0.0,
+  "pad": 0.0125,
+  "road": 0.0
+ },
+ "detector_gate_recall_12px_block_30pct": {
+  "global_practice": 0.0375,
+  "haulani": 0.025
+ }
+}
