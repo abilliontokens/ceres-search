@@ -1114,20 +1114,24 @@ def absence_test(crop: np.ndarray, inc: np.ndarray, size: float, contrast: float
     return out | {"verdict": "evidence"}
 
 
-def camera_crop(area: str, product: str, line: int, samp: int, f: int) -> tuple[np.ndarray, np.ndarray]:
+def camera_crop(area: str, product: str, line: int, samp: int, f: int,
+                d: dict | None = None) -> tuple[np.ndarray, np.ndarray]:
     """CROP_PX x CROP_PX crop (grid block means of f x f, about one camera pixel) of a projected frame and its
-    local incidence, centred on grid pixel (line, samp)."""
+    local incidence, centred on grid pixel (line, samp). d: the frame from isis_map.load, if already loaded.
+    The incidence is computed only when the crop has the USABLE_VALID share of valid pixels."""
     from isis_map import block_mean, frame_angles, frame_rows, load
 
-    d = load(area, product, with_angles=False)
+    d = d or load(area, product, with_angles=False)
     h = CROP_PX * f
     l0, s0 = line - h // 2, samp - h // 2
     win = np.full((h, h), np.nan, np.float32)
     y0, x0 = l0 - int(d["line0"]), s0 - int(d["samp0"])
     src = d["dn"][max(y0, 0):y0 + h, max(x0, 0):x0 + h]
     win[max(-y0, 0):max(-y0, 0) + src.shape[0], max(-x0, 0):max(-x0, 0) + src.shape[1]] = src
-    inc = frame_angles(area, frame_rows().loc[product], l0, s0, (h, h))["local_incidence"]
-    return block_mean(win, f), block_mean(inc, f)
+    crop = block_mean(win, f)
+    if np.isfinite(crop).mean() < USABLE_VALID:
+        return crop, np.full(crop.shape, np.nan, np.float32)
+    return crop, block_mean(frame_angles(area, frame_rows().loc[product], l0, s0, (h, h))["local_incidence"], f)
 
 
 def mosaic_contrast(d: Dossier, area: str, line: int, samp: int, size_px: float) -> float:
@@ -1344,7 +1348,7 @@ def calibrate_absence(frames_per_volume: int = 40, spots: int = 25, seed: int = 
     block (recovery), per template: side 4 and 6 camera px, contrast -0.3 and +0.3, no height or a
     block as tall as half its side. The threshold is the smallest multiple of 0.5 at which no template
     has more than 1% false alarms."""
-    from isis_map import frame_rows
+    from isis_map import frame_rows, load
     from stack import grid_of, index_of, sun_azimuth_elev
 
     rng = np.random.default_rng(seed)
@@ -1357,6 +1361,7 @@ def calibrate_absence(frames_per_volume: int = 40, spots: int = 25, seed: int = 
     for vol, g in idx.groupby("volume"):
         for r in g.sample(min(frames_per_volume, len(g)), random_state=seed).to_dict("records"):
             f = max(1, int(round(r["m_px"] / grid.m_per_px)))
+            d = load("haulani", r["product"], with_angles=False)
             for _ in range(spots):
                 line = int(rng.integers(r["line0"] + CROP_PX * f // 2, r["line0"] + r["h"] - CROP_PX * f // 2)) \
                     if r["h"] > CROP_PX * f else None
@@ -1364,7 +1369,7 @@ def calibrate_absence(frames_per_volume: int = 40, spots: int = 25, seed: int = 
                     if r["w"] > CROP_PX * f else None
                 if line is None or samp is None:
                     break
-                crop, inc = camera_crop("haulani", r["product"], line, samp, f)
+                crop, inc = camera_crop("haulani", r["product"], line, samp, f, d)
                 c = CROP_PX // 2
                 if not (np.isfinite(crop).mean() >= USABLE_VALID and inc[c, c] < USABLE_MAX_INC):
                     continue
