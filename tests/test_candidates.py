@@ -209,21 +209,26 @@ def test_region_area_keeps_only_ahuna_region():
     assert list(out["zone"]) == ["ahuna region"]
 
 
-def _write_entry(args):
-    path, name = args
-    import time
-    for k in range(20):
-        C.update_summary(Path(path), f"{name}", {"round": k})
-        time.sleep(0.001)
+WRITER = """
+import sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import candidates as C
+for k in range(20):
+    for name in sys.argv[3:]:
+        C.update_summary(Path(sys.argv[2]), name, {"round": k})
+    time.sleep(0.001)
+"""
 
 
 def test_summary_entries_survive_overlapping_runs(tmp_path):
-    import multiprocessing as mp
+    import json
+    import subprocess
 
     path = tmp_path / "summary.json"
-    names = [f"stream{i}" for i in range(6)]
-    with mp.get_context("fork").Pool(2) as pool:  # two writers at a time, six streams
-        pool.map(_write_entry, [(str(path), n) for n in names])
-    import json
+    src = str(Path(C.__file__).parent)
+    groups = [["stream0", "stream1", "stream2"], ["stream3", "stream4", "stream5"]]  # two writers at once
+    procs = [subprocess.Popen([sys.executable, "-c", WRITER, src, str(path), *g]) for g in groups]
+    assert all(p.wait(timeout=120) == 0 for p in procs)
     s = json.loads(path.read_text())
-    assert sorted(s) == names and all(v == {"round": 19} for v in s.values())
+    assert sorted(s) == sum(groups, []) and all(v == {"round": 19} for v in s.values())

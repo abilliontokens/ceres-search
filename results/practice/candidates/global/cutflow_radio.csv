@@ -1,7 +1,7 @@
 stream,kind,step,n_in,removed,n_out,reason
-radio,start,snapshot measurements,41,0.0,41,"Vesta, Pallas, Hygiea: image and catalogue routes"
-radio,cut,measured,41,34.0,7,no image (CASDA login) or no usable catalogue
-radio,cut,5 sigma,7,7.0,0,below 5 sigma at the target
+radio,start,snapshot measurements,49,0.0,49,"Vesta, Pallas, Hygiea; inputs present: radio_controls_catalogue.csv, radio_vlass_measured.csv, radio_racsmid_controls.csv"
+radio,cut,measured,49,34.0,15,no image (CASDA login) or no usable catalogue
+radio,cut,5 sigma,15,15.0,0,below 5 sigma at the target
 radio,tier,Tier A,0,,0,
 radio,tier,Tier B,0,,0,
 radio,tier,Tier C,0,,0,
