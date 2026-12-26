@@ -87,7 +87,7 @@ do not ask for.
 | Step | Command | RAM | Time, and where it comes from |
 |---|---|---|---|
 | `c1` | `python src/claims.py c1 --open-main` | 8G | 10 to 20 min (`preregistration.md` §14) |
-| `c2` | `python src/claims.py c2 --open-main` | 8G | about 5 min (§14); the practice control run measured 50 s of work for 393 control craters in one file and 246 s in a later log (`results/practice/claims_c2_controls.json`, `logs/claims-c2ctl.console`) |
+| `c2` | `python src/claims.py c2 --open-main` | 8G | about 5 min (§14); the practice control run measured 50 s of work for the control craters in one file (401 valid since the lon 0/360 wrap fix, `2542f85`; 393 when timed) and 246 s in a later log (`results/practice/claims_c2_controls.json`, `logs/claims-c2ctl.console`) |
 | `domes` | `python src/claims.py domes --open-main` | 8G | 1 to 2 h (§14) |
 | `c3` | `python src/claims.py c3 --open-main` | 8G | about 30 min (§14); the Haulani trial of the same frame test took under a minute of wall clock for 215 frames with cached projections (`logs/claims-c3trial.console`) |
 
