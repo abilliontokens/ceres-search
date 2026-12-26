@@ -150,6 +150,6 @@ def test_misread_ids_are_repaired_only_when_unambiguous():
     def misread(n):
         return rev.assign(tile_id=[x[:-1] + "9" if i < n else x for i, x in enumerate(names)])
 
-    assert merge_reviews(key, {"r": misread(1)})[1]["reviewers"]["r"]["ids_corrected"] == {names[0][:-1] + "9": names[0]}
+    assert merge_reviews(key, {"r": misread(1)})[1]["r"]["ids_corrected"] == {names[0][:-1] + "9": names[0]}
     with pytest.raises(ValueError, match="misread"):
         merge_reviews(key, {"r": misread(3)})

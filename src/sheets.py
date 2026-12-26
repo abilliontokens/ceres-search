@@ -429,7 +429,7 @@ def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[
     invent IDs, and those rows would otherwise vanish in the join. Returns the long table (one row
     per ID and reviewer) and a summary with the structure candidates (real tiles every reviewer
     labels artificial-looking), the one-reviewer-only list, and the fake recall table."""
-    merged, summary = [], {"reviewers": {}}
+    merged, summary = [], {}
     for name, rev in reviews.items():
         want = set(key["blind_id"])
         ids, fixed = fix_ids(rev["tile_id"], want)
@@ -442,11 +442,21 @@ def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[
         m["reviewer"] = name
         merged.append(m)
         art = m["class"].eq(ART)
-        real = m["kind"].eq("real")
-        summary["reviewers"][name] = {
+        cand = m["class"].isin([ART, "unclear"])
+        big = m["kind"].eq("fake") & (m.get("fake_long_side", pd.Series(0, m.index)) >= 8)
+
+        def rate(flag, sel):
+            return round(float(flag[sel].mean()), 4) if sel.any() else None
+
+        summary[name] = {
             "labelled": int(m["class"].notna().sum()), "of": len(m), "ids_corrected": fixed,
-            "artificial_rate_real": round(float(art[real].mean()), 4) if real.any() else None,
-            "unclear_rate_real": round(float(m["class"].eq("unclear")[real].mean()), 4) if real.any() else None,
+            "artificial_rate_random_real": rate(art, m["pick"].eq("random")) if "pick" in m else None,
+            "artificial_rate_all_real": rate(art, m["kind"].eq("real")),
+            "candidate_rate_all_real": rate(cand, m["kind"].eq("real")),
+            "fake_recall_ge8px": rate(art, big),
+            "fake_recall_ge8px_incl_unclear": rate(cand, big),
+            "fake_recall_by_type": {t: rate(art, m["fake_type"].eq(t))
+                                    for t in m.get("fake_type", pd.Series(dtype=object)).dropna().unique()},
         }
     long = pd.concat(merged, ignore_index=True)
     art = long.assign(a=long["class"].eq(ART)).pivot(index="blind_id", columns="reviewer", values="a")[list(reviews)]
