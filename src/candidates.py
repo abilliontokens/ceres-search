@@ -414,7 +414,7 @@ VERDICT_TEMPLATE = """# Verdict for {cid}. Fill in after looking at this folder;
 lookalike_verdict:
 # artifact_verdict: 'artifact: <reason>' when single frames show a mosaic seam or image artifact, else none.
 artifact_verdict:
-# Structures only. feature_px: line,samp of the feature in the mosaic tile when the automatic pick ({auto}) is wrong.
+# Structures only. feature_px: line,samp of the feature in the mosaic tile when the automatic pick (checks.json) is wrong.
 feature_px:
 # size_px: long side of the feature in mosaic pixels. adjudicator_class: the adjudicator's rubric class.
 size_px:
@@ -781,8 +781,7 @@ class Dossier:
             rows.append(out)
         return pd.DataFrame(rows, columns=["product", "volume", "time", "distance_km", "T_b", "dT", "pixel_m"])
 
-    def write(self, stream: str, cid: str, lat: float, lon: float, items: pd.DataFrame,
-              auto_feature: str = "centre") -> Path:
+    def write(self, stream: str, cid: str, lat: float, lon: float, items: pd.DataFrame) -> Path:
         folder = self.root / stream / cid
         folder.mkdir(parents=True, exist_ok=True)
         items.to_csv(folder / "items.csv", index=False)
@@ -797,7 +796,7 @@ class Dossier:
                            "dT_max": None if v["dT"].isna().all() else float(v["dT"].max())}
         (folder / "dossier.json").write_text(json.dumps(info, indent=1, default=str))
         if not (folder / "verdict.txt").exists():
-            (folder / "verdict.txt").write_text(VERDICT_TEMPLATE.format(cid=cid, auto=auto_feature))
+            (folder / "verdict.txt").write_text(VERDICT_TEMPLATE.format(cid=cid))
         return folder
 
 
