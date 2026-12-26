@@ -1,0 +1,386 @@
+{
+ "selftest": {
+  "thermal_1.96AU_1655.5MHz_180K_mJy": 0.12234475892417625,
+  "plan": 0.122,
+  "rel": 0.002825892821116893,
+  "eirp_3.55AU_1.25mJy_288MHz_W": 12759.095703101199,
+  "plan_eirp": 12800.0,
+  "rel_eirp": -0.003195648195218892,
+  "pass": true
+ },
+ "askap_ceres": [
+  {
+   "sbid": 10469,
+   "field": "RACS_1739-25A",
+   "freq_mhz": 887.5,
+   "bandwidth_mhz": 288.0,
+   "delta_au": 3.54801,
+   "thermal_mjy": 0.010730159931059092,
+   "eirp_per_mjy_w": 10195.836119020107
+  },
+  {
+   "sbid": 21383,
+   "field": "RACS_2327-14",
+   "freq_mhz": 1367.5,
+   "bandwidth_mhz": 144.0,
+   "delta_au": 3.47028,
+   "thermal_mjy": 0.026629608243897197,
+   "eirp_per_mjy_w": 4876.993927444699
+  },
+  {
+   "sbid": 35404,
+   "field": "RACS_0356+18",
+   "freq_mhz": 1655.5,
+   "bandwidth_mhz": 288.0,
+   "delta_au": 1.95601,
+   "thermal_mjy": 0.12284440204902095,
+   "eirp_per_mjy_w": 3098.81263019496
+  },
+  {
+   "sbid": 35463,
+   "field": "RACS_0333+18",
+   "freq_mhz": 1655.5,
+   "bandwidth_mhz": 288.0,
+   "delta_au": 1.96531,
+   "thermal_mjy": 0.12168453429186434,
+   "eirp_per_mjy_w": 3128.349767976265
+  },
+  {
+   "sbid": 38875,
+   "field": "RACS_0458+25",
+   "freq_mhz": 887.5,
+   "bandwidth_mhz": 288.0,
+   "delta_au": 3.00378,
+   "thermal_mjy": 0.014970614350490822,
+   "eirp_per_mjy_w": 7307.846533657299
+  },
+  {
+   "sbid": 40280,
+   "field": "RACS_0553+25",
+   "freq_mhz": 887.5,
+   "bandwidth_mhz": 288.0,
+   "delta_au": 3.30579,
+   "thermal_mjy": 0.012360195566227054,
+   "eirp_per_mjy_w": 8851.231487541081
+  },
+  {
+   "sbid": 51199,
+   "field": "VAST_1237+06",
+   "freq_mhz": 887.5,
+   "bandwidth_mhz": 288.0,
+   "delta_au": 2.58787,
+   "thermal_mjy": 0.020169305929836283,
+   "eirp_per_mjy_w": 5424.2298950959785
+  },
+  {
+   "sbid": 67309,
+   "field": "RACS_1924-28",
+   "freq_mhz": 1367.5,
+   "bandwidth_mhz": 144.0,
+   "delta_au": 3.13673,
+   "thermal_mjy": 0.03259414077222167,
+   "eirp_per_mjy_w": 3984.5332510314743
+  },
+  {
+   "sbid": 68363,
+   "field": "RACS_1948-28",
+   "freq_mhz": 1367.5,
+   "bandwidth_mhz": 144.0,
+   "delta_au": 3.42592,
+   "thermal_mjy": 0.027323691756766477,
+   "eirp_per_mjy_w": 4753.1072613405595
+  },
+  {
+   "sbid": 74563,
+   "field": "VAST_0102-06",
+   "freq_mhz": 887.5,
+   "bandwidth_mhz": 288.0,
+   "delta_au": 2.8971,
+   "thermal_mjy": 0.016093440298930763,
+   "eirp_per_mjy_w": 6797.9841572608475
+  },
+  {
+   "sbid": 81743,
+   "field": "VAST_0102+00",
+   "freq_mhz": 887.5,
+   "bandwidth_mhz": 288.0,
+   "delta_au": 3.20841,
+   "thermal_mjy": 0.01312188245186612,
+   "eirp_per_mjy_w": 8337.443395737468
+  }
+ ],
+ "askap_thermal_range_mjy": [
+  0.010730159931059092,
+  0.12284440204902095
+ ],
+ "askap_thermal_plan_range_mjy": [
+  0.01,
+  0.12
+ ],
+ "vlass_ceres_thermal": [
+  {
+   "obs_id": "VLASS2.1.T04t34.J222404-243000",
+   "delta_au": 2.4053,
+   "thermal_mjy": 0.267,
+   "thermal_indep": 0.26677378396963985,
+   "rel": -0.0008472510500380226
+  },
+  {
+   "obs_id": "VLASS2.2.T15t06.J042818+163000",
+   "delta_au": 1.80307,
+   "thermal_mjy": 0.475,
+   "thermal_indep": 0.4747407116284735,
+   "rel": -0.0005458702558452933
+  },
+  {
+   "obs_id": "VLASS4.1.T08t02.J005009-103000",
+   "delta_au": 1.96572,
+   "thermal_mjy": 0.399,
+   "thermal_indep": 0.39942784642367885,
+   "rel": 0.0010722968012000234
+  },
+  {
+   "obs_id": "VLASS4.1.T09t01.J003013-073000",
+   "delta_au": 2.53839,
+   "thermal_mjy": 0.24,
+   "thermal_indep": 0.23953278011873347,
+   "rel": -0.0019467495052771788
+  }
+ ],
+ "vlass_projection": [
+  {
+   "snap": "V1",
+   "obs_id": "VLASS2.1.T04t34.J222404-243000",
+   "eirp_raw_w": 16627.811555550135,
+   "prereg_raw_w": 16600.0,
+   "rel_raw": 0.0016753949126586676,
+   "eirp_corr_w": 21149.23172562201,
+   "prereg_corr_w": 21100.0,
+   "rel_corr": 0.0023332571384837575
+  },
+  {
+   "snap": "V2",
+   "obs_id": "VLASS2.2.T15t06.J042818+163000",
+   "eirp_raw_w": 5404.000850274847,
+   "prereg_raw_w": 5400.0,
+   "rel_raw": 0.0007408981990457697,
+   "eirp_corr_w": 7944.7485429452045,
+   "prereg_corr_w": 7940.0,
+   "rel_corr": 0.0005980532676579386
+  },
+  {
+   "snap": "V3",
+   "obs_id": "VLASS4.1.T08t02.J005009-103000",
+   "eirp_raw_w": 8118.689567801582,
+   "prereg_raw_w": 8130.0,
+   "rel_raw": -0.0013911970723762268,
+   "eirp_corr_w": 11138.4999753296,
+   "prereg_corr_w": 11100.0,
+   "rel_corr": 0.003468466245909907
+  },
+  {
+   "snap": "V4",
+   "obs_id": "VLASS4.1.T09t01.J003013-073000",
+   "eirp_raw_w": 19541.617912879738,
+   "prereg_raw_w": 19500.0,
+   "rel_raw": 0.00213425194255068,
+   "eirp_corr_w": 24577.23920483331,
+   "prereg_corr_w": 24600.0,
+   "rel_corr": -0.0009252355758817554
+  }
+ ],
+ "vlass_controls": [
+  {
+   "target": "Saturn",
+   "obs_id": "VLASS1.2.T05t29.J191625-213000",
+   "rms_mjy": 0.175,
+   "s_lim_mjy": 1.0294117647058825,
+   "peak_mjy": 7.23,
+   "snr": 41.4,
+   "snr_check": 41.31428571428572,
+   "snr_rel": -0.0020703933747411307
+  },
+  {
+   "target": "Saturn",
+   "obs_id": "VLASS4.1.T10t01.J000200-023000",
+   "rms_mjy": 0.187,
+   "s_lim_mjy": 1.1,
+   "peak_mjy": 8.541,
+   "snr": 45.7,
+   "snr_check": 45.673796791443856,
+   "snr_rel": -0.0005733743666552771
+  },
+  {
+   "target": "Saturn",
+   "obs_id": "VLASS4.1.T10t36.J235402-033000",
+   "rms_mjy": 0.171,
+   "s_lim_mjy": 1.0058823529411767,
+   "peak_mjy": 6.747,
+   "snr": 39.4,
+   "snr_check": 39.45614035087719,
+   "snr_rel": 0.0014248820019591157
+  },
+  {
+   "target": "Saturn",
+   "obs_id": "VLASS4.1.T09t36.J234603-043000",
+   "rms_mjy": 0.155,
+   "s_lim_mjy": 0.911764705882353,
+   "peak_mjy": 11.917,
+   "snr": 76.7,
+   "snr_check": 76.88387096774194,
+   "snr_rel": 0.0023972746772091824
+  },
+  {
+   "target": "Mars",
+   "obs_id": "VLASS1.1.T07t23.J145021-153000",
+   "rms_mjy": 0.138,
+   "s_lim_mjy": 0.811764705882353,
+   "peak_mjy": 5.92,
+   "snr": 43.0,
+   "snr_check": 42.89855072463768,
+   "snr_rel": -0.0023592854735423607
+  },
+  {
+   "target": "Mars",
+   "obs_id": "VLASS1.2.T15t05.J033143+193000",
+   "rms_mjy": 0.153,
+   "s_lim_mjy": 0.9,
+   "peak_mjy": 3.79,
+   "snr": 24.8,
+   "snr_check": 24.77124183006536,
+   "snr_rel": -0.0011596036263967768
+  },
+  {
+   "target": "Mars",
+   "obs_id": "VLASS1.2.T16t06.J040416+213000",
+   "rms_mjy": 0.131,
+   "s_lim_mjy": 0.7705882352941177,
+   "peak_mjy": 4.083,
+   "snr": 31.3,
+   "snr_check": 31.16793893129771,
+   "snr_rel": -0.0042192034729167105
+  },
+  {
+   "target": "Mars",
+   "obs_id": "VLASS2.1.T12t03.J013403+053000",
+   "rms_mjy": 0.168,
+   "s_lim_mjy": 0.9882352941176472,
+   "peak_mjy": 10.728,
+   "snr": 63.7,
+   "snr_check": 63.857142857142854,
+   "snr_rel": 0.002466920834267583
+  },
+  {
+   "target": "Vesta",
+   "obs_id": "VLASS1.1.T07t24.J153015-133000",
+   "rms_mjy": 0.139,
+   "s_lim_mjy": 0.8176470588235295,
+   "peak_mjy": 0.372,
+   "snr": 2.7,
+   "snr_check": 2.676258992805755,
+   "snr_rel": -0.008792965627498095
+  },
+  {
+   "target": "Vesta",
+   "obs_id": "VLASS2.2.T05t29.J185459-213000",
+   "rms_mjy": 0.138,
+   "s_lim_mjy": 0.811764705882353,
+   "peak_mjy": 0.417,
+   "snr": 3.0,
+   "snr_check": 3.0217391304347823,
+   "snr_rel": 0.007246376811594013
+  },
+  {
+   "target": "Vesta",
+   "obs_id": "VLASS3.1.T11t02.J011401+023000",
+   "rms_mjy": 0.152,
+   "s_lim_mjy": 0.8941176470588236,
+   "peak_mjy": 0.293,
+   "snr": 1.9,
+   "snr_check": 1.9276315789473684,
+   "snr_rel": 0.01454293628808867
+  },
+  {
+   "target": "Hygiea",
+   "obs_id": "VLASS1.2.T15t04.J025511+193000",
+   "rms_mjy": 0.135,
+   "s_lim_mjy": 0.7941176470588236,
+   "peak_mjy": 0.459,
+   "snr": 3.4,
+   "snr_check": 3.4,
+   "snr_rel": 0.0
+  },
+  {
+   "target": "Uranus",
+   "obs_id": "VLASS1.1.T13t03.J013813+093000",
+   "rms_mjy": 0.155,
+   "s_lim_mjy": 0.911764705882353,
+   "peak_mjy": 7.325,
+   "snr": 47.4,
+   "snr_check": 47.25806451612903,
+   "snr_rel": -0.0029944194909486965
+  },
+  {
+   "target": "Uranus",
+   "obs_id": "VLASS2.1.T14t04.J023055+143000",
+   "rms_mjy": 0.152,
+   "s_lim_mjy": 0.8941176470588236,
+   "peak_mjy": 7.56,
+   "snr": 49.8,
+   "snr_check": 49.73684210526316,
+   "snr_rel": -0.0012682308180088642
+  },
+  {
+   "target": "Uranus",
+   "obs_id": "VLASS3.1.T14t05.J025021+153000",
+   "rms_mjy": 0.121,
+   "s_lim_mjy": 0.711764705882353,
+   "peak_mjy": 7.881,
+   "snr": 65.4,
+   "snr_check": 65.13223140495869,
+   "snr_rel": -0.004094321025096548
+  },
+  {
+   "target": "Uranus",
+   "obs_id": "VLASS3.2.T15t05.J033132+183000",
+   "rms_mjy": 0.122,
+   "s_lim_mjy": 0.7176470588235294,
+   "peak_mjy": 6.706,
+   "snr": 55.2,
+   "snr_check": 54.9672131147541,
+   "snr_rel": -0.004217153718222844
+  },
+  {
+   "target": "Neptune",
+   "obs_id": "VLASS2.1.T09t36.J232600-043000",
+   "rms_mjy": 0.225,
+   "s_lim_mjy": 1.3235294117647058,
+   "peak_mjy": 4.585,
+   "snr": 20.4,
+   "snr_check": 20.377777777777776,
+   "snr_rel": -0.0010893246187363426
+  },
+  {
+   "target": "Neptune",
+   "obs_id": "VLASS3.1.T10t36.J233801-033000",
+   "rms_mjy": 0.143,
+   "s_lim_mjy": 0.8411764705882353,
+   "peak_mjy": 3.75,
+   "snr": 26.1,
+   "snr_check": 26.223776223776227,
+   "snr_rel": 0.004742384052728976
+  },
+  {
+   "target": "Neptune",
+   "obs_id": "VLASS4.1.T10t01.J000600-003000",
+   "rms_mjy": 0.179,
+   "s_lim_mjy": 1.0529411764705883,
+   "peak_mjy": 4.022,
+   "snr": 22.5,
+   "snr_check": 22.46927374301676,
+   "snr_rel": -0.0013656114214772863
+  }
+ ],
+ "max_abs_rel_vs_committed": 0.003468466245909907,
+ "pass_10pct": true
+}

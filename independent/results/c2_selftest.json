@@ -1,0 +1,33 @@
+{
+ "crater_id": "0209-100",
+ "lat": -10.05,
+ "lon": 20.98,
+ "D_km": 19.0,
+ "valid": true,
+ "crater_b_row": {
+  "id": "3153-084",
+  "lat": -8.47,
+  "lon": 315.3,
+  "D_km": 19.0
+ },
+ "cavity_volume_m_km2": 261691.8181379996,
+ "self_inverted": {
+  "S": 0.9999999999999999,
+  "rotation_deg": 0.0,
+  "mirror": false,
+  "scale": 1.0,
+  "n_px": 3341
+ },
+ "gaussian_white_noise": {
+  "S": 0.022072367483718183,
+  "rotation_deg": 70.0,
+  "mirror": true,
+  "scale": 0.8,
+  "n_px": 2054
+ },
+ "smoothed_noise_20_median_max": [
+  0.20188062553085945,
+  0.5183100937618719
+ ],
+ "pass": true
+}

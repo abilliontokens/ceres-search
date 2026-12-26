@@ -87,10 +87,15 @@ def annulus_rms(img: np.ndarray, sep: np.ndarray, r_in_arcmin=2.0, r_out_arcmin=
     v = img[(sep >= r_in_arcmin) & (sep <= r_out_arcmin) & np.isfinite(img)]
     return float(MAD * np.median(np.abs(v - np.median(v)))), int(v.size)
 
+
 def track_peak(img: np.ndarray, sep: np.ndarray, beam_arcmin: float) -> float:
     """Largest finite pixel within one beam (BMAJ) of the track."""
     v = img[(sep <= beam_arcmin) & np.isfinite(img)]
     return float(v.max()) if v.size else float("nan")
+
+
+def rel(a, b):
+    return float(a / b - 1.0)
 
 
 # ------------------------------------------------------------------ commands

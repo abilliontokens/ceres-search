@@ -9,7 +9,7 @@ Method as written there (draft 0.9, pinned 305963c):
   within 8 km of the gazetteer centre (-10.4778, 316.1996), on the HAMO DTM.
 - Base plane: robust least-squares plane (3-sigma MAD clipping, 4 iterations) fitted to bilinear
   DTM samples on a 0.2 km grid over +-22 km, using pixels 13-20 km from the summit and > 12 km
-  from Crater B. Ahuna field = height above it, 64 x 64 pixel-centre samples spanning +-14 km;
+  from Crater B. Ahuna field = height above it, 64 x 64 samples, first and last at -+14 km (A2);
   pixels within 0.9 D_B of Crater B set missing.
 - Crater field: -(height - robust plane through the 0.6 D to 0.9 D annulus, D the diameter),
   64 x 64 over +-14 km x D / 19 km. Valid only if every native DTM pixel within 0.95 D and every
@@ -28,6 +28,7 @@ Commands (server, repo root):
   .venv/bin/python independent/c2.py selftest    # crater vs its own inverted copy; Gaussian noise
   .venv/bin/python independent/c2.py controls    # control set, volumes, S vs the Haulani stand-in
   .venv/bin/python independent/c2.py run --open-main  # after the freeze: S_B, p, 50 random controls too
+  .venv/bin/python independent/c2.py compare-fields   # my control fields vs data/claims/c2_control_fields.npz
 """
 from __future__ import annotations
 
@@ -68,13 +69,22 @@ class DTM:
         self.g = self.prod.grid
         self.ncol = self.prod.data.shape[1]
 
+    def _window(self, l0, l1, s0, s1):
+        """Window with column indices taken modulo the map width (global maps wrap in longitude)."""
+        if self.g.kind != "equ" or (0 <= s0 and s1 <= self.ncol):
+            return self.prod.window(l0, l1, s0, s1)
+        cols = np.arange(s0, s1) % self.ncol
+        full = self.prod.window(l0, l1, int(cols.min()), int(cols.max()) + 1)
+        return full[:, cols - cols.min()]
+
     def sample(self, lat, lon):
         line, samp = self.g.to_pix(np.asarray(lat, float), np.asarray(lon, float))
         line, samp = np.asarray(line, float), np.asarray(samp, float)
+        if samp.max() - samp.min() > self.ncol / 2:  # straddles the map's longitude seam
+            samp = np.where(samp < self.ncol / 2, samp + self.ncol, samp)
         l0, l1 = int(math.floor(line.min())) - 1, int(math.ceil(line.max())) + 2
         s0, s1 = int(math.floor(samp.min())) - 1, int(math.ceil(samp.max())) + 2
-        win = self.prod.window(l0, l1, s0 % self.ncol, s1) if s1 <= self.ncol else np.hstack(
-            [self.prod.window(l0, l1, s0, self.ncol), self.prod.window(l0, l1, 0, s1 - self.ncol)])
+        win = self._window(l0, l1, s0, s1)
         coord = np.stack([line - l0, samp - s0])
         val = ndimage.map_coordinates(np.where(np.isfinite(win), win, 0), coord, order=1, mode="nearest")
         wgt = ndimage.map_coordinates(np.isfinite(win).astype(np.float32), coord, order=1, mode="nearest")
@@ -96,11 +106,9 @@ class DTM:
         km_per_deg = math.radians(1.0) * R_KM
         rl = int(math.ceil(radius_km / km_per_deg * ppd)) + 1
         rs = int(math.ceil(radius_km / (km_per_deg * math.cos(math.radians(lat_c))) * ppd)) + 1
-        l0, s0 = int(round(float(line))) - rl, int(round(float(samp))) - rs
-        win = self.prod.window(l0, int(round(float(line))) + rl + 1, s0 % self.ncol,
-                               int(round(float(samp))) + rs + 1) if int(round(float(samp))) + rs + 1 <= self.ncol else np.hstack(
-            [self.prod.window(l0, int(round(float(line))) + rl + 1, s0, self.ncol),
-             self.prod.window(l0, int(round(float(line))) + rl + 1, 0, int(round(float(samp))) + rs + 1 - self.ncol)])
+        lc, sc = int(round(float(line))), int(round(float(samp)))
+        l0, s0 = lc - rl, sc - rs
+        win = self._window(l0, lc + rl + 1, s0, sc + rs + 1)
         yy, xx = np.mgrid[0:win.shape[0], 0:win.shape[1]]
         north = (float(line) - (l0 + yy)) / ppd * km_per_deg
         east = ((s0 + xx) - float(samp)) / ppd * km_per_deg * math.cos(math.radians(lat_c))
@@ -137,7 +145,11 @@ def robust_plane(X, Y, H, mask, rounds=4) -> np.ndarray:
 
 
 def _field_offsets(half_km):
-    offs = -half_km + (np.arange(N) + 0.5) * (2 * half_km / N)
+    # "64 x 64 at centres spanning +-14 km": the first and last sample centres sit at -+half_km
+    # (spacing 2 half / 63). Reading it as 64 cells tiling +-half (centres at +-half (1 - 1/64))
+    # moves every sample by up to 0.2 km and changes control fields by about 5% rms
+    # (independent/README.md, ambiguity A2).
+    offs = np.linspace(-half_km, half_km, N)
     return np.meshgrid(offs, offs[::-1])
 
 
@@ -295,10 +307,60 @@ def cmd_controls(_):
         "valid_ids_only_in_mine": sorted(set(good.id) - set(comm.index)),
         "valid_ids_only_in_committed": sorted(set(comm.index) - set(good.id)),
         "volume_ratio_median": float((both.mine / both.committed).median()),
-        "volume_ratio_p16_p84": [float(x) for x in np.percentile(both.mine / both.committed, [16, 84])],
+        "volume_ratio_p16_p84": [float(x) for x in np.nanpercentile(both.mine / both.committed, [16, 84])],
         "stand_in_summit_lat_lon_height": summit, "stand_in_volume_m_km2": mtn_vol,
         "S_percentiles_50_95_100": [float(x) for x in np.percentile(good.S, [50, 95, 100])],
         "committed_S_percentiles_50_95_100": committed["control_S_vs_haulani_mountain_percentiles_50_95_100"]})
+
+
+def _p(S, T):
+    """p = (1 + number of S >= T) / (1 + N) for each threshold T."""
+    S = np.sort(np.asarray(S))
+    return (1 + len(S) - np.searchsorted(S, T, side="left")) / (1 + len(S))
+
+
+def cmd_compare_fields(_):
+    """Field-by-field check against the committed practice control fields (393, no Crater B).
+
+    Separates field extraction from the similarity code: S of the committed fields is computed
+    with this file's similarity() against this file's Haulani stand-in. p disagreement is read as
+    max |p_mine(T) - p_committed(T)| over every threshold T at or above the 80th percentile."""
+    z = np.load(DATA / "claims" / "c2_control_fields.npz")
+    if CRATER_B_ID in z.files:
+        raise SystemExit("Crater B field present: closed until the freeze")
+    tab = pd.read_csv(OUT / "c2_controls.csv").set_index("id")
+    dtm, dlr = DTM(HAMO), DTM(HAULANI_DLR)
+    summit = dlr.summit_within(5.8, 10.8)
+    mtn, _ = mountain_field(dlr, summit[0], summit[1])
+    rows = []
+    for k in z.files:
+        r = tab.loc[k]
+        f, _, _ = crater_field(dtm, r.lat, r.lon, r.D_km)
+        g = z[k].astype(float)
+        m = np.isfinite(f) & np.isfinite(g)
+        rows.append({"id": k, "nan_mismatch_px": int((np.isnan(f) != np.isnan(g)).sum()),
+                     "rms_diff_m": float(np.sqrt(np.mean((f - g)[m] ** 2))), "field_std_m": float(g[m].std()),
+                     "field_corr": float(np.corrcoef(f[m], g[m])[0, 1]),
+                     "S_mine": float(r.S), "S_committed_field": similarity(mtn, g)["S"]})
+    d = pd.DataFrame(rows)
+    d.to_csv(OUT / "c2_compare_fields.csv", index=False)
+    dS = d.S_mine - d.S_committed_field
+    T = np.sort(d.S_committed_field)[int(0.8 * len(d)):]
+    dp_same = np.abs(_p(d.S_mine, T) - _p(d.S_committed_field, T))
+    seam = tab[tab.valid & ~tab.index.isin(z.files)]
+    S401 = np.concatenate([d.S_mine, seam.S])
+    dp_seam = np.abs(_p(S401, T) - _p(d.S_mine, T))
+    _write("c2_compare_fields.json", {
+        "n": len(d), "field_corr_min_median": [float(d.field_corr.min()), float(d.field_corr.median())],
+        "rms_diff_over_field_std_median_max": [float((d.rms_diff_m / d.field_std_m).median()),
+                                               float((d.rms_diff_m / d.field_std_m).max())],
+        "nan_mismatch_px_median_max": [float(d.nan_mismatch_px.median()), int(d.nan_mismatch_px.max())],
+        "dS_median_abs_p95_abs_max_abs": [float(dS.abs().median()), float(dS.abs().quantile(0.95)), float(dS.abs().max())],
+        "S_committed_fields_percentiles_50_95_100": [float(x) for x in np.percentile(d.S_committed_field, [50, 95, 100])],
+        "max_abs_dp_same_393_over_upper_20pct": float(dp_same.max()),
+        "seam_craters_valid_only_here": seam.index.tolist(),
+        "max_abs_dp_401_vs_393_over_upper_20pct": float(dp_seam.max()),
+        "pass_p_within_0.02_same_set": bool(dp_same.max() <= 0.02)})
 
 
 def _require_freeze():
@@ -359,10 +421,12 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("selftest")
     sub.add_parser("controls")
+    sub.add_parser("compare-fields")
     q = sub.add_parser("run")
     q.add_argument("--open-main", action="store_true")
     a = p.parse_args()
-    {"selftest": cmd_selftest, "controls": cmd_controls, "run": cmd_run}[a.cmd](a)
+    {"selftest": cmd_selftest, "controls": cmd_controls, "run": cmd_run,
+     "compare-fields": cmd_compare_fields}[a.cmd](a)
 
 
 if __name__ == "__main__":

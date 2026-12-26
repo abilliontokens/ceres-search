@@ -58,7 +58,10 @@ def stretch(tile: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 def segments(tile: np.ndarray) -> tuple[np.ndarray, dict]:
     """Kept segments as an (n, 4) array of x0, y0, x1, y1 (image coordinates), longest first."""
     img, ok = stretch(tile)
-    valid = ndimage.binary_erosion(ok, iterations=4)
+    # Erosion of the missing-data mask only: the tile edge counts as valid (border_value=1).
+    # With the default border_value=0 the 4 px frame is lost and the committed segment counts
+    # are not reproduced (independent/README.md, ambiguity A1).
+    valid = ndimage.binary_erosion(ok, iterations=4, border_value=1)
     counts = {"n_valid": int(valid.sum()), "n_hough": 0, "n_kept300": 0, "n_seam_dropped": 0}
     if valid.sum() < 1000:
         return np.zeros((0, 4)), counts
