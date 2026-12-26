@@ -178,10 +178,11 @@ def sector_cv(unit, best, x, y, z):
     return float(np.sqrt(sq / len(z)))
 
 
-def edge_ratio(h, x0, y0, step, cone, footprint):
+def edge_ratio(h, X, Y, cone, footprint):
     """Mean |Laplacian| of the sigma-2-px DTM on the fitted face edges over that on the other flank pixels.
 
-    h rows run north to south; (x0, y0) is pixel (0, 0) in km, step the pixel size."""
+    Flank means the fitted cone's height between 0.12 and 0.88 (below the flat top), which keeps the
+    foot and top creases out of both sets. h rows run north to south; X, Y are km coordinates."""
     lap = np.abs(ndimage.laplace(ndimage.gaussian_filter(np.nan_to_num(h), 2.0)))
     p = cone["params"]
     n = (len(p) - 3) // 2
@@ -190,6 +191,7 @@ def edge_ratio(h, x0, y0, step, cone, footprint):
     normals = np.column_stack([np.cos(al), np.sin(al)])
     grads = normals / s[:, None]
     edges = np.zeros(h.shape, bool)
+    x0, y0, step = X[0, 0], Y[0, 0], X[0, 1] - X[0, 0]
     radii = np.arange(step, 30.0, step / 2)
     for j in range(n):
         k = (j + 1) % n
@@ -203,12 +205,13 @@ def edge_ratio(h, x0, y0, step, cone, footprint):
         row = np.round((y0 - p[1] - d[1] * r) / step).astype(int)
         ok = (row >= 0) & (row < h.shape[0]) & (col >= 0) & (col < h.shape[1])
         edges[row[ok], col[ok]] = True
-    edges &= footprint
-    band = ndimage.binary_dilation(edges)
-    flank = footprint & (h > 200.0) & (h < 0.9 * np.nanmax(h[footprint])) & ~ndimage.binary_dilation(edges, iterations=2)
+    u = cone_unit(p, X, Y)
+    flank = footprint & (u > 0.12) & (u < min(0.88, p[2] - 0.02))
+    edges &= flank
+    flank &= ~ndimage.binary_dilation(edges, iterations=2)
     if edges.sum() < 8 or flank.sum() < 50:
         return float("nan")
-    return float(lap[band & footprint].mean() / lap[flank].mean())
+    return float(lap[edges].mean() / lap[flank].mean())
 
 
 def analyse_heightfield(z, px_km, py_km, summit_rc, crater_b_xy=None, n_starts=20, seed=0):
@@ -246,7 +249,7 @@ def analyse_heightfield(z, px_km, py_km, summit_rc, crater_b_xy=None, n_starts=2
     m2 = cones[best_n]
     cv1 = sector_cv(dome_unit, m1, xs, ys, zs)
     cv2 = cvs[best_n]
-    ratio = edge_ratio(hd, x0, y0, step, m2, footprint)
+    ratio = edge_ratio(hd, X, Y, m2, footprint)
 
     def pack(m):
         return {"params": [float(v) for v in m["params"]], "h0": m["h0"], "rms": m["rms"]}
@@ -310,35 +313,55 @@ SYN_HALF = 22.0
 SYN_N = int(round(2 * SYN_HALF / SYN_STEP)) + 1
 
 
-def haulani_patches(n_patch=8, sigma_km=2.0):
-    """Roughness of the flattest Haulani DLR windows at the synthetic grid spacing.
+def _haulani_windows(a, w):
+    """Plane-removed w by w windows of a, flattest first: (std, row, col, window)."""
+    rows, cols = np.indices((w, w))
+    out = []
+    for r in range(0, a.shape[0] - w, w // 2):
+        for c in range(0, a.shape[1] - w, w // 2):
+            d = a[r:r + w, c:c + w]
+            if np.isfinite(d).all():
+                flat = (d - plane_eval(robust_plane(cols, rows, d), cols, rows)).astype(np.float32)
+                out.append((float(flat.std()), r, c, flat))
+    return sorted(out, key=lambda t: t[0])
 
-    Returns (fine, full, info): fine keeps features under about sigma_km (the
-    gate noise); full keeps all relief left after removing a plane (hard series)."""
+
+def haulani_patches(n_patch=8, flat_km=11.0, flat_fraction=0.05, seed=0):
+    """Noise fields of the synthetic grid size from the Haulani DLR DTM.
+
+    fine (the gate noise): overlapping Hann-weighted mosaic of the flattest 5 percent
+    of 11 km windows. full (hard series): the flattest 44 km windows, all relief."""
     prod = read_map(DATA / "maps" / f"{HAULANI_DTM}.IMG")
     f = int(round(SYN_STEP * 1000 / prod.grid.m_per_px))
-    win = SYN_N * f
-    rows, cols = np.indices((SYN_N, SYN_N))
-    cands = []
-    for l0 in range(0, prod.data.shape[0] - win, win // 3):
-        for s0 in range(0, prod.data.shape[1] - win, win // 3):
-            ds = block_median(prod.window(l0, l0 + win, s0, s0 + win), f)
-            if not np.isfinite(ds).all():
-                continue
-            flat = (ds - plane_eval(robust_plane(cols, rows, ds), cols, rows)).astype(np.float32)
-            cands.append((float(flat.std()), l0, s0, flat))
-    cands.sort(key=lambda c: c[0])
-    picked = []
-    for c in cands:
-        if all(abs(c[1] - p[1]) >= win or abs(c[2] - p[2]) >= win for p in picked):
-            picked.append(c)
-        if len(picked) == n_patch:
-            break
-    full = [p[3] for p in picked]
-    fine = [a - ndimage.gaussian_filter(a, sigma_km / SYN_STEP) for a in full]
-    info = {"dtm": HAULANI_DTM, "n_windows": len(picked), "window_km": SYN_N * SYN_STEP,
-            "fine_std_m": [round(float(a.std()), 1) for a in fine],
-            "full_std_m": [round(float(a.std()), 1) for a in full]}
+    a = block_median(prod.window(0, prod.data.shape[0], 0, prod.data.shape[1]), f)
+    w = int(round(flat_km / SYN_STEP)) // 2 * 2
+    flat = _haulani_windows(a, w)
+    flat = flat[: max(20, int(flat_fraction * len(flat)))]
+    hann = np.sin(np.pi * (np.arange(w) + 0.5) / w) ** 2
+    weight = np.outer(hann, hann).astype(np.float32)
+    rng = np.random.default_rng(seed)
+    fine = []
+    for _ in range(n_patch):
+        acc = np.zeros((SYN_N + 2 * w, SYN_N + 2 * w), np.float32)
+        norm = np.zeros_like(acc)
+        for r in range(0, SYN_N + w, w // 2):
+            for c in range(0, SYN_N + w, w // 2):
+                piece = np.rot90(flat[rng.integers(len(flat))][3], rng.integers(4))
+                if rng.integers(2):
+                    piece = piece.T
+                acc[r:r + w, c:c + w] += weight * piece
+                norm[r:r + w, c:c + w] += weight ** 2
+        fine.append(acc[w:w + SYN_N, w:w + SYN_N] / np.sqrt(norm[w:w + SYN_N, w:w + SYN_N]))
+    wide = _haulani_windows(a, SYN_N)
+    full = []
+    for c in wide:
+        if all(abs(c[1] - p[1]) >= SYN_N or abs(c[2] - p[2]) >= SYN_N for p in full):
+            full.append(c)
+    full = [p[3] for p in full[:n_patch]]
+    info = {"dtm": HAULANI_DTM, "flat_window_km": w * SYN_STEP, "n_flat_windows": len(flat),
+            "flat_window_std_m": [round(flat[0][0], 1), round(flat[-1][0], 1)],
+            "fine_std_m": [round(float(x.std()), 1) for x in fine],
+            "full_std_m": [round(float(x.std()), 1) for x in full]}
     return fine, full, info
 
 
