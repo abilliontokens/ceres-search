@@ -16,9 +16,10 @@ Tiers (plan Phase 7 as decided for the freeze, with the reviewer-gate fallback o
        30%, seam check agrees, size >= 3 px, adjudicator (third agent, third model) 'artificial-looking'.
        Usable frame: registered within 1 px, feature >= 4 camera px long, local incidence < 75 deg and
        >= 90% valid pixels at the spot. Labels in other frames are 'seen, not counted', for and against.
-       lights: PSF-like in >= 2 independent frames at the same ground point. glints: point source in the
+       lights: PSF-like at the same DTM ground point in 2 frames both <= 60 m/px, or in 3 frames all
+       <= 150 m/px (each pair matched, not sunlit); other repeats are Tier B. glints: point source in the
        raw frame in >= 2 frames at the same ground point. heat: flagged in >= 2 cubes from different
-       dates. change: confirmed in a third frame. gamma: above the global threshold and >= 2 sigma in both
+       dates. change: stack.py status 'confirmed'. gamma: above the global threshold and >= 2 sigma in both
        halves. radio: >= 5 sigma at Ceres and < 3 sigma in every reference epoch (at least one).
     B  the same evidence seen once (one usable frame), smaller than 3 px, heights not measurable,
        adjudicator 'unclear' or missing, or a check that could not be done. Structures seen in sharp
@@ -82,6 +83,11 @@ SEAM_AZ = 30.0            # frames lit within this azimuth of the mosaic are use
 SEAM_R = 0.5              # high-passed mosaic and frame must correlate this well around the feature
 SHADOW_Z = -2.0           # shadow pixel: this many robust sigma below the crop median
 NIGHT_INC = 100.0         # plan 3.8: local incidence on the HAMO DTM
+# Lights Tier A (AuditPower, from practice false-source densities): the same DTM point in 2 frames both
+# <= LIGHT_FINE_M or 3 frames all <= LIGHT_MID_M; expected chance Tier A over the main frames 0.16 (k = 5).
+# A plain 2-frame rule over all frames would expect 577 chance pairs (543 from XMO3 at 711 m/px).
+LIGHT_FINE_M = 60.0
+LIGHT_MID_M = 150.0
 COVER_MAX_M_PX = 1000.0   # covering frames listed in a dossier
 FRAME_MAX_M_PX = 40.0     # "sharp" frame for structures (as the Ahuna review sheets)
 USABLE_PX = 4.0           # usable frame: the feature is at least this many camera px long there,
@@ -293,10 +299,10 @@ def groups_of(df: pd.DataFrame, m: Match, lat=None, lon=None) -> np.ndarray:
     return connected_components(g, directed=False)[1]
 
 
-def count_repeats(df: pd.DataFrame, g: np.ndarray, repeat) -> int:
+def count_repeats(df: pd.DataFrame, g: np.ndarray, repeat, m: Match) -> int:
     """Groups that satisfy the stream's repeat rule (only groups of two or more items can)."""
     multi = np.bincount(g)[g] >= 2
-    return int(sum(bool(repeat(x)) for _, x in df[multi].groupby(g[multi])))
+    return int(sum(bool(repeat(x, m)) for _, x in df[multi].groupby(g[multi])))
 
 
 def chance_repeats(df: pd.DataFrame, m: Match, repeat, trials: int = TRIALS, seed: int = SEED) -> dict:
@@ -314,7 +320,7 @@ def chance_repeats(df: pd.DataFrame, m: Match, repeat, trials: int = TRIALS, see
         dist = np.sqrt(rng.uniform(r_in**2, r_out**2, len(frames)))[inv]
         bearing = rng.uniform(0, 2 * np.pi, len(frames))[inv]
         lat, lon = offset(df["lat"].to_numpy(float), df["lon"].to_numpy(float), dist, bearing)
-        counts.append(count_repeats(df, groups_of(df, m, lat, lon), repeat))
+        counts.append(count_repeats(df.assign(lat=lat, lon=lon), groups_of(df, m, lat, lon), repeat, m))
     return {"expected": round(float(np.mean(counts)), 2), "p95": float(np.percentile(counts, 95)),
             "trials": trials, "offset_km": [round(r_in, 2), round(r_out, 2)]}
 
@@ -331,10 +337,25 @@ def glint_frames(g: pd.DataFrame) -> int:
     return int(g.loc[g["raw"] == "point source", "frame"].nunique())
 
 
+def light_repeat(g: pd.DataFrame, m: Match) -> str | None:
+    """Tier A repeat of a light (AuditPower's rule): two directly matched sources in frames both
+    <= LIGHT_FINE_M, or three sources in three frames all <= LIGHT_MID_M, each pair matched."""
+    fine = g[g["res_m"] <= LIGHT_FINE_M].reset_index(drop=True)
+    if len(match_pairs(fine, m)[0]):
+        return f"same ground point in 2 frames <= {LIGHT_FINE_M:g} m/px"
+    mid = g[g["res_m"] <= LIGHT_MID_M].reset_index(drop=True)
+    i, j = match_pairs(mid, m)
+    adj = {(a, b) for a, b in zip(i, j)} | {(b, a) for a, b in zip(i, j)}
+    for a, b in zip(i, j):
+        if any((a, c) in adj and (b, c) in adj for c in range(len(mid))):
+            return f"same ground point in 3 frames <= {LIGHT_MID_M:g} m/px"
+    return None
+
+
 REPEAT = {
-    "lights": lambda g: n_frames(g) >= 2,
-    "heat": lambda g: heat_dates(g) >= 2,
-    "glints": lambda g: glint_frames(g) >= 2,
+    "lights": lambda g, m: light_repeat(g, m) is not None,
+    "heat": lambda g, m: heat_dates(g) >= 2,
+    "glints": lambda g, m: glint_frames(g) >= 2,
 }
 
 
@@ -355,12 +376,15 @@ def explained(v: dict) -> str | None:
     return None
 
 
-def tier_point(stream: str, g: pd.DataFrame, v: dict) -> tuple[str, str]:
+def tier_point(stream: str, g: pd.DataFrame, v: dict, m: Match) -> tuple[str, str]:
     if (why := explained(v)):
         return "C", why
     if stream == "lights":
+        if (rep := light_repeat(g, m)):
+            return "A", rep
         n = n_frames(g)
-        return ("A", f"PSF-like in {n} frames") if n >= 2 else ("B", "seen in one frame")
+        return "B", (f"seen in {n} frames, not a Tier A repeat (needs 2 frames <= {LIGHT_FINE_M:g} m/px "
+                     f"or 3 frames <= {LIGHT_MID_M:g} m/px)") if n >= 2 else "seen in one frame"
     if stream == "glints":
         n = glint_frames(g)
         if n >= 2:
@@ -1199,12 +1223,12 @@ def finish(stream: str, cands: list[dict], cf: CutFlow, out: Path) -> pd.DataFra
     return t
 
 
-def tier_groups(stream: str, parts: list[pd.DataFrame], verdict_of, practice: bool = False) -> list[dict]:
+def tier_groups(stream: str, parts: list[pd.DataFrame], verdict_of, m: Match, practice: bool = False) -> list[dict]:
     cands = []
     for g in parts:
         lat, lon = latlon(unit(g["lat"], g["lon"]).sum(0))
         cid = cand_id(stream, lat, lon)
-        tier, why = tier_point(stream, g, verdict_of(stream, cid))
+        tier, why = tier_point(stream, g, verdict_of(stream, cid), m)
         if practice and tier == "A":
             tier, why = "B", f"{why}; practice frames or cubes cannot reach Tier A"
         cands.append({"id": cid, "stream": stream, "zone": g["zone"].iloc[0], "lat": round(lat, 5),
@@ -1230,17 +1254,17 @@ def run_points(stream: str, items: pd.DataFrame, cf: CutFlow, area: str, open_ma
         items = cf.cut(items, ~is_p, "practice frames or cubes",
                        f"reported separately in practice_items_{stream}.csv, cannot reach Tier A")
         practice = tier_groups(stream, [side[g == u] for g in [groups_of(side, m)] for u in np.unique(g)]
-                               if len(side) else [], verdict_of, practice=True)
+                               if len(side) else [], verdict_of, m, practice=True)
     parts = group_points(stream, items, cf, m)
     stats = {}
     if stream in REPEAT:
-        obs = int(sum(REPEAT[stream](g) for g in parts))
+        obs = int(sum(REPEAT[stream](g, m) for g in parts))
         stats = {"repeat_groups_observed": obs, **{f"chance_{k}": v for k, v in
                                                      chance_repeats(items, m, REPEAT[stream]).items()}}
-        cf.note("repeats at one ground point", obs,
+        cf.note("Tier A repeats at one ground point", obs,
                 f"expected by chance {stats['chance_expected']} (95th percentile {stats['chance_p95']}, "
                 f"{stats['chance_trials']} random shifts of {stats['chance_offset_km']} km per frame)")
-    return tier_groups(stream, parts, verdict_of), stats, practice
+    return tier_groups(stream, parts, verdict_of, m), stats, practice
 
 
 def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:

@@ -11,8 +11,8 @@ import candidates as C  # noqa: E402
 M = C.Match(radius_px=4.3, min_det_sep_px=3.0)
 
 
-def light(frame, lat, lon, line=500, samp=500, practice=False):
-    return {"frame": frame, "camera": "FC2", "line": line, "samp": samp, "lat": lat, "lon": lon, "res_m": 100.0,
+def light(frame, lat, lon, line=500, samp=500, practice=False, res=35.0):
+    return {"frame": frame, "camera": "FC2", "line": line, "samp": samp, "lat": lat, "lon": lon, "res_m": res,
             "emi": 20.0, "time": "2016-06-01T00:00:00", "practice": practice}
 
 
@@ -53,6 +53,17 @@ def test_same_detector_pixel_and_distant_frames_do_not_repeat(tmp_path):
     assert C.cutflow_consistent(cf)
 
 
+def test_coarse_frames_need_three_matched_frames(tmp_path):
+    pair = [light("F1", 40.0, 100.0, 100, 100, res=100.0), light("F2", 40.0005, 100.0004, 700, 300, res=100.0)]
+    t, _, stats, _ = run(pair, tmp_path)
+    assert list(t["tier"]) == ["B"] and stats["repeat_groups_observed"] == 0
+    triple = pair + [light("F3", 40.0, 100.0006, 300, 900, res=140.0)]
+    t, _, stats, _ = run(triple, tmp_path)
+    assert list(t["tier"]) == ["A"] and t["reason"][0].startswith("same ground point in 3 frames")
+    too_coarse = pair + [light("F3", 40.0, 100.0006, 300, 900, res=300.0)]
+    assert list(run(too_coarse, tmp_path)[0]["tier"]) == ["B"]
+
+
 def test_practice_frames_in_main_run_cannot_reach_tier_a(tmp_path):
     items = [light("P1", 40.0, 100.0, 100, 100, True), light("P2", 40.0, 100.0, 700, 300, True),
              light("F3", 10.0, 50.0)]
@@ -68,9 +79,9 @@ def test_chance_repeats_match_observed_for_unrelated_frames():
     n = 400
     lat = rng.uniform(-1, 1, 2 * n)
     lon = 100 + rng.uniform(-1, 1, 2 * n)
-    df = pd.DataFrame({"frame": ["A"] * n + ["B"] * n, "lat": lat, "lon": lon, "res_m": 100.0})
-    m = C.Match(radius_px=1.0)
-    obs = C.count_repeats(df, C.groups_of(df, m), C.REPEAT["lights"])
+    df = pd.DataFrame({"frame": ["A"] * n + ["B"] * n, "lat": lat, "lon": lon, "res_m": 50.0})
+    m = C.Match(radius_px=2.0)
+    obs = C.count_repeats(df, C.groups_of(df, m), C.REPEAT["lights"], m)
     exp = C.chance_repeats(df, m, C.REPEAT["lights"], trials=100)["expected"]
     assert obs > 5 and abs(obs - exp) < 4 * np.sqrt(exp)
 
