@@ -1,0 +1,993 @@
+{
+ "date": "2026-12-26 11:31 UTC",
+ "setup": {
+  "area": "haulani",
+  "planted": 20,
+  "untouched": 140,
+  "block_px": 12,
+  "contrast": 0.3,
+  "sheets": 20,
+  "tiles_per_sheet": 8,
+  "frames_with_planted_copies": 447,
+  "block_copies_in_frames": 1290
+ },
+ "pass_rule": "at least 10 of 20 planted blocks reach the candidate table at Tier B or better",
+ "reached_tier_b_or_better": 20,
+ "tiers_of_planted": {
+  "B": 20
+ },
+ "passed": true,
+ "reviewers": {
+  "A": {
+   "sheets": 20,
+   "planted": 20,
+   "planted_artificial": 20,
+   "planted_unclear": 0,
+   "untouched": 140,
+   "untouched_artificial": 2,
+   "untouched_unclear": 2,
+   "planted_classes_when_missed": {},
+   "artificial_note_side": {
+    "both": 21,
+    "left only": 1
+   },
+   "artificial_confidence": {
+    "1": 1,
+    "2": 2,
+    "3": 19
+   },
+   "models_by_sheets": {
+    "claude-opus-5-5": 7,
+    "claude-sonnet-5-6": 6,
+    "muse-ember-1.1": 7
+   }
+  },
+  "B": {
+   "sheets": 20,
+   "planted": 20,
+   "planted_artificial": 20,
+   "planted_unclear": 0,
+   "untouched": 140,
+   "untouched_artificial": 0,
+   "untouched_unclear": 2,
+   "planted_classes_when_missed": {},
+   "artificial_note_side": {
+    "both": 20
+   },
+   "artificial_confidence": {
+    "3": 20
+   },
+   "models_by_sheets": {
+    "claude-sonnet-5-6": 10,
+    "muse-ember-1.1": 10
+   }
+  }
+ },
+ "models": {
+  "claude-opus-5-5": {
+   "sheets": 7,
+   "planted": 5,
+   "planted_artificial": 5,
+   "planted_unclear": 0,
+   "untouched": 51,
+   "untouched_artificial": 2,
+   "untouched_unclear": 0,
+   "planted_classes_when_missed": {},
+   "artificial_note_side": {
+    "both": 6,
+    "left only": 1
+   },
+   "artificial_confidence": {
+    "1": 1,
+    "2": 1,
+    "3": 5
+   }
+  },
+  "claude-sonnet-5-6": {
+   "sheets": 16,
+   "planted": 16,
+   "planted_artificial": 16,
+   "planted_unclear": 0,
+   "untouched": 112,
+   "untouched_artificial": 0,
+   "untouched_unclear": 2,
+   "planted_classes_when_missed": {},
+   "artificial_note_side": {
+    "both": 16
+   },
+   "artificial_confidence": {
+    "3": 16
+   }
+  },
+  "muse-ember-1.1": {
+   "sheets": 17,
+   "planted": 19,
+   "planted_artificial": 19,
+   "planted_unclear": 0,
+   "untouched": 117,
+   "untouched_artificial": 0,
+   "untouched_unclear": 2,
+   "planted_classes_when_missed": {},
+   "artificial_note_side": {
+    "both": 19
+   },
+   "artificial_confidence": {
+    "2": 1,
+    "3": 18
+   }
+  }
+ },
+ "both_artificial": {
+  "planted": 20,
+  "untouched": 0
+ },
+ "untouched_in_candidate_table": {},
+ "cutflow": [
+  {
+   "stream": "structures",
+   "kind": "start",
+   "step": "reviewed tiles",
+   "n_in": 160.0,
+   "removed": 0.0,
+   "n_out": 160,
+   "reason": "reviewers A and B"
+  },
+  {
+   "stream": "structures",
+   "kind": "note",
+   "step": "one reviewer only",
+   "n_in": NaN,
+   "removed": NaN,
+   "n_out": 6,
+   "reason": "artificial-looking or unclear by one reviewer, or unclear by both; listed in one_reviewer_structures.csv, never candidates (the plan's either-reviewer rule is replaced)"
+  },
+  {
+   "stream": "structures",
+   "kind": "cut",
+   "step": "both reviewers artificial-looking",
+   "n_in": 160.0,
+   "removed": 140.0,
+   "n_out": 20,
+   "reason": "gate fallback (lab notebook 2026-12-26): both reviewers must label it artificial-looking"
+  },
+  {
+   "stream": "structures",
+   "kind": "cut",
+   "step": "area haulani",
+   "n_in": 20.0,
+   "removed": 0.0,
+   "n_out": 20,
+   "reason": "outside the area"
+  },
+  {
+   "stream": "structures",
+   "kind": "cut",
+   "step": "blind areas",
+   "n_in": 20.0,
+   "removed": 0.0,
+   "n_out": 20,
+   "reason": "Ahuna region/box or Occator: closed until the freeze"
+  },
+  {
+   "stream": "structures",
+   "kind": "tier",
+   "step": "Tier A",
+   "n_in": 20.0,
+   "removed": NaN,
+   "n_out": 0,
+   "reason": NaN
+  },
+  {
+   "stream": "structures",
+   "kind": "tier",
+   "step": "Tier B",
+   "n_in": 20.0,
+   "removed": NaN,
+   "n_out": 20,
+   "reason": NaN
+  },
+  {
+   "stream": "structures",
+   "kind": "tier",
+   "step": "Tier C",
+   "n_in": 20.0,
+   "removed": NaN,
+   "n_out": 0,
+   "reason": NaN
+  }
+ ],
+ "blocks": [
+  {
+   "blind_id": "2A4HTN",
+   "sheet": "sheet001.png",
+   "contrast": -0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 4.57,
+   "labels": {
+    "A": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 2,
+     "note": "both: black parallelogram with straight edges upper centre"
+    },
+    "B": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black box-like shape with straight sides and sharp corners, upper centre right"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 53,
+   "close_up_clear_frames_with_block": 9,
+   "close_up_az_spread_deg": 2.1,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 21.2,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 5.8,
+    "projected_clear_frames": 25,
+    "sharp_frames": 9,
+    "sharp_frames_with_auto_shadow": 9,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 124.5,
+    "auto_heights_within_30pct_of_true": 16
+   }
+  },
+  {
+   "blind_id": "4EVJ9T",
+   "sheet": "sheet002.png",
+   "contrast": 0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 7.73,
+   "labels": {
+    "A": {
+     "model": "claude-opus-5-5",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: straight-sided bar with square corners left of centre, sharp black left end and white right end, about 600 m long, no rim"
+    },
+    "B": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: straight-sided bright bar with black box end, left of centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 70,
+   "close_up_clear_frames_with_block": 18,
+   "close_up_az_spread_deg": 4.1,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 28.2,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 10.0,
+    "projected_clear_frames": 26,
+    "sharp_frames": 18,
+    "sharp_frames_with_auto_shadow": 17,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 96.4,
+    "auto_heights_within_30pct_of_true": 4
+   }
+  },
+  {
+   "blind_id": "5F5SAV",
+   "sheet": "sheet003.png",
+   "contrast": 0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 9.38,
+   "labels": {
+    "A": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: white rectangle box with black side centre"
+    },
+    "B": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: square bright box with dark shadow side, above centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 63,
+   "close_up_clear_frames_with_block": 13,
+   "close_up_az_spread_deg": 2.2,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 15.8,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 9.1,
+    "projected_clear_frames": 28,
+    "sharp_frames": 13,
+    "sharp_frames_with_auto_shadow": 12,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 100.1,
+    "auto_heights_within_30pct_of_true": 11
+   }
+  },
+  {
+   "blind_id": "9B94DV",
+   "sheet": "sheet004.png",
+   "contrast": 0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 2.48,
+   "labels": {
+    "A": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: white rectangle with black side centre right"
+    },
+    "B": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: square bright box with dark shadow side, upper right of centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 71,
+   "close_up_clear_frames_with_block": 18,
+   "close_up_az_spread_deg": 2.9,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 8.0,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 9.1,
+    "projected_clear_frames": 28,
+    "sharp_frames": 17,
+    "sharp_frames_with_auto_shadow": 17,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 124.4,
+    "auto_heights_within_30pct_of_true": 12
+   }
+  },
+  {
+   "blind_id": "HFVU9J",
+   "sheet": "sheet009.png",
+   "contrast": -0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 2.7,
+   "labels": {
+    "A": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black rectangular box with straight sides centre-right"
+    },
+    "B": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: dark box with straight sides and corners, just north of centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 85,
+   "close_up_clear_frames_with_block": 14,
+   "close_up_az_spread_deg": 3.1,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 10.9,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 8.9,
+    "projected_clear_frames": 26,
+    "sharp_frames": 14,
+    "sharp_frames_with_auto_shadow": 13,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 117.7,
+    "auto_heights_within_30pct_of_true": 8
+   }
+  },
+  {
+   "blind_id": "KJWKKZ",
+   "sheet": "sheet010.png",
+   "contrast": 0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 1.58,
+   "labels": {
+    "A": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black and white angular bar with straight edges upper center"
+    },
+    "B": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: straight-sided bright bar with an L-shaped black shadow, north-west of centre; thin straight line in the north-east corner"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 47,
+   "close_up_clear_frames_with_block": 7,
+   "close_up_az_spread_deg": 2.5,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 54.3,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 8.5,
+    "projected_clear_frames": 25,
+    "sharp_frames": 7,
+    "sharp_frames_with_auto_shadow": 7,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 155.7,
+    "auto_heights_within_30pct_of_true": 20
+   }
+  },
+  {
+   "blind_id": "LFMJRY",
+   "sheet": "sheet011.png",
+   "contrast": -0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 7.48,
+   "labels": {
+    "A": {
+     "model": "claude-opus-5-5",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: box with straight sides and sharp corners right of centre lower half; black west face and even grey top"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: dark rectangular box with straight sides centre-right"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 70,
+   "close_up_clear_frames_with_block": 13,
+   "close_up_az_spread_deg": 3.7,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 30.3,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 8.9,
+    "projected_clear_frames": 23,
+    "sharp_frames": 13,
+    "sharp_frames_with_auto_shadow": 13,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 100.4,
+    "auto_heights_within_30pct_of_true": 4
+   }
+  },
+  {
+   "blind_id": "NEATJC",
+   "sheet": "sheet013.png",
+   "contrast": 0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 2.49,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black angular L-shaped block with straight sides, just left of centre-top"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black straight-sided bar centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 63,
+   "close_up_clear_frames_with_block": 10,
+   "close_up_az_spread_deg": 3.2,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 56.8,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 7.6,
+    "projected_clear_frames": 27,
+    "sharp_frames": 9,
+    "sharp_frames_with_auto_shadow": 9,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 140.7,
+    "auto_heights_within_30pct_of_true": 17
+   }
+  },
+  {
+   "blind_id": "NJSQVQ",
+   "sheet": "sheet013.png",
+   "contrast": -0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 16.13,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: box with straight sides, black and grey faces, upper right of centre"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: small black and grey rectangle centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 80,
+   "close_up_clear_frames_with_block": 10,
+   "close_up_az_spread_deg": 6.5,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 47.2,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 7.3,
+    "projected_clear_frames": 30,
+    "sharp_frames": 10,
+    "sharp_frames_with_auto_shadow": 10,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 117.7,
+    "auto_heights_within_30pct_of_true": 18
+   }
+  },
+  {
+   "blind_id": "NTRTL4",
+   "sheet": "sheet013.png",
+   "contrast": -0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 7.39,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: dark box with straight sides and corners, left of centre"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black straight-sided diamond left of centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 76,
+   "close_up_clear_frames_with_block": 14,
+   "close_up_az_spread_deg": 3.9,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 37.6,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 7.3,
+    "projected_clear_frames": 29,
+    "sharp_frames": 14,
+    "sharp_frames_with_auto_shadow": 13,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 144.3,
+    "auto_heights_within_30pct_of_true": 20
+   }
+  },
+  {
+   "blind_id": "Q4BC4H",
+   "sheet": "sheet014.png",
+   "contrast": -0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 2.24,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: dark box with straight sides and corners, below and right of centre"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black straight-sided diamond lower right of centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 44,
+   "close_up_clear_frames_with_block": 10,
+   "close_up_az_spread_deg": 2.3,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 3.7,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 10.0,
+    "projected_clear_frames": 18,
+    "sharp_frames": 9,
+    "sharp_frames_with_auto_shadow": 9,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 120.6,
+    "auto_heights_within_30pct_of_true": 2
+   }
+  },
+  {
+   "blind_id": "QPHKMX",
+   "sheet": "sheet014.png",
+   "contrast": -0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 3.56,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: dark box with straight sides and corners, upper left of centre"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black and grey straight-sided diamond upper left-centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 51,
+   "close_up_clear_frames_with_block": 10,
+   "close_up_az_spread_deg": 4.5,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 39.4,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 8.6,
+    "projected_clear_frames": 23,
+    "sharp_frames": 10,
+    "sharp_frames_with_auto_shadow": 10,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 105.0,
+    "auto_heights_within_30pct_of_true": 13
+   }
+  },
+  {
+   "blind_id": "RMZAC2",
+   "sheet": "sheet015.png",
+   "contrast": 0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 1.15,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: white square with straight sides and black shadow on its left, at centre"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: white straight-sided diamond centre with black side"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 54,
+   "close_up_clear_frames_with_block": 7,
+   "close_up_az_spread_deg": 1.9,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 4.4,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 11.0,
+    "projected_clear_frames": 21,
+    "sharp_frames": 7,
+    "sharp_frames_with_auto_shadow": 7,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 100.0,
+    "auto_heights_within_30pct_of_true": 7
+   }
+  },
+  {
+   "blind_id": "RYMM8G",
+   "sheet": "sheet015.png",
+   "contrast": -0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 7.62,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: dark box with straight sides, near centre"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: small black and grey box centre-left"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 82,
+   "close_up_clear_frames_with_block": 14,
+   "close_up_az_spread_deg": 7.1,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 51.4,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 7.6,
+    "projected_clear_frames": 36,
+    "sharp_frames": 14,
+    "sharp_frames_with_auto_shadow": 14,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 93.0,
+    "auto_heights_within_30pct_of_true": 0
+   }
+  },
+  {
+   "blind_id": "UG6JEZ",
+   "sheet": "sheet017.png",
+   "contrast": -0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 8.56,
+   "labels": {
+    "A": {
+     "model": "claude-opus-5-5",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: rectangular box left of centre upper half; even grey top and black side with straight sides and sharp corners; ignores light unlike crater shadow right of centre"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: grey rectangle with black end centre-left"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 68,
+   "close_up_clear_frames_with_block": 14,
+   "close_up_az_spread_deg": 2.4,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 18.8,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 9.0,
+    "projected_clear_frames": 24,
+    "sharp_frames": 12,
+    "sharp_frames_with_auto_shadow": 12,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 106.2,
+    "auto_heights_within_30pct_of_true": 4
+   }
+  },
+  {
+   "blind_id": "UKF836",
+   "sheet": "sheet017.png",
+   "contrast": 0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 2.94,
+   "labels": {
+    "A": {
+     "model": "claude-opus-5-5",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: box upper right of centre; black face and white face with straight sides and sharp corners"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: small black and white box upper right-centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 47,
+   "close_up_clear_frames_with_block": 9,
+   "close_up_az_spread_deg": 2.8,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 10.2,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 6.3,
+    "projected_clear_frames": 19,
+    "sharp_frames": 9,
+    "sharp_frames_with_auto_shadow": 9,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 101.7,
+    "auto_heights_within_30pct_of_true": 6
+   }
+  },
+  {
+   "blind_id": "UTRWRR",
+   "sheet": "sheet017.png",
+   "contrast": 0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 3.56,
+   "labels": {
+    "A": {
+     "model": "claude-opus-5-5",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: chevron-shaped black bar joined to white bar right of centre; straight sides meeting at corners; crater top left; smooth ground at bottom"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black and white straight-sided bar centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 57,
+   "close_up_clear_frames_with_block": 13,
+   "close_up_az_spread_deg": 4.1,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 48.1,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 8.9,
+    "projected_clear_frames": 27,
+    "sharp_frames": 11,
+    "sharp_frames_with_auto_shadow": 11,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 119.6,
+    "auto_heights_within_30pct_of_true": 2
+   }
+  },
+  {
+   "blind_id": "VGEBPC",
+   "sheet": "sheet018.png",
+   "contrast": 0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 18.83,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: sharp-edged bright quadrilateral with black shadow along left and bottom, upper right of center"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: white straight-sided box with black shadow centre-right"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 70,
+   "close_up_clear_frames_with_block": 14,
+   "close_up_az_spread_deg": 4.0,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 23.5,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 9.2,
+    "projected_clear_frames": 29,
+    "sharp_frames": 14,
+    "sharp_frames_with_auto_shadow": 14,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 121.0,
+    "auto_heights_within_30pct_of_true": 12
+   }
+  },
+  {
+   "blind_id": "YHPGK6",
+   "sheet": "sheet019.png",
+   "contrast": -0.3,
+   "aspect": 2.0,
+   "frame_sun_az_diff": 7.96,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: dark straight-sided box-like shape with faces of two shades, left of center"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: black straight-sided bar lower left-centre"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 61,
+   "close_up_clear_frames_with_block": 13,
+   "close_up_az_spread_deg": 4.1,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 40.7,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 7.3,
+    "projected_clear_frames": 25,
+    "sharp_frames": 12,
+    "sharp_frames_with_auto_shadow": 12,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 148.5,
+    "auto_heights_within_30pct_of_true": 19
+   }
+  },
+  {
+   "blind_id": "ZA344W",
+   "sheet": "sheet020.png",
+   "contrast": 0.3,
+   "aspect": 1.0,
+   "frame_sun_az_diff": 3.17,
+   "labels": {
+    "A": {
+     "model": "claude-sonnet-5-6",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: bright straight-sided box with black shadow along left and bottom, left of center toward top"
+    },
+    "B": {
+     "model": "muse-ember-1.1",
+     "class": "artificial-looking",
+     "confidence": 3,
+     "note": "both: white straight-sided box with black side centre-left"
+    }
+   },
+   "tier": "B",
+   "tier_reason": "size not measured",
+   "lost_at": "",
+   "frames_with_block": 78,
+   "close_up_clear_frames_with_block": 10,
+   "close_up_az_spread_deg": 5.3,
+   "auto_checks": {
+    "seam": "agrees",
+    "max_az_diff_all": 37.9,
+    "max_az_diff_usable": null,
+    "auto_feature_px_from_block": 8.9,
+    "projected_clear_frames": 29,
+    "sharp_frames": 10,
+    "sharp_frames_with_auto_shadow": 10,
+    "true_height_m": 192.25892541500036,
+    "auto_height_m_median_sharp": 100.8,
+    "auto_heights_within_30pct_of_true": 4
+   }
+  }
+ ],
+ "glitches": [
+  "The mosaic is an input of the checks too: with only the frames planted, candidates.py picked the strongest natural blob in the clean mosaic (median 52.9 px from the block, none within 6 px) and measured shadow heights there. For the real run that only means the automatic feature pick has to be corrected by hand (verdict.txt feature_px); on the planted mosaic it lands 5.8 to 11.0 px from the block centre (its edge or its shadow), and the automatic shadow heights in sharp frames then come out low: per-block medians 93 to 156 m against a true 192 m, with 0 to 20 frames per block within 30% of the truth. Automatic heights cannot carry Tier A's 30% agreement rule as they stand.",
+  "A both-agree tile reaches Tier B automatically: nothing of the automatic checks can explain it away. Tier A needs a person: artificial y/n per frame in frames.csv, size_px, adjudicator class. All 20 blocks ended Tier B with the single reason \"size not measured\". So the dry run's pass rule measures reviewer agreement plus the wiring, not the candidate checks.",
+  "Image delivery to reviewer agents is not reliable at 5 images per sheet. Opus agents (agent type task) had sheet images omitted by the provider, wrote rows before seeing anything, then noticed and restarted sheets, stalled for about 10 minutes on socket errors, and fell back to the other model without saying so (fallback=true). The dry run needed 15 launches, 4 killed batches and 1 void batch (1 invented ID in 160 by a Muse agent) for 20 sheets. The real run should use batches of 3 to 5 sheets, at most 5 images opened before writing, and check the model of every finished batch from its session file.",
+  "One merge folder equals one batch: 1 invented ID among 160 voided all 20 sheets of one reviewer until the files were split per agent launch.",
+  "Batches of 12 sheets are 60 images. At that size the provider dropped images and the model wrote unseen rows. Keep batches at 5 sheets (25 images): for the Ahuna box (117 sheets with fakes) that is about 24 batches per reviewer, 48 reviewer runs.",
+  "candidates.py takes about 56 s per candidate tile (20 tiles in 18.7 min, mostly stack.py cutouts and VIR spectra, one process), and stack.py cutout loads every covering frame: 44 to 85 frames per tile here.",
+  "One model could not handle images at this context size: its provider truncated them (1 image omitted: provider image limit) and dropped connections (ECONNRESET), so the harness silently continued with the other model. The rubric text itself was never the bottleneck: no reviewer misused a class.",
+  "One-panel cases: of the 40 artificial-looking labels on planted tiles, 39 carried the note prefix \"both:\" and one \"left only\"; all but three had confidence 3. Natural labels with one-panel remarks (seam in the left picture only, missing data in the right one) were written but nothing downstream reads the prefix.",
+  "sheets.py merge writes results/review/<set>_recall.csv and _limits.csv into the checkout; during this run that left local changes in the server checkout that then blocked a git pull. Keep the tables of a dry set out of the tracked tree.",
+  "src/jobs.sh joins the command after -- with spaces, so a bash -c \"cd X && cmd\" is re-split and the cd is lost; and jobs.sh cds to its own repo root, so a job always runs in the checkout it was called from. The first candidates run of this dry run therefore used clean frames in the real checkout and wrote results/dryrun there. To run code in another root, call that root's own ./src/jobs.sh."
+ ]
+}
