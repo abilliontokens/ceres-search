@@ -24,8 +24,8 @@ cmd_for() {
     features) echo "$NICE $PY src/run_structures.py score --area all" ;;
     inject)   echo "$NICE $PY src/run_structures.py inject --area all --workers ${CS_WORKERS:-4}" ;;
     vir)      echo "$NICE $PY src/vir_heat.py all --workers ${CS_WORKERS:-4}" ;;
-    gamma)    echo "$NICE $PY src/gamma.py main" ;;
-    radio)    echo "$NICE $PY src/radio.py measure" ;;
+    gamma)    echo "$NICE $PY src/gamma.py main --open-main" ;;
+    radio)    echo "$NICE $PY src/radio.py measure --open-main" ;;
     *) echo "unknown job $1" >&2; return 1 ;;
   esac
 }

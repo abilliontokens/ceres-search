@@ -8,3 +8,13 @@
 - **Occator square located** at 20.079 N, 242.042 E, about 470 m across, by matching PIA21925 to the DLR mosaic (r = 0.82).
 - **The Occator square was looked at before the freeze.** The owner asked for the blurred parts of PIA21925 to be repaired. Seen: the square in PIA21925, in the 32 m mosaic and in three close-up frames. The C3 rules were already written in the plan and are not changed because of it. No C3 number was computed.
 - **PIA21925 blur.** The smooth patches are 35 m per pixel fill between close-up frames, not motion blur. `src/vinalia.py` replaces them with other close-up frames aligned to the mosaic. In the published figure of the square, the bright strip along its lower side (the parts labelled 1 and 5) lies on such a fill strip. The strip is absent in single frames FC21B0095309 (2018-07-06, 5.4 m per pixel) and FC21B0096166 (2018-07-13, 7.7 m per pixel); the four-sided bright patch itself is present in both. Both have nearly the same sun angle, so they are not independent tests of the shape.
+- **Angle check, second round** (`geometry.py` minus ISIS phocube, nearest-neighbour projection, degrees):
+
+| Frame | Local incidence rms / 95% / max | Local emission rms / 95% / max | Pixels on the other side of the 80 degree incidence mask |
+|---|---|---|---|
+| LAMO FC21B0052858, 35 m per pixel, incidence 47 | 0.73 / 1.5 / 10.5 | 0.79 / 1.6 / 12.1 | 0.22% (mask covers 1.5%) |
+| HAMO FC21B0042810, 149 m per pixel, incidence 16 | 1.58 / 3.2 / 43.3 | 1.68 / 3.4 / 49.5 | 0.003% (mask covers under 0.01%) |
+
+  Medians are within 0.06 degree. The large single-pixel differences were not traced; one likely part is that ISIS samples the angles once per camera pixel and `geometry.py` once per 32 m map pixel. The HAMO frame has high Sun, so it hardly tests the mask.
+- **Night frames, resolution cut.** The plan has no cut. Frames coarser than 1 km per pixel are left out: 1,964 approach frames (median 1,270 m) and 58 XMO4 frames (median 4,206 m), out of 4,085. The smallest lamp a frame can show grows with pixel area, so approach frames are about 3 times worse than the coarsest frames kept (XMO3, 719 m), 9 times worse than Survey (423 m) and 1,200 times worse than LAMO (37 m), before noise differences. 2,063 frames are kept, 175 of them for practice. The rule and these counts go into the pre-registration.
+- **Radio.** Image limits stay empty without a CASDA login. The catalogue route is a separate, weaker method with its own gate; only snapshot 7 (SB51199) has a usable single-observation catalogue.
