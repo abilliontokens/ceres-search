@@ -303,13 +303,16 @@ def default_ring(r_km: float, size: dict) -> tuple[float, float]:
 def compare(c: dict, lat: float, lon: float, r_km: float, ring: tuple[float, float] | None,
             rng: np.random.Generator, detail: bool = True) -> dict:
     """Spot against ring in one loaded cube; 'status' is 'ok' or the reason it could not be measured."""
+    # Random spots, and so the flag limits, cover radii up to three line steps with the default ring only.
+    calibrated = ring is None and r_km <= 3 * max(c["size"]["line_step_m"], c["size"]["sample_step_m"]) / 1000
     ring = ring or default_ring(r_km, c["size"])
     dlon = (c["lon"] - lon + 180.0) % 360.0 - 180.0
     xy = np.stack([R_KM * np.radians(dlon) * np.cos(np.radians(lat)), R_KM * np.radians(c["lat"] - lat)], 1)
     d = np.hypot(*xy.T)
     pix = c["size"]["sample_step_m"] / 1000
     spot = np.flatnonzero(d <= r_km)
-    base = {"product": c["product"], "phase": c["phase"], "ring_km": [round(ring[0], 3), round(ring[1], 3)]}
+    base = {"product": c["product"], "phase": c["phase"], "ring_km": [round(ring[0], 3), round(ring[1], 3)],
+            "flag_calibrated": bool(calibrated)}
     note = None
     if spot.size == 0:
         k = int(np.argmin(d))
@@ -528,8 +531,24 @@ def flags(rec: dict, ref: dict) -> dict:
                  "limits_99.9": {"abs_z_level": lim_level, "shape_rms_z": lim_shape, "masked_fraction_spot": lim_masked,
                                  "random_spots": cls["spots"]}}
     out["flag"] = out["flag_level"] or out["flag_shape"] or out["flag_masked"]
+    notes = []
     if cls["few_spots"]:
-        out["flag_note"] = f"threshold from only {cls['spots']} random spots"
+        notes.append(f"threshold from only {cls['spots']} random spots")
+    if not rec["flag_calibrated"]:
+        notes.append("limits extrapolated: random spots used the default ring and radii up to three line steps")
+    if notes:
+        out["flag_note"] = "; ".join(notes)
+    return out
+
+
+def false_flag_rate(df: pd.DataFrame, th: dict) -> dict:
+    """Share of the random spots, per phase, that any of the three flag tests picks out in one cube."""
+    out = {}
+    for phase, s in df.groupby("phase"):
+        limit = lambda k: s["size_class"].map({c: v[k]["99.9"] for c, v in th[phase]["by_size_class"].items()})  # noqa: E731, B023
+        hit = ((s["z_level"].abs() > limit("abs_z_level")) | (s["shape_rms_z"] > limit("shape_rms_z"))
+               | (s["masked_fraction_spot"] > limit("masked_fraction_spot")))
+        out[phase] = {"spots": len(s), "cubes": int(s["product"].nunique()), "any_flag_per_cube": float(hit.mean())}
     return out
 
 
@@ -675,6 +694,7 @@ def practice(n_spots: int) -> dict:
                                                 ["status"].value_counts().items()}}
                            for p in sorted(df["phase"].unique())}
     out["thresholds"] = thresholds(ok)
+    out["false_flag_rate"] = false_flag_rate(ok, out["thresholds"])
     print("Haulani test", flush=True)
     out["haulani_test"], out["thermal_share_median"] = haulani_test(rows, out, sun)
     out["pixel_size_by_phase"] = pixel_sizes(rows)

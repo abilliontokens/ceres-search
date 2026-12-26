@@ -102,10 +102,20 @@ def test_flags_use_the_matching_phase_and_size_class():
         "spots": 2000, "few_spots": False, "abs_z_level": {"99.9": 4.0}, "shape_rms_z": {"99.9": 2.0},
         "masked_fraction_spot": {"99.9": 0.05}}}}}}
     rec = {"phase": "LAMO", "size_class": "4-7", "z_level": -5.0, "shape_rms_z": 1.0, "dT_K": -10.0,
-           "masked_fraction_spot": 0.01, "band_depth": {"3.95": {"diff": 0.01}}}
+           "masked_fraction_spot": 0.01, "flag_calibrated": True, "band_depth": {"3.95": {"diff": 0.01}}}
     out = sp.flags(rec, ref)
     assert out["flag"] and out["flag_level"] and not out["flag_shape"] and not out["flag_masked"]
     assert out["band_depth"]["3.95"]["diff_minus_temperature_trend"] == pytest.approx(0.03)
     masked = sp.flags(rec | {"z_level": 0.0, "masked_fraction_spot": 0.2}, ref)
     assert masked["flag"] and masked["flag_masked"] and not masked["flag_level"]
+    assert "flag_note" not in out
+    assert "extrapolated" in sp.flags(rec | {"flag_calibrated": False}, ref)["flag_note"]
     assert sp.flags(rec | {"size_class": "64+"}, ref)["flag"] is None
+
+
+def test_custom_ring_or_large_radius_is_marked_uncalibrated():
+    c = synthetic_cube()
+    run = lambda r, ring: sp.compare(c, 10.0, 20.0, r, ring, np.random.default_rng(0))  # noqa: E731
+    assert run(0.2, None)["flag_calibrated"]
+    assert not run(0.2, (1.0, 2.5))["flag_calibrated"]
+    assert not run(0.5, None)["flag_calibrated"]
