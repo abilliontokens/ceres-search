@@ -89,9 +89,9 @@ def edge_arcmin(region: str, ra0: float, dec0: float, ra: float, dec: float) -> 
 
 
 def header_times(ql: pd.DataFrame, ephs: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Windows for images CADC gives no time bounds (most are epoch 4.1): start from the image header's
-    DATE-OBS, length the epoch's 95th percentile. Only images a body passes within 1 degree of during
-    the epoch (plus 30 days) are opened, and only their header is read, from a cutout at the image centre."""
+    """Windows for images CADC gives no time bounds (most are epoch 4.1), from the image header's DATE-OBS
+    and DATE-END (else the epoch's 95th-percentile length). Only images a body passes within 1 degree of
+    during the epoch (plus 30 days) are opened, and only their header is read, from a cutout at the image centre."""
     timed = ql[ql.t_min.notna()]
     length = (timed.t_max - timed.t_min).groupby(timed.epoch).quantile(0.95)
     span = timed.groupby("epoch").agg(lo=("t_min", "min"), hi=("t_max", "max"))
@@ -110,8 +110,12 @@ def header_times(ql: pd.DataFrame, ephs: dict[str, pd.DataFrame]) -> pd.DataFram
         image = cutout(uri, ql.at[i, "s_ra"], ql.at[i, "s_dec"], 0.002) if uri else None
         if image and image[0].get("DATE-OBS"):
             ql.at[i, "t_min"] = Time(image[0]["DATE-OBS"], format="isot", scale="utc").mjd
-            ql.at[i, "t_max"] = ql.at[i, "t_min"] + length[ql.at[i, "epoch"]]
-            ql.at[i, "time_source"] = "header DATE-OBS + epoch 95th-percentile length"
+            if image[0].get("DATE-END"):
+                ql.at[i, "t_max"] = Time(image[0]["DATE-END"], format="isot", scale="utc").mjd
+                ql.at[i, "time_source"] = "header DATE-OBS to DATE-END"
+            else:
+                ql.at[i, "t_max"] = ql.at[i, "t_min"] + length[ql.at[i, "epoch"]]
+                ql.at[i, "time_source"] = "header DATE-OBS + epoch 95th-percentile length"
     print(f"{len(untimed)} images without CADC time bounds; {len(pick)} near a body; "
           f"{int(ql.time_source.str.startswith('header').sum())} timed from their headers")
     return ql
@@ -253,7 +257,7 @@ def expected_peak_mjy(row, beam_arcsec: float, t_b: float = 200.0) -> float:
 
 
 def vlass_measure(open_main: bool) -> None:
-    snaps = pd.read_csv(VLASS_SNAPSHOTS)
+    snaps = pd.read_csv(VLASS_SNAPSHOTS, dtype={"epoch": str})
     snaps = snaps[snaps.independent]
     if not open_main:
         snaps = snaps[snaps.target != "Ceres"]
@@ -262,10 +266,14 @@ def vlass_measure(open_main: bool) -> None:
     seen = {(r["target"], r["obs_id"]) for r in rows}
     todo = snaps[[(r.target, r.obs_id) not in seen for r in snaps.itertuples()]]
     refs = {}
+    tile = lambda obs_id: obs_id.split(".")[2]
     for r in todo.itertuples():
-        hit = ql[(ql.epoch != r.epoch) & (sep_deg(ql.s_ra, ql.s_dec, r.tra, r.tdec) <= 1.0)]
+        # other images of the position, except those sharing the snapshot's data (same epoch and tile,
+        # or an overlapping time window); one per epoch and tile
+        hit = ql[(sep_deg(ql.s_ra, ql.s_dec, r.tra, r.tdec) <= 1.0) & ~((ql.epoch == r.epoch) & (ql.tile == tile(r.obs_id)))
+                 & ~((ql.t_min <= r.t_max) & (ql.t_max >= r.t_min))]
         hit = hit[[edge_arcmin(h.s_region, h.s_ra, h.s_dec, r.tra, r.tdec) > 0 for h in hit.itertuples()]]
-        refs[r.obs_id, r.target] = hit.sort_values("t_min").drop_duplicates("epoch")
+        refs[r.obs_id, r.target] = hit.sort_values("t_min").drop_duplicates(["epoch", "tile"])
     uris = artifacts(sorted(set(todo.obs_publisher_did) | {d for h in refs.values() for d in h.obs_publisher_did}))
     rng = np.random.default_rng(SEED)
     for r in todo.itertuples():
@@ -396,6 +404,10 @@ def main() -> int:
     ap.add_argument("--open-main", action="store_true")
     ap.add_argument("--table", help="RACS-mid_time_domain_components.fits from CSIRO DAP collection 60982")
     args = ap.parse_args()
+    import warnings
+    from astropy.wcs import FITSFixedWarning
+
+    warnings.simplefilter("ignore", FITSFixedWarning)
     if args.mode == "vlass-search":
         vlass_search()
     elif args.mode == "vlass-measure":
