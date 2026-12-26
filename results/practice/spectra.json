@@ -7105,6 +7105,7 @@
       50.0,
       100.0
      ],
+     "flag_calibrated": false,
      "status": "ok",
      "spot_px": 906,
      "ring_px": 7122,
@@ -9380,7 +9381,8 @@
       "masked_fraction_spot": 0.007901205964717394,
       "random_spots": 1164
      },
-     "flag": true
+     "flag": true,
+     "flag_note": "limits extrapolated: random spots used the default ring and radii up to three line steps"
     },
     {
      "product": "VIR_IR_1B_1_514532076_1",
@@ -9389,6 +9391,7 @@
       50.0,
       100.0
      ],
+     "flag_calibrated": false,
      "status": "ok",
      "spot_px": 225,
      "ring_px": 4303,
@@ -11655,7 +11658,8 @@
       "masked_fraction_spot": 0.0378732197971783,
       "random_spots": 2688
      },
-     "flag": true
+     "flag": true,
+     "flag_note": "limits extrapolated: random spots used the default ring and radii up to three line steps"
     }
    ],
    "cubes_skipped": {
@@ -11813,6 +11817,7 @@
       25.0,
       45.0
      ],
+     "flag_calibrated": false,
      "status": "ok",
      "spot_px": 244,
      "ring_px": 4749,
@@ -14065,7 +14070,8 @@
       "masked_fraction_spot": 0.007901205964717394,
       "random_spots": 1164
      },
-     "flag": true
+     "flag": true,
+     "flag_note": "limits extrapolated: random spots used the default ring and radii up to three line steps"
     },
     {
      "product": "VIR_IR_1B_1_514531712_1",
@@ -14074,6 +14080,7 @@
       25.0,
       45.0
      ],
+     "flag_calibrated": false,
      "status": "ok",
      "spot_px": 1037,
      "ring_px": 4533,
@@ -16442,7 +16449,8 @@
       "masked_fraction_spot": 0.0378732197971783,
       "random_spots": 2688
      },
-     "flag": true
+     "flag": true,
+     "flag_note": "limits extrapolated: random spots used the default ring and radii up to three line steps"
     },
     {
      "product": "VIR_IR_1B_1_516263477_1",
@@ -16451,6 +16459,7 @@
       25.0,
       45.0
      ],
+     "flag_calibrated": false,
      "status": "ok",
      "spot_px": 614,
      "ring_px": 2478,
@@ -16624,7 +16633,8 @@
       "masked_fraction_spot": 0.0378732197971783,
       "random_spots": 2688
      },
-     "flag": true
+     "flag": true,
+     "flag_note": "limits extrapolated: random spots used the default ring and radii up to three line steps"
     }
    ],
    "cubes_skipped": {
@@ -16699,6 +16709,23 @@
     118.93107643147495
    ],
    "smallest_spot": "about one pixel, 52 m across (from the index); line spacing not measured, no practice cubes in this phase"
+  }
+ },
+ "false_flag_rate": {
+  "HAMO": {
+   "spots": 11980,
+   "cubes": 19,
+   "any_flag_per_cube": 0.004173622704507512
+  },
+  "LAMO": {
+   "spots": 11920,
+   "cubes": 35,
+   "any_flag_per_cube": 0.003355704697986577
+  },
+  "XMO6": {
+   "spots": 11898,
+   "cubes": 2,
+   "any_flag_per_cube": 0.0036140527819801646
   }
  }
 }
