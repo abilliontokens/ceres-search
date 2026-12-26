@@ -72,6 +72,7 @@ def test_ceres_image_limit_needs_the_planet_gate(tmp_path, monkeypatch, planet_f
         rows.append({"target": target, "sbid": i + 1, "field": "VAST_0000+00", "freq_mhz": 887.5,
                      "bandwidth_mhz": 288.0, "mid_utc": "2024-01-01", "ra": ra, "dec": 0.0, "ra_start": ra,
                      "dec_start": 0.0, "ra_end": ra, "dec_end": 0.0, "delta_au": 2.0, "motion_arcsec": 0.0,
+                     "s_ra": ra, "s_dec": 0.0, "sep_deg": 0.05,
                      "access_url": f"{ra} 0.0 {flux}", "obs_publisher_did": "x"})
     pd.DataFrame(rows).to_csv(tmp_path / "snaps.csv", index=False)
     pd.DataFrame(columns=["target", "sbid", "field"]).to_csv(tmp_path / "placebos.csv", index=False)
