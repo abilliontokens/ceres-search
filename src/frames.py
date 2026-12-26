@@ -87,13 +87,16 @@ def sun_angle(lat, lon, sun_lat, sun_lon):
     return np.degrees(np.arccos(np.clip(c, -1, 1)))
 
 
-def select_night(min_inc: float = 100.0, max_emi: float = 80.0) -> pd.DataFrame:
-    """Frames whose footprint corners or centre lie beyond the terminator by the sphere model."""
+def select_night(min_inc: float = 100.0, max_emi: float = 80.0, max_m_px: float = 1000.0) -> pd.DataFrame:
+    """Frames whose footprint corners or centre lie beyond the terminator by the sphere model.
+
+    Approach (1.3 km/px and coarser) and XMO4 (4 km/px) frames are left out: a pixel there holds
+    more than a hundred times the area of a LAMO pixel."""
     df = index()
     inc = np.stack([sun_angle(df[a], df[b], df["sun_lat"], df["sun_lon"]) for a, b in
                     (("lat_c", "lon_c"), ("lat_min", "lon_w"), ("lat_min", "lon_e"), ("lat_max", "lon_w"),
                      ("lat_max", "lon_e"))])
-    sel = (np.nanmax(np.where(np.isfinite(inc), inc, -1), axis=0) > min_inc) & (df["emi"] < max_emi)
+    sel = (np.nanmax(np.where(np.isfinite(inc), inc, -1), axis=0) > min_inc) & (df["emi"] < max_emi) & (df["m_px"] <= max_m_px)
     out = df[sel].drop_duplicates("product").reset_index(drop=True)
     main = overlaps(out, AREAS["ahuna"])
     if (box := occator_box()) is not None:
