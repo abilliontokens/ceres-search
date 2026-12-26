@@ -1,0 +1,370 @@
+# Pre-registration: Ceres search (Plan 26, main target Ahuna Mons)
+
+**Draft 0.9, written 2026-12-26, not yet frozen.** The freeze is the commit tagged `prereg-freeze-v1` (plan Phase 4). Until then this file may change; after it, every change is a dated amendment in section 15.
+
+This draft states the parameters as the code has them at commit `e2f505c` (plus the C1 validation result reported by the Claims agent), not as the plan wrote them. Where the two differ and an agent report or the lab notebook explains why, the difference is listed in section 12. Where no report explains it, it is listed under "Open before freeze" directly below. Plan: `D:/ET Plans/Plan-26-Ceres.md`. History: `docs/lab_notebook.md`, `docs/facts.md`.
+
+## Open before freeze
+
+Each item needs a decision, a result or a report before the tag. File and line refer to commit `e2f505c`.
+
+1. **Haulani co-registration gate has no recorded result.** The plan gate is ≥ 90% of Haulani frames within 1 px. Projection (`cs-isish`) is still running and `results/practice/stack_register_haulani.json` does not exist. `src/stack.py:614-627` writes it. The rejection limit for large shifts, 12 grid px (`src/isis_map.py:35`, used at `:157`), is not in the plan or any report.
+2. **Frame-stack parameters not in the plan and not yet reported** (the Stack agent has not delivered its report). Each needs either a report or a decision:
+   - frames are reduced by block means before change, glint and colour work: HAMO and XMO2 by 4, XMO6 by 2, LAMO, XMO1 and XMO7 by 1 (`src/stack.py:41-42`); every "px" in the change and glint rules is a reduced pixel;
+   - change pairs: at most 3 later frames per earlier frame, the closest in geometry (`src/stack.py:48`, `:287`), and only pairs with the same reduction factor (`:288`);
+   - change normalisation uses a robust 2nd-order polynomial in the pair's mean local incidence, local emission and phase, plus the linear differences of those three angles (`src/stack.py:219-244`); the plan says incidence, emission and phase of the later frame;
+   - only the 50 strongest blobs of a pair get the third-frame check (`src/stack.py:276-278`); confirmation is a mean z ≥ 3 with the same sign over the 5 × 5 reduced px at the blob in a third frame of the same factor, ≥ 30 days after the earlier frame and within the geometry limits (`:51`, `:247-263`);
+   - glints: one β per 256 × 256 reduced-px block, chosen from 0 to 0.04 per degree in 17 steps (`src/stack.py:55-56`, `:327-330`); a block needs ≥ 5 frames (`:310`, `:432`); the per-pixel noise has a floor at the block's median relative noise (`:331-337`, commit `56615a7`); blobs larger than 16 px are dropped (`:53`, `:343`); at most the 100 strongest excesses per frame get the raw-frame check (`:442-443`);
+   - colour thresholds for the Ahuna box come from `results/practice/stack_colour_thresholds.json`, which does not exist yet (`src/stack.py:669-675`), so Haulani colour must run first.
+3. **Frame-stack tools on the Occator target.** Plan 3.7 names the Occator target for change, glint and colour; plan 5C lists only C3 and the detectors. The CLI accepts `--area occator` (`src/stack.py:739`). Decide whether 5C runs them.
+4. **Detector runs inside the Ahuna box.** The box does not depend on the detectors (all 784 tiles are reviewed), but `sheets.py review --area ahuna` reads `results/fakes/structures_recall_ahuna.csv` (`src/sheets.py:185`), which needs `build-bank --bank regional`, `score --area ahuna` and `inject --area ahuna` first. Decide whether these run (as description only) or the dependency is removed.
+5. **Fake sizes in the Ahuna-box sheets.** The code picks, per type, the smallest size with ≥ 90% detector recall at ±30%, else the largest size (`src/sheets.py:93-103`): with detector recall near zero this gives the largest size of each type (block 16, pad 12, road 150, grid 5 × 5, L 12). Detector recall has no meaning in a fully reviewed box. Practice reviewer recall was measured on all sizes with long side ≥ 8 px at ±30%. Decide the sizes, since the 95% limit is stated at those sizes.
+6. **Occator target review.** The code reviews the top 100 per detector, 50 random, 30 fakes and the square's tile (`src/sheets.py:190`, `src/run_structures.py:48`). The detectors failed their gate. Decide: keep the detector picks (as for a ranking only), or review all 400 Occator DLR tiles like the Ahuna box.
+7. **Candidate and tier code does not exist.** `src/candidates.py` is being written (Candidates agent). The both-reviewers rule is not in code; `src/sheets.py:277-278` still counts "artificial-looking or unclear by either reviewer". The matching radius for repeated lights, glints and heat at the same ground point is not set (AuditPower agent). The Tier B phrase "reviewers still disagree" needs new wording under the both-agree rule (a tile flagged by one reviewer is no longer a candidate).
+8. **The two main reviewers and the adjudicator.** The lab notebook requires two different AI models for the main review. The models are not named anywhere.
+9. **Which DTM gives the C1 verdict.** `c1` defaults to the DLR Ahuna DTM (`src/claims.py:1063-1065`, `:1179`); the plan (Phase 8) runs Ahuna on both DTMs and does not say which decides if they disagree.
+10. **C2 controls exclude craters within 40 km of Ahuna** (`src/claims.py:748-753`). This is in the Claims agent's assignment but not in the plan or any report. Write down the reason (keeping Ahuna closed during practice) or remove it.
+11. **C2 D2 percentiles of Ahuna's and Crater B's tiles** (plan Phase 8) are not computed by `claims.py c2` (`src/claims.py:1072-1100`). Decide whether they are computed against the 6,170 practice tiles as C3 is, or dropped.
+12. **Radio image-route planet gate is not coded.** `radio.py measure` measures every control snapshot (`src/radio.py:497-532`) but nothing selects the 2 Saturn and 2 Mars snapshots with the largest predicted disk S/N or tests ≥ 10σ in ≥ 3 of 4. The plan caps the asteroid placebos at 20 snapshots; the code measures all 41.
+13. **End-to-end dry run (plan Verification) has not been run.** As written it injects 12 px blocks into Haulani tiles and runs them through the detectors, which find 2.5% of them, so it would fail at the detector step. Decide the dry run for the Ahuna-box route (fakes straight into sheets, both reviewers, candidates.py).
+14. **Ahuna two-panel sheets use clear-filter frames only** (`src/sheets.py:149`); the plan does not restrict the filter. They have only been tried with 138 m/px Haulani frames (Structures report); AuditShape is testing them.
+15. **Lamp radiance uses the ISIS pixel resolution squared as the face-on area** (`src/lights.py:161-164`), with no explicit cos(emission) as in the plan formula. Confirm that ISIS's pixel resolution is the face-on size (AuditPower is checking units).
+16. **Main heat run includes the 111 practice cubes** (`src/vir_heat.py:165-170`), while the main lights run excludes the 175 practice frames (`src/lights.py:300-302`). Decide one rule.
+17. **Occator closed area differs by module.** Tiles use the crater box lat 15 to 25, lon 235 to 245 (`src/tiles.py:35`); frames, lights and heat practice use a 1° box around the square (`src/frames.py:71-77`, `src/lights.py:195-201`). Practice lights and heat could therefore include Occator crater outside the 1° box. Record this or align the boxes.
+18. **Audits in progress.** AuditShape (geometry, projection, stack, claims, tiles, fakes, sheets, frames) and AuditPower (lights, heat, gamma) may change code or practice numbers. Their findings go into this file before the tag.
+
+## 1. Questions
+
+- **Q1.** Is there an artificial-looking structure on Ceres? After the detector gate failed (section 12, item 1) this is asked only inside the Ahuna box, where every tile is reviewed.
+- **Q2.** The same at full resolution in the Ahuna box (lat −17 to −3, lon 308 to 322 E). The Ahuna region (300 km) and the global search are not run.
+- **Q3.** Did anything appear, disappear or glint in the Ahuna box between 2015 and 2018?
+- **Q4.** Three claims: is Ahuna Mons a pyramid (C1); is it an inverted copy of Crater B (C2); is the Occator "square" a geometric outlier (C3)?
+- **Q5.** Is there a light on the night side, a hot spot in daylight or a gamma-ray point source?
+- **Q6.** Was Ceres transmitting during a RACS or VAST snapshot?
+
+## 2. What was seen before the freeze
+
+- **The Occator square was looked at.** The owner asked for the blurred parts of PIA21925 to be repaired. Seen: the square in PIA21925, in the 32 m DLR mosaic, and in three close-up frames, among them FC21B0095309 (2018-07-06, 5.4 m/px) and FC21B0096166 (2018-07-13, 7.7 m/px). The four-sided bright patch is present in both of those frames; the bright strip along its lower side in the published figure lies on a 35 m fill strip and is absent from both. The two frames have nearly the same Sun angle. Its position and size (20.0788 N, 242.0421 E, about 470 m, `docs/occator_square.csv`) were measured from this. The C3 rules were already in the plan and were not changed because of it, except where section 12 says so. No C3 number has been computed. Because the square's appearance is known, C3 is not a blind test; its verdict rests on fixed numerical rules and a chance control.
+- **Ahuna, image level only.** The Ahuna DLR DTM was read to find the summit (−10.332, 316.055, 1.7 km from the gazetteer centre). One LAMO frame containing the summit, FC21B0052858, was projected and co-registered to the DLR mosaic for the Phase 0 gate (shift 0.9 px, correlation 0.93). Frame counts and change-pair counts for the box come from the geometry index only. The Ahuna frames are being projected and registered (`cs-isisa`); no change, glint, colour, detector or review output exists for the box.
+- **Gamma, fit quality only.** The background model was checked on the main phases LAMO (CSL) and XMO1 (CXL) by χ²/dof alone (plain model 4.3 and 45, final model 1.38 and 1.35). No positions, maps or source output were produced for them.
+- **Global tiles, image level only.** The table of all 139,074 global tiles (positions, missing fraction) was built and the polar mosaics were correlated with the equatorial one (r = 0.94 and 0.93). Scores exist only for practice tiles.
+- **Radio, metadata only.** The 11 Ceres snapshots (times, positions, distances) were found with ObsCore and Horizons. The catalogue route ran on control bodies only; SB51199's completeness was measured from other sources in that field, not at Ceres.
+- **Practice false alarms** (311 light sources, 109 heat pixels) were counted, not examined as candidates.
+
+## 3. Study areas and exclusions
+
+Coordinates are planetocentric, east-positive, 0 to 360°, Ceres sphere 470 km (`src/pds.py:21`).
+
+| Area | Definition in code | Status |
+|---|---|---|
+| Ahuna box | lat −17.0 to −3.0, lon 308.0 to 322.0 E (`src/frames.py:18`) | main target; 784 DLR tiles of 128 px at 32 m/px |
+| Ahuna region | ≤ 300 km great-circle distance from the gazetteer centre −10.4778, 316.1996, outside the box (`src/frames.py:22-24`, `src/tiles.py:50-57`) | closed; not searched (detector gate failed) |
+| Global | all tiles not in the areas above or below | not searched for structures; practice tiles used to rank C3 |
+| Occator target, tiles | crater box lat 15 to 25, lon 235 to 245 (`src/tiles.py:35`); 400 DLR tiles | review rule open (Open item 6) |
+| Occator target, frames | 1° box around the square (`src/frames.py:71-77`), ≤ 200 m/px, at most 1,000 frames, finest first | C3 frame test |
+| Crater B | database crater nearest −8.47, 315.30 (D = 19 km) | C2 |
+| Practice | section 5 | open |
+
+Closed to practice (masked or skipped): the Ahuna box, the Ahuna region and the Occator box. Tiles use the crater box; night frames, VIR pixels and cubes use the 1° square box (Open item 17). VIR practice skips every cube that touches the Ahuna box.
+
+## 4. Data used
+
+- Global LAMO clear mosaics (equatorial 35 m/px, two polar), HAMO global DTM (137 m/px), DLR LAMO DTMs and mosaics for Ahuna, Haulani, Ikapati and Occator (32 m/px), crater database (Zeilnhofer & Barlow 2020), gazetteer.
+- Framing Camera L1B frames ≤ 200 m/px: **792 in the Ahuna box** (HAMO, LAMO, XMO1, XMO2, XMO6 FC2 and FC1) and 868 in the Haulani box (HAMO, LAMO, XMO1), after removing index duplicates and repairing frames that straddle longitude 0 (`src/frames.py:38-50`). Occator: frames overlapping the 1° box, all Ceres phases.
+- Night frames: section 6.8, 2,063 frames.
+- VIR IR L1B cubes from DWNCHVIR_I1B, DWNCLVIR_I1B, DWNC6VIR_I1B, DWNC7VIR_I1B (`src/vir_heat.py:38`), about 1,538 cubes in the main run.
+- GRaND L1B BGO spectra and EPG geometry; the thermal + epithermal neutron count map.
+- RACS and VAST images and catalogues through CASDA; JPL Horizons.
+
+## 5. Practice split
+
+| Stream | Practice set | Count |
+|---|---|---|
+| Global tiles | `int(sha256("ceres-search-2026-12-26:" + tile_id), 16) % 20 == 0`, global area only (`src/frames.py:13`, `:34-35`, `src/tiles.py:60-61`) | 6,170 of 139,074 |
+| Regional tiles | DLR Haulani (lat −3 to 17, lon 0 to 20) and Ikapati (lat 22 to 44, lon 32 to 54) | Haulani 1,600 |
+| Frames | the Haulani box | 868 |
+| Night frames | `hash_mod(product, 10) == 0`, not overlapping the Ahuna box or the 1° Occator box (`src/frames.py:112`); Ahuna-region and Occator pixels masked (`src/lights.py:195-201`, `:260-261`) | 175 of 2,063 |
+| VIR cubes | cubes over the Haulani or Ikapati box, none touching the Ahuna box; closed pixels masked | 111 |
+| Gamma | the HAMO phase (CSH) | 11,126 rows |
+| C1 | synthetic shapes with noise from the Haulani DLR DTM | section 7 |
+| C2 | the 393 control craters (Ahuna and Crater B never opened) | 393 |
+| C3 | Haulani frames, a pseudo-square at 5.0 N, 11.5 E | 215 frames |
+| Reviewers | two rounds of 240 practice items each | section 7 |
+| Radio | Saturn, Mars, Vesta, Pallas, Hygiea snapshots | 18, 12, 17, 14, 10 |
+
+Every main path refuses to run without `--open-main`.
+
+## 6. Parameters as coded
+
+### 6.1 Frame mapping and registration (`src/isis_map.py`, `src/geometry.py`)
+
+- dawnfc2isis → spiceinit (web SPICE, the area's DLR DTM as shape; the HAMO global DTM when cam2map fails because the frame centre is off the regional DEM) → cam2map onto the DLR grid of the area, window = footprint box plus 0.25°.
+- Stored: radiance rounded to 12 significant bits (`save`, `:172-180`), line0, samp0, shift, residual, correlation. Angles are not stored.
+- Registration (`register`, `:105-134`): frames coarser than the grid are block-meaned by f = min(int(scale), 4); the reference is blurred by 0.5 × scale when scale > 1.2; both high-passed with σ = 8 × max(1, scale); `phase_cross_correlation` upsample 10, up to 3 iterations until the remaining shift is under 0.15 px. A frame is kept if the residual is ≤ 1 grid px and the shift ≤ 12 grid px.
+- Angles (phase, emission, incidence, local emission, local incidence) are computed per map pixel from the DLR DTM normals, the index's sub-solar point (Sun at infinity) and the index's sub-spacecraft point and distance (`src/geometry.py`). Checked against ISIS phocube (lab notebook): LAMO FC21B0052858 rms 0.73° (local incidence), 0.79° (local emission), 0.22% of pixels on the other side of the 80° mask; HAMO FC21B0042810 rms 1.58° and 1.68°.
+
+### 6.2 Tiles (`src/tiles.py`)
+
+- Global: 256 px at 35 m/px true scale, centres every 128 px; |lat| ≤ 60 from the equirectangular mosaic resampled by 1/cos(lat), |lat| > 60 from the stereographic mosaics, rotated north up. Tile ID `f"{lat:+07.3f}_{lon:07.3f}"`.
+- Regional: non-overlapping 128 px windows of the DLR mosaics (Ahuna box 28 × 28 = 784).
+- Sun azimuth per tile: best correlation of the high-passed tile (64 × 64, high-pass σ 8) with Lambert hillshades of the DTM, azimuth 0 to 350 in 10° steps. Sun elevation: 90 − median LAMO clear-frame incidence at the tile's latitude, clipped to 10 to 45° (`mosaic_sun_el`, `:260-264`). Correlation < 0.2: circular median azimuth and median elevation of the 8 nearest good tiles.
+
+### 6.3 Detectors (`src/detect.py`, `src/run_structures.py`)
+
+The detectors failed their gate (section 7). They are kept only for the C3 D2 percentile and, if Open item 4 says so, as description in the Ahuna box. As coded:
+- **D1:** DINOv2-small (`facebook/dinov2-small`), tile resized to 224, 1 to 99% stretch, ImageNet normalisation; 256 patch tokens → PCA to 64 dimensions fitted on 512 tiles spread over the bank sample; FAISS IVFFlat, nlist = min(4096, patches/40), nprobe 16, k = 32; patch score = mean distance to the 5 nearest bank patches more than 20 km away among the 32, or the 32nd distance if none is; tile score = max patch score. Main global bank: patches from 20,000 random global tiles, kept with probability 2,000,000 / total; regional bank: the same tiles cut into four 128 px subtiles. Random state 26.
+- **D2:** Canny σ 1.5, quantile thresholds 0.80 / 0.95; probabilistic Hough threshold 10, line_length 6, line_gap 1, rng 0; only the 300 longest segments; seam filter for segments ≥ 60 px (side means differ by > 5% with along-line std < 1%); right-angle pairs: ends ≤ 2 px apart, 90 ± 4°; parallel pairs: ≤ 3°, gap 2 to 12 px, overlap ≥ 50%, both ≥ 8 px; pairs with one segment within ±10° of the Sun azimuth and the other within ±10° of perpendicular are skipped. Score = (n_right + n_parallel) / sqrt(1 + n_segments).
+- **D3:** scale-normalised LoG at σ 1, 1.5, 2, 3 px; z = (response − median) / (1.4826 × MAD) over valid, non-flat pixels (5 × 5 max ≠ min); score = max |z|; 0 if fewer than 100 valid pixels.
+- **z-scores:** per 10° latitude band, median and 1.4826 × MAD of the area's own real tiles (all tiles if the band has < 20). Review cut: the z of the Nth-ranked real tile.
+
+### 6.4 Fakes (`src/fakes.py`)
+
+Random position in the central half, random rotation, both from sha256(tile_id | combination). Shape pixels set to local median (48 px box) × (1 + contrast); glints × factor. Shadow: footprint swept away from the Sun by h / tan(max(elevation, 10°)), ground × 0.25. Blur: Gaussian σ 0.6 px. Missing pixels stay missing.
+
+| Type | Sizes (px) | Contrast | Height |
+|---|---|---|---|
+| Block, aspect 1:1 and 2:1 | 2, 3, 4, 6, 8, 12, 16 | ±15, ±30, ±50% | 0.5 × long side × pixel size |
+| Pad | diameter 3, 5, 8, 12 | ±30, ±50% | none |
+| Road | width 1, 2; length 20, 60, 150 | ±15, ±30% | none |
+| Grid | 3 × 3 and 5 × 5 blocks of 2 px, spacing 4 | ±30, ±50% | 35 m |
+| L-shape | arms 6, 12, width 2 | ±30% | 35 m |
+| Glint | 1 | 3×, 10× | none |
+
+Injection draws fresh base tiles (missing fraction < 10%) for each combination; per combination 20 practice, 10 Haulani or Ikapati, 20 Ahuna, 20 Occator tiles (`src/run_structures.py:49-50`).
+
+### 6.5 Review (`src/sheets.py`, `docs/review_rubric.md` version 2)
+
+- Sheets: 16 tiles as 4 × 4 panels of 256 px (Ahuna box: 8 tiles, two panels each: DLR mosaic and the clear-filter frame ≤ 40 m/px covering ≥ 90% of the tile with the largest Sun-azimuth difference from the mosaic). 1 to 99% stretch, north up, 1 km bar, random 6-character ID from an alphabet without 0, O, 1, I, no scores. Each sheet also as four enlarged quarters. Shuffled with `secrets`; the key goes to `data/review_keys/`, never next to the sheets.
+- Rubric version 2: one sheet at a time; `artificial-looking` needs a describable shape ≥ 3 original pixels across of one of four kinds (straight sides meeting at corners; a regular pattern; an even-shaded disk or patch with a clean edge that ignores the light; a straight line of constant width across different ground). Classes and confidence 1 to 3 as in the rubric.
+- Merge: a reviewer is rejected if any printed ID is missing, repeated or not on the sheets after repair of unambiguous single slips, or if more than 2% of IDs needed repair.
+- Main review: two reviewers on **different AI models** (Open item 8), each seeing only the sheets and the rubric. A third reviewer adjudicates.
+- **Candidate rule: both reviewers label the tile `artificial-looking`.** Tiles flagged by only one reviewer, or `unclear`, are listed in the cut-flow and are not candidates.
+
+### 6.6 Frame stacks (`src/stack.py`)
+
+As coded; Open item 2 lists what still needs a report.
+- **Change:** clear filter; registration residual ≤ 0.5 grid px; pairs ≥ 30 days apart, |Δ incidence|, |Δ emission|, |Δ phase| ≤ 10°, resolution ratio ≤ 1.3; local incidence > 80° masked; log ratio normalised by the robust polynomial of Open item 2 (4 rounds of 3σ clipping); blobs with |z| ≥ 6 covering ≥ 4 reduced px; third-frame confirmation as in Open item 2. Status per blob: confirmed, refuted, no third frame, not checked.
+- **Glints:** clear filter; per pixel amplitude × Lommel-Seeliger (μ0 / (μ + μ0)) × exp(−β × phase), amplitude by median; local incidence ≤ 80°, μ > 0.1, ≥ 5 valid frames; excess z ≥ 8; then the point-source rule of 6.8 at the brightest raw-frame pixel within 2 px of the ground point (located with campt on the regional DTM, the registration shift undone).
+- **Colour:** sets XMO1, XMO6, HAMO; per-filter median images of F2, F4 to F8 divided by F3; log ratios; Mahalanobis distance from the median with covariance from values clipped at 0.5 / 99.5%; threshold per set = the Haulani 99.99th percentile; clusters ≥ 4 reduced px.
+- **Height from shadow:** h = L × s × tan(e); a 3-D object needs every height within 30% of the median of ≥ 2 heights.
+- **Sensitivity:** planted squares of 2, 3, 4, 6, 8, 12 px at −30, −15, +15, +30, +50% into up to 8 pairs per factor; glints of 1.5, 2, 3, 10 × local level (σ 0.6 px) into stacks and raw frames.
+
+### 6.7 Claims
+
+Section 11 gives C1 to C3 in full.
+
+### 6.8 Night lights (`src/lights.py`)
+
+- **Frames** (`src/frames.py:98-113`): sphere-model incidence > 100° at the centre or any footprint corner, centre emission < 80°, ≤ 1,000 m/px. 2,063 frames; 175 practice; the main run uses the other 1,888.
+- **Geometry:** dawnfc2isis, spiceinit (web, ellipsoid), phocube per pixel (emission, incidence, latitude, longitude, pixel resolution).
+- **Night mask:** incidence > 100°, emission < 80°, ≥ 20 px from the limb; a frame needs ≥ 200 night pixels.
+- **Noise:** σ = 1.4826 × MAD over the mask of (image − 9 × 9 median).
+- **Source, smear under 2 px:** 3 × 3 local maximum ≥ 5σ above the 9 × 9 median; circular Gaussian fit on 7 × 7 with FWHM 0.8 to 3.0 px; centre ≤ 70% of the 3 × 3 sum; flux = 3 × 3 sum / 0.975.
+- **Smear:** computed when exposure × 0.35 km/s / pixel size ≥ 2 px: the pointing is re-evaluated round(exposure) s later (at least 1 s) and a mid-frame ground point is located again; smear = displacement scaled to the exposure. If ≥ 2 px: matched filter with the PSF drawn along the track, z ≥ 5 and a 5 × 5 local maximum, and light along the whole track (mean > 0; each of 4 parts, or 2 if shorter than 4 px, > 0.3 × mean; mean without the 2 brightest samples > 0.4 × mean; lines 3 px to either side < 0.5 × mean). One smear vector per frame.
+- **Hot pixels:** detector positions ≥ 5σ in ≥ 3 practice frames, per camera (FC1 1, FC2 71); sources within 1 px are dropped. The main run uses the practice hot-pixel map.
+- **Power:** P = flux / L(1 W), with L = P / (2π) / pixel resolution² / filter width in nm; widths F1 371, F2 43, F3 44, F4 45, F5 86, F6 36, F7 42, F8 40 nm. PSF: pixel-integrated Gaussian σ 0.6 px.
+- **Fakes:** 1, 3, 10, 30, 100, 300, 1,000, 3,000, 10,000 W into 2π sr; 10 per power per practice frame, 1 per power per main frame, at random night pixels at least 4 px inside the mask; found if a source is detected within 3 px in a crop of half-width 15 px plus half the smear. Recall is reported by filter, resolution class (< 50, 50 to 150, 150 to 400, > 400 m/px), exposure and smear.
+
+### 6.9 Heat (`src/vir_heat.py`)
+
+- Geometry: dawnvir2isis, spiceinit with local Dawn kernels fetched as needed and the HAMO DTM as shape, phocube (emission, local incidence, latitude, longitude, pixel resolution).
+- Radiance: median of the bands 4.90 to 5.00 µm (more than half valid); brightness temperature for emissivity 0.9 by inverting the band-averaged Planck function.
+- Usable pixels: radiance > 0, local incidence ≤ 70°; a cube needs ≥ 200.
+- Per cube: T_b = a + b × cos(local incidence)^(1/4), 5 rounds of 3σ clipping; ΔT = residual.
+- Thresholds fixed from practice: **17.08 K** (99.99th percentile) and **20.56 K** (99.999th). Flag: ≥ 2 touching pixels (8-connected) above 17.08 K, or one above 20.56 K.
+- Fakes: added radiance = f × 0.9 × (B(T_hot) − B(T_b)) for T_hot 300, 400, 600, 1,000 K and f = 10⁻⁶ to 10⁻¹ in half-decade steps, placed in every usable pixel in turn; found by the same flag rule against the neighbours. Hot area = f × median pixel area (resolution² / cos(emission)).
+- Reflected sunlight near 5 µm is estimated from 1.9 to 2.1 µm (practice median 10%, worst cube 16%) and not subtracted.
+- Ahuna box: median ΔT per 1/16° cell.
+
+### 6.10 Gamma (`src/gamma.py`)
+
+- Counts in L1B channels 56 to 303 (0.5 to 2.7 MeV at 8.9 keV per channel) per BGOC row, joined to EPG on SCLK.
+- Row cuts: live time missing or < 0.75 × the phase median; triples rate ≤ 0; instrument not configured; triples more than 6 robust σ from the 1-day running median.
+- Model: counts ~ Poisson(live × (exp(Xβ) + a × m_s(t))). X: constant; solid angle of Ceres from DIST; triples rate / median − 1 (inside the exponential); spherical harmonics of degree 1 to 4 of the sub-spacecraft point; a quadratic in the direction to Ceres in the instrument frame (u, v, w − 1, u², v², uv, uw, vw); a linear time term with hinges every 2 days; a level for each non-majority instrument setting.
+- Template: m_s = (385 km / range to point s)² while s is above the spacecraft's horizon, else 0; a in counts/s at 385 km overhead, a ≥ 0.
+- Scan: 2° cell-centred grid, score statistic TS = U² / I (background profiled), U > 0. Threshold: 99th percentile of the maximum TS over 200 shuffles that roll counts and instrument terms against the geometry by ≥ 1 day (seed 20261226). Main: LAMO (CSL) and XMO1 (CXL) together, threshold recomputed on them. Candidates: peaks above threshold at least 20° apart, refitted exactly, with σ per phase.
+- Fixed test at Ahuna (gazetteer centre): exact TS ≥ 9. Neutron map at Ahuna: residual against a degree-4 fit (description only).
+- Fakes: 200 Poisson point sources at each of 1, 2, 3, 4, 5, 7, 10 × the typical σ of a, at uniformly random places.
+- No effective area exists (`docs/facts.md` (b)), so limits are in counts/s at 385 km.
+
+### 6.11 Radio (`src/radio.py`)
+
+- **Snapshots:** RACS and VAST restored Taylor-0 images (not iqr, cres, weights) whose centre is within 3.0° of the body's geocentric Horizons position at mid-observation; times from the beam00 visibilities, for RACS-low1 from the DR1 catalogue's start time plus 15 min; bandwidth from the visibilities. 11 Ceres snapshots (`results/radio_snapshots.csv`, the plan's table; SB10469 observed 04:07 to 04:22 UTC). Re-run at execution for newer VAST epochs.
+- **Image route (needs CASDA login):** full snapshot image; peak within one beam (BMAJ) of Ceres' straight-line track over the scan; rms = 1.4826 × MAD in the 2 to 6 arcmin annulus; dropped if sqrt(weight at Ceres / weight at the field centre) < 0.5. S_lim = 5 × rms; transmitter flux = S_lim − thermal, thermal = 2kT_bΩ/λ² with T_b = 180 K and Ω = π(470 km / distance)²; EIRP_lim = 4π d² × flux × B, B from the image header, else the visibility bandwidth (288 MHz low, high and VAST; 144 MHz mid). Reference epochs: every other image centred within 2.0°, 0.25° cutouts at Ceres' position. Placebo: 200 random positions at Ceres' distance from the field centre (fraction ≥ 5σ). Controls: Saturn, Mars (positive), Vesta, Pallas, Hygiea (placebo).
+- **Catalogue route (separate and weaker; outputs named `catalogue_*`, never merged with image limits):** only single-observation component tables (anonymous VAST DR1); RACS mosaic catalogues and HiPS maps are not used. Gate: every Saturn or Mars snapshot in these tables with predicted S/N ≥ 10 detected at ≥ 10σ within one beam, at least three such snapshots. Completeness per SBID from isolated point sources (1 arcmin, total/peak < 1.3) seen in at least half of the field's other epochs, within 0.35° of Ceres' distance from the field centre; limit = k90 × local rms, k90 the lowest flux/rms bin edge from which every bin with ≥ 10 sources is ≥ 90% complete; thermal flux subtracted. A component ≥ 5 × rms within one beam of the track is reported as a detection, not a limit. Only SB51199 qualifies (k90 = 6).
+
+## 7. Phase 3 gate results (practice or synthetic data)
+
+| Gate (plan) | Result | Pass |
+|---|---|---|
+| ≥ 90% of Haulani frames co-register within 1 px | not recorded yet | open |
+| Detector recall ≥ 50% for 12 px blocks at ±30% | 3.7% global practice, 2.5% Haulani (top 0.22% per detector) | **failed** |
+| Reviewers ≥ 80% of fakes ≥ 8 px, ≤ 2% of random tiles | round 1: 72.5% / 1.25% and 83.8% / 2.5%; round 2: 63.8% / 2.5% and 72.5% / 1.9% | **failed twice**; fallback applies |
+| C1 ≥ 90% of pyramids, ≤ 10% of domes | validation 97/100 and 0/100 (after tuning, section 12) | yes |
+| C2 S = 1.0 for a crater against its inverted copy | 1.00; white noise < 0.2 | yes |
+| Lights ≥ 50% recall at some power | 63% at 1 kW over all frames | yes |
+| Heat ≥ 50% recall at some area | e.g. 400 K, 90 m² in LAMO cubes | yes |
+| Gamma χ²/dof ≤ 1.5 on HAMO | 1.31 | yes |
+| Radio planets ≥ 10σ in ≥ 3 of 4 image snapshots | not tested (no CASDA login); catalogue route 5 of 5 bright Saturn snapshots at 53 to 93σ | open |
+| End-to-end dry run | not run | open |
+
+Practice reviewer rounds (all reviewers AI agents; R2 discarded for inventing 144 rows):
+
+| Round | Reviewer | Fakes ≥ 8 px found | Random real tiles flagged |
+|---|---|---|---|
+| 1 | R1 | 58/80 (72.5%) | 1/80 (1.25%) |
+| 1 | R3 | 67/80 (83.8%) | 2/80 (2.5%) |
+| 2 (rubric v2, new tiles) | R4 | 51/80 (63.8%) | 4/160 (2.5%) |
+| 2 (rubric v2, new tiles) | R5 | 58/80 (72.5%) | 3/160 (1.9%) |
+
+Both agreeing: 55/80 fakes and 0/80 real (round 1); 49/80 (61%) and 2/160 (1.3%) (round 2). Round 2 by type, both agreeing: blocks 15/16, grids 14/16, L-shapes 9/16, roads 8/16, pads 3/16. The two real tiles flagged in round 2 were a mosaic seam across a crater (−47.787, 276.298) and a cluster of small craters (−4.096, 277.808).
+
+Other practice numbers that set expectations:
+- Lights recall at 1 to 10,000 W: 0.005, 0.10, 0.16, 0.30, 0.33, 0.46, 0.63, 0.86, 0.96 (1,170 fakes per power). Finer than 50 m/px: 1.00 at 30 W; 50 to 150 m/px: 0.99 at 300 W; coarser than 400 m/px: 0.74 at 3 kW; clear filter 0.56 at 100 W; colour filters 0.02 at 100 W, 0.98 at 10 kW. 311 false sources in 120 searched frames (mean 2.6, median 0).
+- Heat, smallest area found ≥ 50% of the time (m²): LAMO 900 / 90 / 9 / 0.9 and HAMO 16,900 / 1,690 / 169 / 17 at 300 / 400 / 600 / 1,000 K; XMO6 none at 300 K, 530 / 53 / 5.3. Residual scatter 2.45 K.
+- Gamma: threshold TS 43.2 (null median 20.7); typical σ_a 0.59 counts/s; recovered 0%, 4.5%, 22%, 72%, 100% at 1.8, 2.4, 2.9, 4.1, 5.9 counts/s at 385 km.
+- C3 trial on Haulani (pseudo-square, 215 frames): a frame shows two set directions by chance 8.7% of the time; p = 0.66, not persistent.
+
+## 8. Phase 5 main runs
+
+- **5A Global:** not run (section 12, item 1). The global tile table is used only for the C3 D2 tile.
+- **5B Ahuna:** projection and registration of the 792 frames; change, glint, colour over the box; all 784 box tiles into review sheets with 75 fakes; C1 on both DTMs; C2; the 10 reference domes.
+- **5C Occator:** C3; tile review per Open item 6.
+- **5D Lights:** the 1,888 non-practice night frames in batches of 500, raw files deleted after use.
+- **5E Heat:** all IR cubes of the four volumes; Ahuna ΔT map.
+- **5F Gamma:** CSL + CXL scan, fixed test at Ahuna, neutron residual.
+- **5G Radio:** the 11 snapshots plus controls; image route only if the CASDA login exists, catalogue route for SB51199.
+
+Jobs run through `src/jobs.sh` with `nice -n 15`, at most 4 workers, OMP_NUM_THREADS=1 unless stated, waiting while MemAvailable < 8 GB. Every item is processed or listed as missing with a reason.
+
+## 9. Phase 6 sensitivity in the real data
+
+- Ahuna box structures: overall recall = reviewer recall (no detector step), measured on the 75 fakes in the box sheets (15 each of block, pad, road, grid, L-shape) with the both-agree rule. With zero Tier A finds the 95% upper limit on the number of such structures in the box is 3.0 / recall, stated for the sizes used (Open item 5).
+- Lights: 1 fake per frame per power in the main run (about 1,888 per power).
+- Heat: every usable pixel per temperature and filled fraction.
+- Gamma: 200 per amplitude, 7 amplitudes.
+- Change and glint: `stack.py sensitivity --area ahuna`.
+
+## 10. Phase 7 review budgets, candidates and tiers
+
+| Area | Tiles into sheets |
+|---|---|
+| Global | none (search stopped) |
+| Ahuna region | none (search stopped) |
+| Ahuna box | all 784 + 75 fakes |
+| Occator target | per Open item 6; code: top 100 per detector + 50 random + 30 fakes + the square's tile |
+
+A structure candidate is a tile both reviewers label `artificial-looking`. Every candidate gets: all covering frames from the index with Sun azimuth; cutouts (`stack.py cutout`); shadow heights and their 30% agreement; DTM relief; colour and VIR where present; the look-alike table (`docs/lookalikes.md`); a seam and artifact check in single frames.
+
+| Tier | Rule |
+|---|---|
+| A | Structures: artificial-looking in ≥ 2 independent frames with different Sun azimuths, heights consistent, no natural class found by both reviewers and the adjudicator, not an artifact. Lights and glints: PSF-like in ≥ 2 frames at the same ground point (radius: Open item 7). Heat: in ≥ 2 cubes from different dates. Gamma: above the global threshold and ≥ 2σ in both the LAMO and the XMO1 fit. Radio: ≥ 5σ at Ceres and < 3σ in every reference epoch. Change: confirmed in a third frame. |
+| B | The same evidence seen only once, smaller than 3 px, or still disputed (wording: Open item 7). |
+| C | Explained, with the reason recorded. |
+
+Every stream gets a cut-flow table with the number removed at each step and why, including tiles flagged by only one reviewer.
+
+## 11. Phase 8 verdict rules (`src/claims.py`)
+
+### C1, is Ahuna a pyramid
+
+- Window ±23 km around the summit, the DTM maximum within 8 km of the gazetteer centre. Base: robust plane (3σ MAD clipping) through the 13 to 20 km annulus, leaving out pixels within 12 km of Crater B. DTM block-medianed to 0.25 km (DLR 32 m: 8 px; HAMO: 2 px). Footprint: the connected area > 200 m above the base nearest the summit; fits use it widened by 2 km.
+- M1: elliptical dome z = h0 (1 − r^p)^q (free centre, semi-axis, axis ratio, angle, p, q). M2: polyhedral cone with 3 to 6 faces and an optional flat top. h0 solved in closed form. 20 random starts each; short fits from all starts, long fits from the best two. Seed 1 (domes: seed 2).
+- Score: 8 azimuthal sectors, each predicted by a refit started at the full-data optimum without it; pooled RMS. Best M2 = the fewest faces whose cross-validated RMS is within 1% of the lowest.
+- Pyramid criteria: cross-validated RMS gain 1 − CV(M2)/CV(M1) ≥ 0.20, and edge ratio ≥ 3.0, where the edge ratio is the mean |Laplacian| of the DTM smoothed with σ = 2 grid px (0.5 km) on the fitted face edges, over that on the other pixels of the fitted flank band (cone height 0.12 to 0.88, below the flat top), excluding 2 px around the edges.
+- **Matched-pyramid test, run inside `c1` and `domes`:** target roughness = the larger of the high-pass rms (Gaussian σ 2 km, masked) in the annulus and of the residual about the better model on its flank band; the Haulani noise patches are scaled to it. 50 synthetic 4- or 5-face pyramids with the fitted cone's base area, elongation, apex height and flat top are run with sharp edges, then 30 each with edge blur σ 0.125, 0.25, 0.375, 0.5, 0.75, 1.0 km until fewer than 50% are flagged (seed 731000000). Edge widths where the rate falls below 90% and 50% are reported.
+- **Verdict:** "pyramid-like" if both criteria pass; "dome-like" if they do not and ≥ 90% of the sharp matched pyramids are flagged; otherwise "inconclusive".
+- Reference domes: Lughnasa Tholus, Dalien Tholus, Wangala Tholus, Liberalia Mons, Cosecha Tholus, Kwanzaa Tholus, Aymuray Tholi, Hosil Tholus, Mikeli Tholus, Yamor Mons, on the HAMO DTM, each rescaled horizontally by its gazetteer diameter / 20 km.
+
+### C2, is Ahuna an inverted Crater B
+
+- HAMO DTM. Ahuna field: 64 × 64 over ±14 km around the summit, height above the C1 base plane. Crater field: −(height − robust plane through 0.6 D to 0.9 D) over ±14 km × D / 19 km, 64 × 64; valid only if the DTM is complete out to 0.95 D and over the whole field box.
+- S = largest Pearson r over rotations 0 to 355° in 5° steps, mirror on or off, scales 0.8, 0.9, 1.0, 1.1, 1.25, with ≥ 500 overlapping pixels.
+- Controls: database craters with 14 ≤ D ≤ 24 km, |lat| ≤ 60, more than 40 km from Ahuna and more than 5 km from Crater B; 393 of 401 valid.
+- p = (1 + controls with S ≥ S_B) / (1 + 393). **"Unusual" if p ≤ 0.05**, otherwise "not unusual".
+- Also reported, no verdict attached: S_B on the DLR DTM; the volume ratio of Ahuna to Crater B's cavity and Ahuna's percentile among the control cavities; S of Ahuna against 200 smoothed-noise fields (σ 3 px), since smoothed noise alone reaches S ≈ 0.3.
+
+### C3, is the Occator square a geometric outlier
+
+- **D2 percentile:** D2 of the global-scale tile (256 px, 35 m/px) centred nearest the square, as a z-score in its 10° band of the practice tiles, ranked among the **6,170 practice tiles** (a hashed 5% sample of Ceres). Resolution 1/6,170 (0.016 percentage points).
+- **Frame test:** the two strongest edge directions in the DLR mosaic within ±0.47 km of the square (the square's size), from the gradient-weighted direction histogram. Frames: the Occator frames of section 3, projected onto the DLR Occator grid and registered (residual ≤ 1 px, shift ≤ 12 px). A frame shows the square if it covers ≥ 80% of the box and both directions are among its strong directions within 3°. Strength = the number of showing frames whose Sun azimuths differ by ≥ 20° (greedy count).
+- **Chance control:** the identical test at 200 random spots in the Occator crater box, more than 2 km from the square and from each other, preferring spots covered by at least half of the frames. For each spot the comparison uses only the frames that cover both it and the square. p_chance = (1 + spots at least as strong) / (1 + spots); resolution 1/201.
+- "Persists": strength ≥ 3 **and** p_chance ≤ 0.05.
+- **Verdict:** "geometric outlier" if the D2 percentile ≥ 99.9 and the edges persist; otherwise "not an outlier". DTM relief along the two directions (5th to 95th percentile after a plane fit) is reported without a verdict.
+
+## 12. Changes from the plan
+
+Each item gives the change, the reason and where the evidence is.
+
+1. **The global and region automated structure search stops; no global or region structure limit will be claimed.** The detector gate failed: 3.7% recall on 6,170 global practice tiles and 2.5% on Haulani for 12 px (420 m) blocks at 30% contrast, against the required 50%. At 5% of tiles per detector the figure would be 54%, but the 0.22% cut was fixed in the plan and is not loosened. The fakes are visible; the cratered mosaic hides them from the detectors (a 12 px block raises D1 by about 2 standard deviations against a cut near 4; real tiles hold about 150 line segments, which swamp D2). The plan's wording applies: Dawn's mosaic, searched this way, does not support a measured structure limit. D2 is used only to rank the Occator square against the 6,170 practice tiles. The Ahuna box goes ahead because every tile is reviewed. (Lab notebook; Structures report; `results/practice/structures_diagnostics.json`.)
+2. **Both reviewers must agree; the two main reviewers run on different AI models.** The reviewer gate failed twice (section 7); the rubric revision did not help. As the plan says, a tile becomes a candidate only when both reviewers label it artificial-looking. Each practice round's two reviewers ran on the same model, so their errors are not independent and agreement is weaker evidence than it looks; the main review therefore uses two different models. A first practice reviewer invented 144 rows; the merge now rejects reviewers whose IDs do not match the sheets, IDs avoid 0, O, 1 and I, and the rubric asks for one sheet at a time. (Lab notebook.)
+3. **792 Ahuna frames, not 1,930.** The XMO1 and HAMO geometry indexes list every image twice (FITS and IMG), and frames straddling longitude 0 are listed as 0 to 360°. After removing both, the Ahuna box has 792 frames and Haulani 868. Night frames past the terminator at Ahuna in XMO1: 15, not 30. (Lab notebook.)
+4. **Night frames coarser than 1 km/px are left out.** The plan had no resolution cut. Removed: 1,964 approach frames (median 1,270 m) and 58 XMO4 frames (median 4,206 m) of 4,085. The smallest visible lamp grows with pixel area: approach frames are about 3 times worse than the coarsest kept (XMO3, 719 m), 9 times worse than Survey (423 m) and 1,200 times worse than LAMO (37 m). Kept: 2,063, 175 of them practice. (Lab notebook.)
+5. **Clear-filter radiance is per nm.** The F1 label says W m⁻² sr⁻¹, but the values make sense only per nm (I/F 0.037 against 0.0001 if band-integrated; F2, F3 and F8 give 0.041, 0.038, 0.034). Band power = value × 371 nm; a lamp whose spectrum differs from sunlight can be off by about 2×. (Lab notebook; `docs/facts.md` (e); LightsHeat report.)
+6. **Angles of projected frames are computed from the DTM**, not stored from ISIS phocube (40 s per frame, and the stored angle bands made HAMO frames about 88 MB each). Agreement with phocube is in 6.1. Radiance is rounded to 12 significant bits (under 0.025% error against about 1% pixel noise). Frames whose centre lies off the regional DEM use the HAMO global DTM as shape. (Lab notebook; Stack history; `src/isis_map.py` docstring.)
+7. **Smear rule for night frames.** Long night exposures are smeared by the spacecraft's motion, up to about 58 px in 5 s LAMO frames; the plan's round-source rule would miss every real lamp in them. The smear-track rule of 6.8 replaces it from 2 px. (LightsHeat report.)
+8. **Night geometry on the ellipsoid, not the HAMO DTM**; the 100° limit leaves 2.5° above the 7.5° horizon dip of a 4 km summit. Night noise from the image minus its 9 × 9 median (stray-light gradients do not inflate it); ≥ 200 night pixels per frame; hot-pixel map from practice frames. (LightsHeat report.)
+9. **VIR: band median and local kernels.** The 5 µm radiance is the median of the 4.90 to 5.00 µm bands, not the mean, because sample 108 reads about 20 times high at 4.965 µm and made false hot spots. Web SPICE fails for VIR, so spiceinit uses local Dawn kernels fetched as needed, with the HAMO DTM as shape. (LightsHeat report.)
+10. **Gamma background terms.** The plan's model gave χ²/dof 2.24 on HAMO (LAMO 4.3, XMO1 45). Added: a quadratic in the direction to Ceres in the instrument frame, a piecewise-linear time term with knots every 2 days, a level per extra high-voltage setting; the triples term is exp(βx) instead of 1 + βx; row cuts as in 6.10; channels 56 to 303 from the 8.9 keV/channel L1B scale. Final χ²/dof: HAMO 1.31, LAMO 1.38, XMO1 1.35 (the last two checked on fit quality only, section 2). The score statistic replaces a full refit in the scan (33.8 against 34.0 at a null peak). Gamma limits are in counts/s at 385 km because no effective area was found. (GammaRadio report; `docs/facts.md` (b).)
+11. **Radio image limits stay empty without a CASDA login; the catalogue method is separate.** Image downloads need an account (anonymous requests get HTTP 401). The catalogue route uses only single-observation tables; only snapshot 7 (SB51199) has one, its completeness limit is 6 × rms (5 to 6 × rms is 77% complete), and its outputs are never merged with image limits. The plan's planet gate in images is untested. Reference epochs are images centred within 2.0°; the sensitivity rule is sqrt(weight ratio) ≥ 0.5. (Lab notebook; GammaRadio report.)
+12. **C1 history and validation.** The first gate run scored 32/50 pyramids with noise from 44 km Haulani windows (130 to 210 m, not flat ground). Then, after seeing that result: noise became a Hann-weighted mosaic of the flattest 5% of 11 km Haulani windows (about 75 m); the edge measure moved to the 0.25 km fitting grid and the fitted flank band; M2 takes the fewest faces within 1% of the best CV RMS (a spare sixth face added a false edge). That scored 47/50 pyramids and 0/50 domes, a tuning result. The code was then frozen and run once with a never-used seed (914000000) and noise windows never used in tuning (sharing no pixel with them, std 97 to 121 m): **97/100 pyramids and 0/100 domes** (`results/practice/claims_validation.json`, commit `84a64b9`). Neither threshold (20% gain, edge ratio 3) was changed. Blurred pyramids: 12/12 flagged at σ 0.25 km, 1/12 at 0.5 km, 0/12 at 1 and 2 km; on very rough ground (430 to 700 m relief) 2/10 pyramids. So "dome-like" alone would only mean no face edges sharper than about 0.5 km; the matched-pyramid test and the third outcome "inconclusive" were added for that reason. (Claims report and message; Main's instructions to Claims.)
+13. **C1 and C2 implementation choices:** 0.25 km fitting grid; footprint plus 2 km; warm-started CV refits; reference domes rescaled by diameter / 20 km; C2 controls exclude craters within 5 km of Crater B and need a complete DTM to 0.95 D; the verdict uses the HAMO DTM and the DLR DTM repeats S for Crater B only; a smoothed-noise line shows that S ≈ 0.3 is ordinary. (Claims report.)
+14. **C3 uses the practice tiles and a chance control.** With the global search stopped there is no table of all global tiles, so the square's D2 percentile is taken against the 6,170 practice tiles. A frame matches two set directions by chance at a few percent (8.7% on Haulani), so with hundreds of Occator frames three matches can happen by chance; persistence therefore also needs p_chance ≤ 0.05 against 200 random spots. The square's position comes from `docs/occator_square.csv`. (Claims report; Main's instructions to Claims.)
+15. **The Occator square was seen before the freeze** (section 2). Its position and size set the C3 box.
+16. **Structure-tool details:** Sun elevation from the latitude's median LAMO incidence (the hillshade match cannot fix it; 46% of tiles picked 10°); polar tiles rotated north up; D1 PCA on 512 tiles (about 131,000 patches, not 500,000), practice bank 1.55 million patches, 32nd distance when no far patch is among the 32 nearest; D2 pairs only the 300 longest segments; D3 ignores locally flat pixels (polar shadow floor gave z near 1,000,000); regional areas are normalised against their own tiles; the Occator target is the 400 DLR tiles in the crater box; injection draws fresh base tiles per combination. (Structures report.)
+17. **Practice blinding:** pixels in the Ahuna region, the Ahuna box and the 1° Occator box are removed from practice lights and heat, and cubes touching the Ahuna box are skipped. Phase 6 uses 1 light fake per frame per power and places heat fakes in every usable pixel. (LightsHeat report.)
+
+## 13. What a null result can and cannot say
+
+**Can say, with the stated recall and conditions:**
+- **Ahuna box structures:** no shape of the five tested kinds, at the tested sizes and contrasts, that two independent reviewers on different models both call artificial-looking and that survives the frame checks. The number of such structures in the box is below 3.0 / recall at 95% confidence. In practice both reviewers agreed on 61% of fakes ≥ 8 px (256 m at 32 m/px); pads were found 3 times in 16. Recall is measured at one size per type and assumed no worse for larger ones.
+- **Lights:** no lamp above the measured power limit, per frame class, in the night pixels of the frames searched, at the moments they were taken. Practice: about 1 kW for 50% recall over all frames, 30 W in frames finer than 50 m/px.
+- **Heat:** no daytime hot spot above the measured area at each temperature, in the pixels VIR saw at incidence ≤ 70°, at those times.
+- **Gamma:** no steady point source above about 4 to 6 counts/s at 385 km (in 0.5 to 2.7 MeV) during LAMO and XMO1; not a flux, since no effective area is known.
+- **Radio:** if image limits exist, no in-band emission above S_lim at Ceres in those 11 snapshots, converted to EIRP for an isotropic transmitter filling the band; otherwise only the SB51199 catalogue limit.
+- **C1, C2, C3:** a verdict under the fixed rules: "dome-like" only if matched pyramids on Ahuna's own roughness would have been flagged ≥ 90% of the time; "not unusual" against 393 craters by S; "not an outlier" against 6,170 practice tiles and 200 random spots.
+
+**Cannot say:**
+- Anything about the rest of Ceres or the Ahuna region: no global or regional structure limit exists, because the detectors failed.
+- Anything about objects smaller than about 3 pixels (about 100 m in the box), buried, roofed, painted to match the ground, shaped like natural features, or in permanent shadow; lights that were off, shielded, pointed away, or outside the band and the moments imaged; heat sources at night or under VIR's noise; gamma sources that are shielded or not steady; transmitters that are narrow-beamed away from Earth, outside the RACS/VAST bands, removed by interference flagging, or silent during the snapshots.
+- That Ceres has no base. The study tests what a base would leave behind in these data, not the testimony itself.
+- Natural causes stay the default: a Tier A finding would be "an unexplained feature", not evidence of technology.
+- The reviewers are AI models; two different models reduce shared errors but do not remove them.
+- C3 is not blind: the square was seen before the freeze. C2 answers one similarity measure, not every notion of resemblance.
+
+## 14. Planned outputs and commands
+
+Server, repo root `~/et-study/ceres-search`. `J` = `src/jobs.sh run <name> <mem> -- nice -n 15 env OMP_NUM_THREADS=1`, `P` = `.venv/bin/python`. Every command below except the tests and `radio.py search` touches the main sample and is run only after the tag.
+
+| Output | Command | Writes |
+|---|---|---|
+| Tests | `P -m pytest -q` | console |
+| Ahuna frames projected | `src/jobs.sh start isis` (= `P src/isis_map.py --area ahuna --workers 4`, 6G; running as `cs-isisa` before the freeze) | `data/proj/ahuna/` |
+| Occator frames projected | `J isiso 6G -- P src/isis_map.py --area occator --workers 4` | `data/proj/occator/` |
+| Haulani colour thresholds (practice, before the tag) | `J sthaul 6G -- P src/stack.py colour --area haulani` | `results/practice/stack_colour_thresholds.json` |
+| Ahuna stack cache | `J stcache 6G -- P src/stack.py cache --area ahuna --open-main` | `data/stackcache/ahuna/` |
+| Ahuna change | `J stchange 6G -- P src/stack.py change --area ahuna --open-main` | `results/main/stack_change_ahuna.csv` |
+| Ahuna glints | `J stglint 6G -- P src/stack.py glint --area ahuna --open-main` | `results/main/stack_glint_ahuna.csv` |
+| Ahuna colour | `J stcolour 6G -- P src/stack.py colour --area ahuna --open-main` | `results/main/stack_colour_ahuna.csv` |
+| Ahuna change and glint sensitivity | `J stsens 6G -- P src/stack.py sensitivity --area ahuna --open-main` | `results/main/stack_sensitivity_ahuna.csv` |
+| Box detector scores and fake recall (Open item 4) | `J bank 12G -- P src/run_structures.py build-bank --bank regional --open-main`, then `... score --area ahuna --open-main`, then `... inject --area ahuna --open-main` | `data/scores/ahuna.csv`, `results/fakes/structures_recall_ahuna.csv` |
+| Ahuna review sheets | `P src/sheets.py review --area ahuna --open-main` | `review/sheets/ahuna/`, `data/review_keys/ahuna.csv` |
+| Occator review sheets (Open item 6) | `... score --area occator --open-main`, then `P src/sheets.py review --area occator --open-main` | `review/sheets/occator/`, `data/review_keys/occator.csv` |
+| Reviews merged | `P src/sheets.py merge --key data/review_keys/ahuna.csv --reviews review/<A>,review/<B>` (same for occator) | `data/review_keys/ahuna_merged.csv` |
+| C1 on the DLR DTM | `J c1 4G -- P src/claims.py c1 --open-main` | `results/claims/c1.json` |
+| C1 on the HAMO DTM | `J c1h 4G -- P src/claims.py c1 --open-main --dtm hamo --out results/claims/c1_hamo.json` | `results/claims/c1_hamo.json` |
+| C2 | `J c2 4G -- P src/claims.py c2 --open-main` | `results/claims/c2.json` |
+| Reference domes | `J domes 4G -- P src/claims.py domes --open-main` | `results/claims/domes.json` |
+| C3 | `J c3 4G -- P src/claims.py c3 --open-main` (D2 reference `data/scores/practice.csv`) | `results/claims/c3.json` |
+| Lights | `J lights-main 8G -- P src/lights.py run --open-main` | `results/main/lights.json`, `data/lights/candidates_main.csv` |
+| Heat | `J heat-main 8G -- P src/vir_heat.py run --open-main` | `results/main/heat.json`, `results/main/heat_ahuna_dT.csv`, `data/vir/candidates_main.csv` |
+| Gamma | `src/jobs.sh start gamma` (= `P src/gamma.py main --open-main`, 4G; the code sets no thread count, the author used OMP_NUM_THREADS=4) | `results/gamma/main.json` |
+| Radio snapshot list (re-run at execution) | `P src/radio.py search` | `results/radio_snapshots.csv` |
+| Radio catalogue route | `P src/radio.py catalogue --open-main` | `results/radio_ceres_catalogue.csv`, `results/radio_controls_catalogue.csv`, `results/radio_catalogue_completeness.json` |
+| Radio image route (needs CASDA login) | `P src/radio.py measure`, then `src/jobs.sh start radio` (= `measure --open-main`) | `results/radio_images.csv` |
+| Candidates, tiers, cut-flows | `src/candidates.py` (not written yet, Open item 7) | to be stated |
+| Independent check (Phase 9) | a separate agent re-implements C2, S_lim and EIRP, and D2 on the Ahuna box from this file | its own report |
+
+## 15. Amendments
+
+None yet. Each later change gets a dated entry here stating what changed, why, and whether any main-sample output had been seen.
