@@ -42,7 +42,7 @@ def write_cube(arr: np.ndarray, out: Path, grid: Grid) -> Path:
     raw = out.with_suffix(".raw")
     np.where(np.isfinite(arr), arr, -1e32).astype("<f4").tofile(raw)
     isis("raw2isis", from_=raw, to=out, samples=arr.shape[1], lines=arr.shape[0], bands=1, bittype="real",
-         byteorder="lsb", storageorder="bsq", setnullrange="yes", nullmin=-1.1e32, nullmax=-0.9e32)
+         byteorder="lsb", setnullrange="yes", nullmin=-1.1e32, nullmax=-0.9e32)
     raw.unlink()
     mp = map_file(grid, out.with_suffix(".map"))
     # maplab places the grid by one reference pixel (1-based) with known projection coordinates.
