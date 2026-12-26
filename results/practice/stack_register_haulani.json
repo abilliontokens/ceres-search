@@ -1,0 +1,44 @@
+{
+ "frames": 868,
+ "status": {
+  "ok": 819,
+  "no overlap with the grid": 37,
+  "overlap under 4096 px": 12
+ },
+ "to_register": 819,
+ "passed": 807,
+ "pass_rate": 0.9853,
+ "residual_px_max": 0.566,
+ "corr_median": 0.97,
+ "corr_min": 0.656,
+ "corr_missing": 12,
+ "corr_below_0.3": 0,
+ "shift_px_median": 1.97,
+ "shift_px_95th": 8.67,
+ "pair_cross_residual_px": {
+  "HAMO": {
+   "pairs": 2,
+   "median": 0.616,
+   "p90": 0.629,
+   "max": 0.632,
+   "share_within_1px": 1.0,
+   "share_over_0.5px": 1.0
+  },
+  "LAMO": {
+   "pairs": 332,
+   "median": 0.15,
+   "p90": 0.269,
+   "max": 0.447,
+   "share_within_1px": 1.0,
+   "share_over_0.5px": 0.0
+  },
+  "XMO1": {
+   "pairs": 51,
+   "median": 0.141,
+   "p90": 0.25,
+   "max": 0.412,
+   "share_within_1px": 1.0,
+   "share_over_0.5px": 0.0
+  }
+ }
+}
