@@ -28,10 +28,18 @@ found (the same ground point in 2 frames at 60 m per pixel or finer, or 3 at 150
 matched), with the limit from the lower bound of recall. Coverage — which planted points enough frames
 see at night for that geometry — is computed from the frame index and the terrain night rule only, no
 frame pixels, and recall is quoted over the covered points (the stream's own table quotes it over all
-planted points; the command prints both and cross-checks its relaxed-rule reading against the stream's).
+planted points; the command prints both and cross-checks the all-points reading, found points and trial counts, against
+the stream's: the frozen rule on the main set, the relaxed rule on practice).
 On practice it can only run the relaxed rule: no practice point is covered (committed
 `results/lights_coverage.json`, practice share 0.0 in every area), and the self-test says so instead of
 reporting a frozen-rule recall of zero as a measurement.
+
+Trials: over all points, points detected in the same set of frames count as one trial, as in
+`lights.tier_a`; over the covered points, points with the same covering frames do. **Changed after the
+freeze, 2026-12-26, before any main lights result was read here:** the all-points limits had wrongly
+used the covering frames at 150 m per pixel or finer. On practice that left 2 trials instead of 98, and
+a lower bound of recall at 1 kW of 0.025 instead of 0.413. Found points and the covered-points code did
+not change (`results/practice/phase6_selftest_lights.json`).
 
 Expected runtime: the practice self-test took 17 s (175 frame records). The main run reads about ten
 times as many frame records and plants nothing new: allow about 3–5 minutes (estimate).

@@ -215,6 +215,11 @@ def lights(open_main: bool, cross_check_stream: bool = True) -> dict:
     ids = pts.point.to_numpy(int)
     covered_ids = set(ids[cov].tolist())
     covers = {int(ids[r]): tuple(sorted(set(g["frame"]))) for r, g in seen.groupby("point")}
+    # trials for the all-points readings, as in lights.tier_a: points detected in the same set of frames
+    # (any resolution) count as one trial. The covered-points reading clusters by the <= 150 m/px covering
+    # frames from the metadata above, because those are the frames the frozen rule can use.
+    det_covers = {int(p): tuple(sorted(set(g["frame"])))
+                  for p, g in (df.groupby("point") if len(df) else [])}
 
     out = {"rule": ("frozen: same DTM ground point in >= 2 frames both <= 60 m/px or >= 3 frames all <= "
                     "150 m/px, every pair matched (candidates.light_repeat); relaxed: any matched pair"),
@@ -232,8 +237,8 @@ def lights(open_main: bool, cross_check_stream: bool = True) -> dict:
                               "covered_share": round(len(inside) / len(ids), 4),
                               "covered_share_low95": limit(len(inside), len(ids))["recall_low95"],
                               "frozen_rule_at_covered_points": lamp_limits(df, inside, covers, True),
-                              "frozen_rule_at_all_points": lamp_limits(df, ids, covers, True),
-                              "relaxed_rule_at_all_points": lamp_limits(df, ids, covers, False)}
+                              "frozen_rule_at_all_points": lamp_limits(df, ids, det_covers, True),
+                              "relaxed_rule_at_all_points": lamp_limits(df, ids, det_covers, False)}
     out["frozen_rule_measurable"] = any_covered
     if not any_covered:
         out["note"] = ("no planted point is covered by 2 frames <= 60 m/px or 3 frames <= 150 m/px in this set, "
@@ -249,9 +254,11 @@ def lights(open_main: bool, cross_check_stream: bool = True) -> dict:
                                         else "relaxed_rule_at_all_points")]
             out["stream_check"][area] = {p: [mine[p]["found_points"], theirs[area]["by_power"][p]["tier_a_points"]]
                                          for p in mine}
-        out["stream_check"]["agree"] = all(a == b for a, b in
-                                           (v for name, d in out["stream_check"].items() if name != "agree"
-                                            for v in d.values()))
+            out["stream_check"][area]["trial_clusters"] = [mine[str(L.POWERS[0])]["trial_clusters"],
+                                                           theirs[area]["by_power"][str(L.POWERS[0])]["trial_clusters"]]
+        out["stream_check"]["agree"] = all(v[0] == v[1]
+                                           for name, d in out["stream_check"].items() if name != "agree"
+                                           for v in d.values())
     return write(open_main, "lights", out)
 
 
