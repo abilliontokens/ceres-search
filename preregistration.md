@@ -6,7 +6,7 @@ This draft states the parameters as the code has them at commit `384525b` (plus 
 
 ## Open before freeze
 
-File and line references refer to the code at commit `8435499`. At the tag `prereg-freeze-v1`, `git diff 8435499 prereg-freeze-v1 -- src` must show no change to a referenced line, or the reference is updated first. Part A lists decisions made before the freeze and where they are coded; part B lists what was still open and how it closed.
+File and line references refer to the code at commit `da06fc5`. At the tag `prereg-freeze-v1`, `git diff da06fc5 prereg-freeze-v1 -- src` must show no change to a referenced line, or the reference is updated first. Part A lists decisions made before the freeze and where they are coded; part B lists what was still open and how it closed.
 
 ### A. Decided 2026-12-26, code pending
 
