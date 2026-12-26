@@ -231,7 +231,8 @@ def cone(tables, cols, extra, ra: float, dec: float, radius_deg: float) -> pd.Da
     parts = [tap(f"SELECT {ra_c} AS ra, {dec_c} AS dec, {peak} AS peak, {noise} AS noise{extra} FROM {t} "
                  f"WHERE {dec_c} BETWEEN {dec - radius_deg} AND {dec + radius_deg} AND {in_ra}")
              for t in tables]
-    return pd.concat(parts, ignore_index=True)
+    # empty replies carry text columns, so set the numeric types after joining
+    return pd.concat(parts, ignore_index=True).astype({"ra": float, "dec": float, "peak": float, "noise": float})
 
 
 def catalogue_one(row, images: pd.DataFrame) -> tuple[dict, pd.DataFrame | None]:
