@@ -223,6 +223,20 @@ def build_review(area: str, seed: int = 26) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- merge
 
+MAX_CORRECTED = 0.02  # share of misread IDs above which a reviewer is rejected
+
+
+def fix_ids(ids: pd.Series, want: set[str]) -> tuple[pd.Series, dict[str, str]]:
+    """Repair misread IDs: one wrong character, and exactly one missing ID it can be (and vice versa).
+
+    An invented ID has a chance of about 1 in 10,000 of landing that close to any of 1,000 real ones."""
+    bad, missing = sorted(set(ids) - want), sorted(want - set(ids))
+    near = {b: [m for m in missing if len(m) == len(b) and sum(x != y for x, y in zip(m, b)) == 1] for b in bad}
+    claimed = [m for ms in near.values() for m in ms]
+    fixed = {b: ms[0] for b, ms in near.items() if len(ms) == 1 and claimed.count(ms[0]) == 1}
+    return ids.replace(fixed), fixed
+
+
 def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict]:
     """reviews: reviewer name -> rows of tile_id (the printed ID), class, confidence, note.
 
@@ -230,11 +244,13 @@ def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[
     invent IDs, and those rows would otherwise vanish in the join."""
     merged, summary = [], {}
     for name, rev in reviews.items():
-        ids, want = rev["tile_id"], set(key["blind_id"])
+        want = set(key["blind_id"])
+        ids, fixed = fix_ids(rev["tile_id"], want)
+        rev = rev.assign(tile_id=ids)
         bad = sorted(set(ids) - want)
-        if bad or set(ids) != want or ids.duplicated().any():
+        if bad or set(ids) != want or ids.duplicated().any() or len(fixed) > MAX_CORRECTED * len(want):
             raise ValueError(f"{name}: {len(bad)} IDs not on the sheets {bad[:5]}, {len(want - set(ids))} missing, "
-                             f"{int(ids.duplicated().sum())} repeated; do not use this reviewer")
+                             f"{int(ids.duplicated().sum())} repeated, {len(fixed)} misread; do not use this reviewer")
         m = key.merge(rev.rename(columns={"tile_id": "blind_id"}), on="blind_id", how="left")
         m["reviewer"] = name
         merged.append(m)
@@ -247,6 +263,7 @@ def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[
 
         summary[name] = {
             "labelled": int(m["class"].notna().sum()), "of": len(m),
+            "ids_corrected": fixed,
             "artificial_rate_random_real": rate(art, m["pick"].eq("random")),
             "artificial_rate_all_real": rate(art, m["kind"].eq("real")),
             "candidate_rate_all_real": rate(cand, m["kind"].eq("real")),

@@ -86,3 +86,24 @@ def test_merge_rejects_invented_ids():
     merge_reviews(key, {"honest": rev})
     with pytest.raises(ValueError, match="1 IDs not on the sheets"):
         merge_reviews(key, {"invented": rev.assign(tile_id=["AAAAAA", "ZZZZZZ"])})
+
+
+def test_misread_ids_are_repaired_only_when_unambiguous():
+    import pandas as pd
+    import pytest
+
+    from sheets import fix_ids, merge_reviews
+
+    assert fix_ids(pd.Series(["AAAAAX"]), {"AAAAAA"})[1] == {"AAAAAX": "AAAAAA"}
+    assert fix_ids(pd.Series(["AAAAAX"]), {"AAAAAA", "AAAAAB"})[1] == {}  # two possible tiles
+    assert fix_ids(pd.Series(["AAAAAX", "AAAAAY"]), {"AAAAAA"})[1] == {}  # two rows for one tile
+    names = [f"{a}{b}{a}{b}{a}{b}" for a in "ABCDEFGHJK" for b in "MNPQRSTUVW"]
+    key = pd.DataFrame({"blind_id": names, "kind": "real", "pick": "random", "fake_type": None})
+    rev = pd.DataFrame({"tile_id": names, "class": "crater", "confidence": 2, "note": ""})
+
+    def misread(n):
+        return rev.assign(tile_id=[x[:-1] + "9" if i < n else x for i, x in enumerate(names)])
+
+    assert merge_reviews(key, {"r": misread(1)})[1]["r"]["ids_corrected"] == {names[0][:-1] + "9": names[0]}
+    with pytest.raises(ValueError, match="misread"):
+        merge_reviews(key, {"r": misread(3)})
