@@ -8,7 +8,8 @@ Streams and their inputs (practice set without --open-main, main set with it):
     change      results/<set>/stack_change_<area>.csv      (stack.py change)
     colour      results/<set>/stack_colour_<area>.csv      (stack.py colour)
     gamma       results/gamma/main.json; practice: the HAMO scan, split into its two time halves
-    radio       results/radio_images.csv and radio_*_catalogue.csv; practice: the placebo asteroids
+    radio       results/radio_images.csv, radio_*_catalogue.csv, radio_vlass_measured.csv and
+                radio_racsmid_*.csv (whichever are present); practice: the placebo asteroids
 
 Tiers (plan Phase 7 as decided for the freeze, with the reviewer-gate fallback of the lab notebook):
     A  structures: candidate only when both reviewers say 'artificial-looking'; then artificial-looking in
@@ -19,7 +20,8 @@ Tiers (plan Phase 7 as decided for the freeze, with the reviewer-gate fallback o
        lights: PSF-like at the same DTM ground point in 2 frames both <= 60 m/px, or in 3 frames all
        <= 150 m/px (each pair matched, not sunlit); other repeats are Tier B. heat: flagged in >= 2 cubes
        from different dates. gamma: above the global threshold and >= 2 sigma in both halves. radio: >= 5
-       sigma at Ceres and < 3 sigma in every reference epoch (at least one).
+       sigma at Ceres and < 3 sigma in every reference epoch (at least one); routes without reference
+       epochs (catalogue, RACS-mid) are limit-only and never reach Tier A.
        change and glints (Main's rule; stack.py computes every test, this script only reads its columns):
        change: (1) confirmed in a third frame, (2) step test over all usable frames (>= 2 dates before
        and >= 2 after, the normalised values do not overlap), (3) not relief (abs Spearman of the residual
@@ -85,8 +87,8 @@ from frames import AHUNA_LATLON, AREAS, REGION_KM
 from pds import DATA, R_KM, ROOT, gc_km
 
 STREAMS = ("structures", "lights", "heat", "glints", "change", "colour", "gamma", "radio")
-AREA_CHOICES = ("haulani", "ahuna", "occator", "global")
-CLOSED = ("ahuna", "occator")  # blind until the freeze
+AREA_CHOICES = ("haulani", "ahuna", "region", "occator", "global")
+CLOSED = ("ahuna", "region", "occator")  # blind until the freeze (region: within 300 km of Ahuna)
 OCCATOR_CRATER = (15.0, 25.0, 235.0, 245.0)  # tiles.OCCATOR_BOX
 TRIALS = 200
 SEED = 20261226
@@ -234,7 +236,10 @@ def closed(lat, lon) -> np.ndarray:
 def area_cuts(df: pd.DataFrame, cf: CutFlow, area: str, open_main: bool) -> pd.DataFrame:
     z = zone(df["lat"], df["lon"]) if len(df) else np.array([], object)
     df = df.assign(zone=z)
-    if area != "global":
+    if area == "region":
+        df = cf.cut(df, df["zone"] == "ahuna region", "area region",
+                    "outside the Ahuna region (300 km around the summit, outside the Ahuna box)")
+    elif area != "global":
         df = cf.cut(df, df["zone"].str.startswith(area), f"area {area}",
                     "outside the area" + (" (Ahuna box and the 300 km region)" if area == "ahuna" else ""))
     if not open_main:
@@ -571,8 +576,8 @@ def tier_gamma_targeted(t: dict) -> tuple[str, str] | None:
 def tier_radio(r: dict, v: dict) -> tuple[str, str]:
     if (why := explained(v)):
         return "C", why
-    if r["route"] != "image":
-        return "B", "catalogue route: no reference-epoch fluxes"
+    if r["route"] not in ("image", "vlass"):
+        return "B", f"limit-only ({r['route']} route: no reference-epoch fluxes)"
     if not r.get("reference_epochs"):
         return "B", "no reference epoch"
     if r["reference_max_snr"] < 3:
@@ -929,23 +934,32 @@ def gamma_practice(cf: CutFlow) -> tuple[pd.DataFrame, tuple[str, str], float, d
 
 
 def radio_items(open_main: bool, cf: CutFlow) -> pd.DataFrame:
+    """Snapshot measurements from every radio route whose file is present: ASKAP images and catalogue
+    (radio.py), VLASS measured cutouts and the RACS-mid1 catalogue route (radio_public.py). Only the
+    image and VLASS routes carry reference epochs and can reach Tier A; catalogue routes are limit-only."""
     res = ROOT / "results"
     targets = ["Ceres"] if open_main else ["Vesta", "Pallas", "Hygiea"]
-    rows = []
-    img = res / "radio_images.csv"
-    if img.exists():
-        d = pd.read_csv(img)
+    routes = [  # (file, route, id column, snr column, status column)
+        ("radio_images.csv", "image", "sbid", "snr", "status"),
+        ("radio_ceres_catalogue.csv" if open_main else "radio_controls_catalogue.csv", "catalogue", "sbid",
+         "catalogue_snr", "catalogue_status"),
+        ("radio_vlass_measured.csv", "vlass", "obs_id", "snr", "status"),
+        ("radio_racsmid_all.csv" if open_main else "radio_racsmid_controls.csv", "racsmid", "sbid", "snr",
+         "status"),
+    ]
+    rows, present = [], []
+    for name, route, id_col, snr_col, status_col in routes:
+        if not (res / name).exists():
+            continue
+        present.append(name)
+        d = pd.read_csv(res / name)
         for r in d[d["target"].isin(targets)].to_dict("records"):
-            rows.append(r | {"route": "image", "measured": r.get("status") == "used"})
-    cat = res / ("radio_ceres_catalogue.csv" if open_main else "radio_controls_catalogue.csv")
-    if cat.exists():
-        d = pd.read_csv(cat)
-        for r in d[d["target"].isin(targets)].to_dict("records"):
-            rows.append(r | {"route": "catalogue", "snr": r.get("catalogue_snr"),
-                             "measured": r.get("catalogue_status") == "used"})
+            rows.append(r | {"route": route, "sbid": r.get(id_col), "snr": r.get(snr_col),
+                             "measured": r.get(status_col) == "used"})
     df = pd.DataFrame(rows, columns=["target", "sbid", "field", "mid_utc", "route", "measured", "snr",
                                      "reference_epochs", "reference_max_snr"])
-    cf.start("snapshot measurements", len(df), f"{', '.join(targets)}: image and catalogue routes")
+    cf.start("snapshot measurements", len(df),
+             f"{', '.join(targets)}; inputs present: {', '.join(present) if present else 'none'}")
     df = cf.cut(df, df["measured"].astype(bool), "measured", "no image (CASDA login) or no usable catalogue")
     return cf.cut(df, pd.to_numeric(df["snr"], errors="coerce") >= 5, "5 sigma", "below 5 sigma at the target")
 
@@ -1571,7 +1585,7 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
         items = radio_items(a.open_main, cf)
         cands = []
         for r in items.to_dict("records"):
-            cid = f"radio_{r['target']}_SB{r['sbid']}_{r['route']}"
+            cid = f"radio_{r['target']}_{r['sbid']}_{r['route']}"
             tier, why = tier_radio(r, verdict(stream, cid))
             cands.append({"id": cid, "stream": stream, "zone": "global", "lat": math.nan, "lon": math.nan,
                           "target": r["target"], "snr": r["snr"], "tier": tier, "reason": why})

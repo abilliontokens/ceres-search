@@ -192,3 +192,18 @@ def test_gamma_targeted_at_most_tier_b():
     assert C.tier_gamma_targeted({"name": "Ahuna", "ts": 8.9, "passes_ts_9": False}) is None
     tier, _ = C.tier_gamma_targeted({"name": "Ahuna", "ts": 50.0, "passes_ts_9": True})
     assert tier == "B"
+
+
+def test_radio_vlass_can_reach_tier_a_racsmid_cannot():
+    v = {"route": "vlass", "snr": 7.0, "reference_epochs": 2, "reference_max_snr": 1.5}
+    assert C.tier_radio(v, {})[0] == "A"
+    assert C.tier_radio(v | {"reference_max_snr": 4.0}, {})[0] == "B"
+    assert C.tier_radio(v | {"reference_epochs": 0}, {})[0] == "B"
+    tier, why = C.tier_radio({"route": "racsmid", "snr": 30.0}, {})
+    assert tier == "B" and "limit-only" in why
+
+
+def test_region_area_keeps_only_ahuna_region():
+    df = pd.DataFrame({"lat": [-10.5, -10.5, 5.8], "lon": [316.2, 340.0, 10.8]})  # box, region, Haulani
+    out = C.area_cuts(df, C.CutFlow("structures"), "region", open_main=True)
+    assert list(out["zone"]) == ["ahuna region"]
