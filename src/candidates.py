@@ -1,0 +1,1098 @@
+"""Phase 7: candidate checks, tiers and cut-flows for every stream.
+
+Streams and their inputs (practice set without --open-main, main set with it):
+    structures  merged reviewer file from `sheets.py merge` (--reviews)
+    lights      data/lights/candidates_<set>.csv and results/<set>/lights.json
+    heat        data/vir/candidates_<set>.csv
+    glints      results/<set>/stack_glint_<area>.csv       (stack.py glint)
+    change      results/<set>/stack_change_<area>.csv      (stack.py change)
+    colour      results/<set>/stack_colour_<area>.csv      (stack.py colour)
+    gamma       results/gamma/main.json; practice: the HAMO scan, split into its two time halves
+    radio       results/radio_images.csv and radio_*_catalogue.csv; practice: the placebo asteroids
+
+Tiers (plan Phase 7 as decided for the freeze, with the reviewer-gate fallback of the lab notebook):
+    A  structures: candidate only when both reviewers say 'artificial-looking'; then artificial-looking in
+       >= 2 projected frames whose sun azimuths differ by >= MIN_AZ_DIFF, shadow heights within 30%, seam
+       check agrees, size >= 3 px, adjudicator (third agent, third model) 'artificial-looking'.
+       lights: PSF-like in >= 2 independent frames at the same ground point. glints: point source in the
+       raw frame in >= 2 frames at the same ground point. heat: flagged in >= 2 cubes from different
+       dates. change: confirmed in a third frame. gamma: above the global threshold and >= 2 sigma in both
+       halves. radio: >= 5 sigma at Ceres and < 3 sigma in every reference epoch (at least one).
+    B  the same evidence seen once (one usable frame), smaller than 3 px, heights not measurable,
+       adjudicator 'unclear' or missing, or a check that could not be done.
+    C  explained: the dossier's lookalike_verdict (docs/lookalikes.md) or artifact_verdict is filled in,
+       or the adjudicator gives a natural class.
+Tiles flagged by one reviewer only are listed in the cut-flow ('one reviewer only'), never candidates.
+In main runs, items from practice frames or cubes leave the chain and go to practice_items_<stream>.csv,
+never above Tier B.
+
+Repeats match when the ground distance is at most
+    radius_km + radius_px * (pixel of the coarser item) + height_km * (tan e1 + tan e2)
+(the last term: parallax of positions computed on the ellipsoid), and, for one camera, the two
+detector positions are at least min_det_sep_px apart. The expected number of chance repeats comes from
+shifting every frame's items by its own random offset (TRIALS times) and counting again.
+
+Each candidate gets a dossier folder in data/dossiers/<set>/<area>/<stream>/<id>/: covering frames from
+the index with the sun azimuth at the point, stack.py cutouts where frames are projected, mosaic and DTM
+relief, shadow heights and the single-frame seam check (structures), colour clusters, VIR cubes, and
+verdict.txt, which a reviewer fills in and this script never overwrites.
+
+Usage (on the server, from the repo root):
+    .venv/bin/python src/candidates.py lights --area global
+    .venv/bin/python src/candidates.py structures --area haulani --reviews data/review_keys/dryrun_merged.csv
+    .venv/bin/python src/candidates.py all --area ahuna --open-main --reviews data/review_keys/ahuna_merged.csv
+Output: results/<set>/candidates/<area>/cutflow_<stream>.csv, tiers_<stream>.csv, summary.json.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
+
+from frames import AHUNA_LATLON, AREAS, REGION_KM
+from pds import DATA, R_KM, ROOT, gc_km
+
+STREAMS = ("structures", "lights", "heat", "glints", "change", "colour", "gamma", "radio")
+AREA_CHOICES = ("haulani", "ahuna", "occator", "global")
+CLOSED = ("ahuna", "occator")  # blind until the freeze
+OCCATOR_CRATER = (15.0, 25.0, 235.0, 245.0)  # tiles.OCCATOR_BOX
+TRIALS = 200
+SEED = 20261226
+MIN_AZ_DIFF = 20.0        # degrees between the sun azimuths of two frames that count as different
+HEIGHT_TOL = 0.30         # plan 3.7
+SEAM_AZ = 30.0            # frames lit within this azimuth of the mosaic are used for the seam check
+SEAM_R = 0.5              # high-passed mosaic and frame must correlate this well around the feature
+SHADOW_Z = -2.0           # shadow pixel: this many robust sigma below the crop median
+NIGHT_INC = 100.0         # plan 3.8: local incidence on the HAMO DTM
+COVER_MAX_M_PX = 1000.0   # covering frames listed in a dossier
+NATURAL = {"crater", "crater chain or pits", "boulder or block", "fracture, graben or ridge", "mass wasting",
+           "bright deposit", "dark deposit", "dome, mound or hill", "smooth plain", "image artifact", "shadow effect"}
+VERDICT_KEYS = ("lookalike_verdict", "artifact_verdict", "feature_px", "size_px", "adjudicator_class")
+
+
+@dataclass(frozen=True)
+class Match:
+    """Ground-distance limit of two items of different frames (see the module docstring)."""
+    radius_km: float = 0.0
+    radius_px: float = 0.0
+    height_km: float = 0.0
+    min_det_sep_px: float = 0.0
+
+
+# Defaults from the measured position errors (Haulani registration, 465 frames, 2026-12-26): unregistered
+# frame positions differ between two frames by up to 2.0 / 2.8 camera px (95th percentile, HAMO / LAMO)
+# and 2.9 / 3.3 px (99th); peak-pixel positions add up to 1 px. Night positions are on the ellipsoid,
+# so terrain height moves them by h tan(e) (height_km, from AuditPower). VIR is scaled from FC by the
+# angular pixel (250 vs 93 microrad); VIR-to-FC alignment is not measured. Stack outputs are registered
+# (residual <= 0.57 grid px), positions in reduced px.
+MATCH = {
+    "lights": Match(radius_px=4.3, height_km=2.0, min_det_sep_px=3.0),
+    "heat": Match(radius_px=2.0),
+    "glints": Match(radius_px=2.0),
+    "change": Match(radius_px=2.0),
+    "colour": Match(radius_px=2.0),
+}
+CHANCE_STREAMS = ("lights", "heat", "glints")
+
+
+# --- cut-flow ---------------------------------------------------------------------------------------
+
+class CutFlow:
+    """Rows of (step, n_in, removed, n_out, reason). kind: start, cut, group, note, tier."""
+
+    def __init__(self, stream: str):
+        self.stream, self.rows = stream, []
+
+    def _add(self, kind, step, n_in, removed, n_out, reason=""):
+        self.rows.append({"stream": self.stream, "kind": kind, "step": step, "n_in": n_in, "removed": removed,
+                          "n_out": n_out, "reason": reason})
+
+    def start(self, step: str, n: int, reason: str = "") -> None:
+        self._add("start", step, n, 0, n, reason)
+
+    def upstream(self, step: str, removed: int, reason: str) -> None:
+        """A cut the producing script already made; only its count is known."""
+        n = self.rows[-1]["n_out"]
+        self._add("cut", step, n, removed, n - removed, reason)
+
+    def cut(self, df: pd.DataFrame, keep, step: str, reason: str) -> pd.DataFrame:
+        keep = np.asarray(keep, bool)
+        self._add("cut", step, len(df), int((~keep).sum()), int(keep.sum()), reason)
+        return df[keep].reset_index(drop=True)
+
+    def group(self, n_in: int, n_out: int, step: str, reason: str) -> None:
+        self._add("group", step, n_in, n_in - n_out, n_out, reason)
+
+    def note(self, step: str, n, reason: str) -> None:
+        self._add("note", step, None, None, n, reason)
+
+    def tiers(self, tiers: pd.Series) -> None:
+        n = len(tiers)
+        for t in "ABC":
+            self._add("tier", f"Tier {t}", n, None, int((tiers == t).sum()), "")
+
+    def frame(self) -> pd.DataFrame:
+        return pd.DataFrame(self.rows, columns=["stream", "kind", "step", "n_in", "removed", "n_out", "reason"])
+
+
+def cutflow_consistent(cf: pd.DataFrame) -> bool:
+    """Each step starts where the previous one ended, removals add up, tiers add up to the last count."""
+    chain = cf[cf["kind"].isin(["start", "cut", "group"])].reset_index(drop=True)
+    if chain.empty or chain.loc[0, "kind"] != "start":
+        return False
+    ok = all(chain.loc[i, "n_in"] == chain.loc[i - 1, "n_out"] for i in range(1, len(chain)))
+    ok &= bool((chain["n_in"] - chain["removed"] == chain["n_out"]).all())
+    tiers = cf[cf["kind"] == "tier"]
+    return ok and (tiers.empty or int(tiers["n_out"].sum()) == int(chain["n_out"].iloc[-1]))
+
+
+# --- places -----------------------------------------------------------------------------------------
+
+def in_box(lat, lon, box) -> np.ndarray:
+    lat, lon = np.asarray(lat, float), np.asarray(lon, float)
+    return (lat >= box[0]) & (lat <= box[1]) & ((lon - box[2]) % 360.0 <= box[3] - box[2])
+
+
+def zone(lat, lon) -> np.ndarray:
+    """'ahuna box', 'ahuna region', 'occator', 'haulani' or 'global' per point (NaN position: global)."""
+    lat, lon = np.asarray(lat, float), np.asarray(lon, float)
+    out = np.full(lat.shape, "global", object)
+    out[in_box(lat, lon, AREAS["haulani"])] = "haulani"
+    out[in_box(lat, lon, OCCATOR_CRATER)] = "occator"
+    out[gc_km(lat, lon, *AHUNA_LATLON) <= REGION_KM] = "ahuna region"
+    out[in_box(lat, lon, AREAS["ahuna"])] = "ahuna box"
+    return out
+
+
+def closed(lat, lon) -> np.ndarray:
+    from lights import blind_mask
+
+    lat, lon = np.asarray(lat, float), np.asarray(lon, float)
+    return blind_mask(lat, lon) | in_box(lat, lon, OCCATOR_CRATER)
+
+
+def area_cuts(df: pd.DataFrame, cf: CutFlow, area: str, open_main: bool) -> pd.DataFrame:
+    z = zone(df["lat"], df["lon"]) if len(df) else np.array([], object)
+    df = df.assign(zone=z)
+    if area != "global":
+        df = cf.cut(df, df["zone"].str.startswith(area), f"area {area}",
+                    "outside the area" + (" (Ahuna box and the 300 km region)" if area == "ahuna" else ""))
+    if not open_main:
+        df = cf.cut(df, ~closed(df["lat"], df["lon"]), "blind areas", "Ahuna region/box or Occator: closed until the freeze")
+    return df
+
+
+def unit(lat, lon) -> np.ndarray:
+    a, b = np.radians(np.asarray(lat, float)), np.radians(np.asarray(lon, float))
+    return np.stack([np.cos(a) * np.cos(b), np.cos(a) * np.sin(b), np.sin(a)], -1)
+
+
+def latlon(v: np.ndarray) -> tuple[float, float]:
+    v = v / np.linalg.norm(v)
+    return float(np.degrees(np.arcsin(np.clip(v[2], -1, 1)))), float(np.degrees(np.arctan2(v[1], v[0])) % 360.0)
+
+
+def offset(lat, lon, dist_km, bearing_rad):
+    """Destination points on the sphere."""
+    p, d = np.radians(lat), np.asarray(dist_km) / R_KM
+    q = np.arcsin(np.sin(p) * np.cos(d) + np.cos(p) * np.sin(d) * np.cos(bearing_rad))
+    dl = np.arctan2(np.sin(bearing_rad) * np.sin(d) * np.cos(p), np.cos(d) - np.sin(p) * np.sin(q))
+    return np.degrees(q), (np.asarray(lon) + np.degrees(dl)) % 360.0
+
+
+def sun_az_el(lat, lon, sun_lat, sun_lon):
+    """Azimuth towards the Sun (clockwise from north) and elevation, sphere model, vectorised."""
+    a, b = np.radians(lat), np.radians(sun_lat)
+    d = np.radians(np.asarray(sun_lon) - lon)
+    az = np.degrees(np.arctan2(np.sin(d) * np.cos(b), np.cos(a) * np.sin(b) - np.sin(a) * np.cos(b) * np.cos(d))) % 360
+    el = np.degrees(np.arcsin(np.clip(np.sin(a) * np.sin(b) + np.cos(a) * np.cos(b) * np.cos(d), -1, 1)))
+    return az, el
+
+
+def az_diff(a, b):
+    return np.abs((np.asarray(a) - np.asarray(b) + 180.0) % 360.0 - 180.0)
+
+
+# --- matching -----------------------------------------------------------------------------------------
+
+def limits_km(df: pd.DataFrame, i, j, m: Match) -> np.ndarray:
+    res = df["res_m"].to_numpy(float) / 1000.0
+    lim = m.radius_km + m.radius_px * np.maximum(res[i], res[j])
+    if m.height_km:
+        t = np.tan(np.radians(df["emi"].to_numpy(float)))
+        lim = lim + m.height_km * (t[i] + t[j])
+    return lim
+
+
+def match_pairs(df: pd.DataFrame, m: Match, lat=None, lon=None) -> tuple[np.ndarray, np.ndarray]:
+    """Index pairs (i < j) of items of different frames within the limit."""
+    if len(df) < 2:
+        return np.empty(0, int), np.empty(0, int)
+    lat = df["lat"].to_numpy(float) if lat is None else lat
+    lon = df["lon"].to_numpy(float) if lon is None else lon
+    xyz = unit(lat, lon) * R_KM
+    res = df["res_m"].to_numpy(float) / 1000.0
+    reach = m.radius_km + m.radius_px * res.max()
+    if m.height_km:
+        reach += 2 * m.height_km * np.tan(np.radians(df["emi"].to_numpy(float))).max()
+    pairs = cKDTree(xyz).query_pairs(reach, output_type="ndarray")
+    if not len(pairs):
+        return np.empty(0, int), np.empty(0, int)
+    i, j = pairs[:, 0], pairs[:, 1]
+    d = np.linalg.norm(xyz[i] - xyz[j], axis=1)
+    frame = df["frame"].to_numpy()
+    ok = (d <= limits_km(df, i, j, m)) & (frame[i] != frame[j])
+    if m.min_det_sep_px and {"camera", "line", "samp"} <= set(df.columns):
+        cam, ln, sm = df["camera"].to_numpy(), df["line"].to_numpy(float), df["samp"].to_numpy(float)
+        same_spot = (cam[i] == cam[j]) & (np.hypot(ln[i] - ln[j], sm[i] - sm[j]) < m.min_det_sep_px)
+        ok &= ~same_spot
+    return i[ok], j[ok]
+
+
+def groups_of(df: pd.DataFrame, m: Match, lat=None, lon=None) -> np.ndarray:
+    i, j = match_pairs(df, m, lat, lon)
+    g = coo_matrix((np.ones(len(i)), (i, j)), shape=(len(df), len(df)))
+    return connected_components(g, directed=False)[1]
+
+
+def count_repeats(df: pd.DataFrame, g: np.ndarray, repeat) -> int:
+    """Groups that satisfy the stream's repeat rule (only groups of two or more items can)."""
+    multi = np.bincount(g)[g] >= 2
+    return int(sum(bool(repeat(x)) for _, x in df[multi].groupby(g[multi])))
+
+
+def chance_repeats(df: pd.DataFrame, m: Match, repeat, trials: int = TRIALS, seed: int = SEED) -> dict:
+    """Repeat groups after shifting every frame's items by its own random offset (uniform over an annulus
+    of 3 to 30 times the median match limit, so true repeats separate and the local density is kept)."""
+    if len(df) < 2:
+        return {"expected": 0.0, "p95": 0.0, "trials": trials, "offset_km": None}
+    k = np.arange(len(df))
+    r_in = 3.0 * float(np.median(limits_km(df, k, k, m)))
+    r_out = 10.0 * r_in
+    rng = np.random.default_rng(seed)
+    frames, inv = np.unique(df["frame"].to_numpy(), return_inverse=True)
+    counts = []
+    for _ in range(trials):
+        dist = np.sqrt(rng.uniform(r_in**2, r_out**2, len(frames)))[inv]
+        bearing = rng.uniform(0, 2 * np.pi, len(frames))[inv]
+        lat, lon = offset(df["lat"].to_numpy(float), df["lon"].to_numpy(float), dist, bearing)
+        counts.append(count_repeats(df, groups_of(df, m, lat, lon), repeat))
+    return {"expected": round(float(np.mean(counts)), 2), "p95": float(np.percentile(counts, 95)),
+            "trials": trials, "offset_km": [round(r_in, 2), round(r_out, 2)]}
+
+
+def n_frames(g: pd.DataFrame) -> int:
+    return int(g["frame"].nunique())
+
+
+def heat_dates(g: pd.DataFrame) -> int:
+    return int(pd.to_datetime(g["time"]).dt.date.nunique())
+
+
+def glint_frames(g: pd.DataFrame) -> int:
+    return int(g.loc[g["raw"] == "point source", "frame"].nunique())
+
+
+REPEAT = {
+    "lights": lambda g: n_frames(g) >= 2,
+    "heat": lambda g: heat_dates(g) >= 2,
+    "glints": lambda g: glint_frames(g) >= 2,
+}
+
+
+# --- tiers --------------------------------------------------------------------------------------------
+
+def cand_id(stream: str, lat: float, lon: float) -> str:
+    return f"{stream}_{lat:+08.4f}_{lon:08.4f}"
+
+
+def explained(v: dict) -> str | None:
+    """The recorded explanation of a dossier verdict, if any."""
+    look = (v.get("lookalike_verdict") or "").strip()
+    if look and look.lower() != "none":
+        return f"look-alike: {look}"
+    art = (v.get("artifact_verdict") or "").strip()
+    if art.lower().startswith("artifact"):
+        return art
+    return None
+
+
+def tier_point(stream: str, g: pd.DataFrame, v: dict) -> tuple[str, str]:
+    if (why := explained(v)):
+        return "C", why
+    if stream == "lights":
+        n = n_frames(g)
+        return ("A", f"PSF-like in {n} frames") if n >= 2 else ("B", "seen in one frame")
+    if stream == "glints":
+        n = glint_frames(g)
+        if n >= 2:
+            return "A", f"point source in {n} raw frames"
+        checked = set(g["raw"])
+        return "B", "seen in one frame" if "point source" in checked else f"raw-frame check: {'; '.join(sorted(checked))}"
+    if stream == "heat":
+        n = heat_dates(g)
+        return ("A", f"flagged on {n} dates") if n >= 2 else ("B", f"{g['frame'].nunique()} cube(s) from one date")
+    if stream == "change":
+        if (g["status"] == "confirmed").any():
+            return "A", "confirmed in a third frame"
+        return "B", "; ".join(sorted(set(g["status"])))
+    if stream == "colour":
+        return "B", "the plan has no Tier A rule for colour"
+    raise ValueError(stream)
+
+
+def tier_gamma(r: dict, halves: tuple[str, str], v: dict) -> tuple[str, str]:
+    if (why := explained(v)):
+        return "C", why
+    s = [r[f"sigma_{h}"] for h in halves]
+    if min(s) >= 2:
+        return "A", f"above the global threshold, {s[0]:.1f} and {s[1]:.1f} sigma in the two halves"
+    return "B", f"{s[0]:.1f} and {s[1]:.1f} sigma in the two halves"
+
+
+def tier_radio(r: dict, v: dict) -> tuple[str, str]:
+    if (why := explained(v)):
+        return "C", why
+    if r["route"] != "image":
+        return "B", "catalogue route: no reference-epoch fluxes"
+    if not r.get("reference_epochs"):
+        return "B", "no reference epoch"
+    if r["reference_max_snr"] < 3:
+        return "A", f"{r['snr']:.1f} sigma, reference epochs below 3 sigma"
+    return "B", f"reference epoch at {r['reference_max_snr']:.1f} sigma"
+
+
+def tier_structure(r: dict, frames: pd.DataFrame, v: dict) -> tuple[str, str]:
+    """frames: one row per projected clear frame with sun_az, artificial (y/n), height_m."""
+    if (why := explained(v)):
+        return "C", why
+    adj = (v.get("adjudicator_class") or "").strip()
+    if adj in NATURAL:
+        return "C", f"adjudicator: {adj}"
+    why = []
+    art = frames[frames["artificial"].astype(str).str.lower().str.startswith("y")] if len(frames) else frames
+    if len(art) < 2:
+        why.append(f"artificial-looking in {len(art)} frames")
+    elif az_diff(*np.meshgrid(art["sun_az"], art["sun_az"])).max() < MIN_AZ_DIFF:
+        why.append(f"frames showing it differ by less than {MIN_AZ_DIFF:g} deg in sun azimuth")
+    if len(art) >= 2:
+        from stack import heights_consistent
+
+        if not heights_consistent(art["height_m"].tolist(), HEIGHT_TOL):
+            why.append("shadow heights missing or not within 30%")
+    if r.get("seam") != "agrees" and (v.get("artifact_verdict") or "").strip().lower() != "none":
+        why.append(f"seam check: {r.get('seam')}")
+    size = (v.get("size_px") or "").strip()
+    if not size:
+        why.append("size not measured")
+    elif float(size) < 3:
+        why.append("smaller than 3 px")
+    if not adj:
+        why.append("no adjudicator label")
+    elif adj != "artificial-looking":
+        why.append(f"adjudicator: {adj}")
+    return ("B", "; ".join(why)) if why else ("A", "all structure checks pass")
+
+
+# --- verdict files ------------------------------------------------------------------------------------
+
+VERDICT_TEMPLATE = """# Verdict for {cid}. Fill in after looking at this folder; candidates.py reads it and never overwrites it.
+# lookalike_verdict: the row of docs/lookalikes.md that explains the item, or none.
+lookalike_verdict:
+# artifact_verdict: 'artifact: <reason>' when single frames show a mosaic seam or image artifact, else none.
+artifact_verdict:
+# Structures only. feature_px: line,samp of the feature in the mosaic tile when the automatic pick ({auto}) is wrong.
+feature_px:
+# size_px: long side of the feature in mosaic pixels. adjudicator_class: the adjudicator's rubric class.
+size_px:
+adjudicator_class:
+# Also for structures: in frames.csv put y/n in 'artificial' per frame, and 'shadow_px' where the automatic length is wrong.
+"""
+
+
+def read_verdict(folder: Path | None) -> dict:
+    p = folder / "verdict.txt" if folder else None
+    if not p or not p.exists():
+        return {}
+    out = {}
+    for line in p.read_text().splitlines():
+        key, sep, val = line.partition(":")
+        if sep and not line.startswith("#") and key.strip() in VERDICT_KEYS:
+            out[key.strip()] = val.strip()
+    return out
+
+
+# --- stream loaders -------------------------------------------------------------------------------------
+
+def set_name(open_main: bool) -> str:
+    return "main" if open_main else "practice"
+
+
+def practice_frames() -> set[str]:
+    from frames import select_night
+
+    n = select_night()
+    return set(n.loc[n["practice"], "product"])
+
+
+def load_lights(open_main: bool, cf: CutFlow) -> pd.DataFrame:
+    kind = set_name(open_main)
+    summary = json.loads((ROOT / "results" / kind / "lights.json").read_text())
+    df = pd.read_csv(DATA / "lights" / f"candidates_{kind}.csv")
+    cf.start("sources found by lights.py", int(summary["sources"]) + int(summary["sources_dropped_hot"]),
+             f"{summary['frames']} night frames, 5 sigma, FWHM 0.8-3 px, centre <= 70% of 3x3")
+    cf.upstream("detector hot pixel", int(summary["sources_dropped_hot"]),
+                "within 1 px of a pixel above 5 sigma in >= 3 practice frames")
+    assert cf.rows[-1]["n_out"] == len(df), "lights.json and the candidate table disagree"
+    return df.assign(frame=df["product"], camera=df["product"].str[:3], res_m=df["res"],
+                     practice=df["product"].isin(practice_frames()))
+
+
+def dtm_local_incidence(df: pd.DataFrame) -> np.ndarray:
+    """Local incidence at each item on the HAMO DTM, smoothed to the item's pixel, Sun of the frame."""
+    from frames import index
+    from geometry import surface
+    from tiles import Maps, _window_wrap
+
+    geo = index().drop_duplicates("product").set_index("product")
+    maps = Maps()
+    out = np.full(len(df), np.nan)
+    for k, r in enumerate(df.itertuples()):
+        source = "global_equ" if abs(r.lat) <= 60 else ("global_north" if r.lat > 0 else "global_south")
+        dtm = maps[source][1]
+        g = dtm.grid
+        line, samp = (int(round(float(v))) for v in g.to_pix(r.lat, r.lon))
+        h = max(1, int(round(r.res_m / g.m_per_px / 2)))
+        n = h + 2
+        l0, s0 = line - n, samp - n
+        win = _window_wrap(dtm, l0, l0 + 2 * n + 1, s0, s0 + 2 * n + 1) if g.kind == "equ" \
+            else dtm.window(l0, l0 + 2 * n + 1, s0, s0 + 2 * n + 1)
+        if not np.isfinite(win).all():
+            continue
+        win = ndimage.uniform_filter(win, 2 * h + 1, mode="nearest")
+        _, nrm = surface(win, g, l0, s0)
+        sun = unit(*geo.loc[r.product, ["sun_lat", "sun_lon"]])
+        out[k] = float(np.degrees(np.arccos(np.clip(nrm[n, n] @ sun, -1, 1))))
+    return out
+
+
+def cut_lights(df: pd.DataFrame, cf: CutFlow) -> pd.DataFrame:
+    inc = dtm_local_incidence(df) if len(df) else np.array([])
+    df = df.assign(dtm_inc=inc)
+    return cf.cut(df, ~(inc <= NIGHT_INC), "lit terrain",
+                  f"local incidence on the HAMO DTM <= {NIGHT_INC:g} deg (plan 3.8; lights.py masks on the ellipsoid)")
+
+
+def vir_times() -> pd.Series:
+    from vir_heat import VOLUMES, cube_list
+
+    return pd.concat([cube_list(v) for v in VOLUMES]).drop_duplicates("product").set_index("product")["time"]
+
+
+def load_heat(open_main: bool, cf: CutFlow) -> pd.DataFrame:
+    from vir_heat import select
+
+    df = pd.read_csv(DATA / "vir" / f"candidates_{set_name(open_main)}.csv")
+    cf.start("flagged pixels", len(df), "dT above the 99.99th percentile in >= 2 touching pixels, or the 99.999th")
+    return df.assign(frame=df["product"], time=df["product"].map(vir_times()),
+                     practice=df["product"].isin(set(select(False)["product"])))
+
+
+def spots_heat(df: pd.DataFrame, cf: CutFlow) -> pd.DataFrame:
+    """Touching flagged pixels of one cube become one spot, at its hottest pixel."""
+    out = []
+    for _, g in df.groupby("product"):
+        ln, sm = g["line"].to_numpy(), g["samp"].to_numpy()
+        img = np.zeros((ln.max() - ln.min() + 1, sm.max() - sm.min() + 1), bool)
+        img[ln - ln.min(), sm - sm.min()] = True
+        lab = ndimage.label(img, structure=np.ones((3, 3)))[0][ln - ln.min(), sm - sm.min()]
+        for u in np.unique(lab):
+            s = g[lab == u]
+            best = s.loc[s["dT"].idxmax()]
+            out.append(best.to_dict() | {"n_pix": len(s)})
+    spots = pd.DataFrame(out, columns=list(df.columns) + ["n_pix"])
+    cf.group(len(df), len(spots), "pixels to spots", "touching pixels of one cube")
+    return spots
+
+
+def stack_file(kind: str, area: str, open_main: bool) -> list[Path]:
+    areas = ["haulani"] if not open_main else ["ahuna", "occator"]
+    if area != "global":
+        areas = [a for a in areas if a == area]
+    return [ROOT / "results" / set_name(open_main) / f"stack_{kind}_{a}.csv" for a in areas]
+
+
+def load_stack(stream: str, area: str, open_main: bool, cf: CutFlow) -> pd.DataFrame | None:
+    from stack import grid_of
+
+    files = [p for p in stack_file({"glints": "glint"}.get(stream, stream), area, open_main) if p.exists()]
+    if not files:
+        return None
+    df = pd.concat([pd.read_csv(p).assign(stack_area=p.stem.rsplit("_", 1)[1]) for p in files], ignore_index=True)
+    m = {a: grid_of(a).m_per_px for a in df["stack_area"].unique()}
+    df["res_m"] = df["factor"] * df["stack_area"].map(m)
+    if stream == "glints":
+        df["frame"] = df["product"]
+        cf.start("excesses over the stack fit", len(df), "z >= 8, <= 16 px, the 100 strongest per frame")
+        return cf.cut(df, df["raw"] != "cosmic ray or extended", "raw-frame rule",
+                      "cosmic ray or extended in the raw frame (lights.py point-source rule)")
+    if stream == "change":
+        df["frame"] = df["early"] + "|" + df["late"]
+        cf.start("change blobs", len(df), "abs(z) >= 6 over >= 4 px in a pair")
+        return cf.cut(df, df["status"] != "refuted", "third frame", "a third frame shows no change of the same sign")
+    df["frame"] = df["set"]
+    cf.start("colour clusters", len(df), ">= 4 px above the Haulani 99.99th percentile of the distance")
+    return df
+
+
+def group_points(stream: str, df: pd.DataFrame, cf: CutFlow, m: Match) -> list[pd.DataFrame]:
+    g = groups_of(df, m)
+    parts = [df[g == u] for u in np.unique(g)] if len(df) else []
+    cf.group(len(df), len(parts), "same ground point",
+             f"items of different frames within {m.radius_km:g} km + {m.radius_px:g} px"
+             + (f" + {m.height_km:g} km x (tan e1 + tan e2)" if m.height_km else "")
+             + (f", detector positions >= {m.min_det_sep_px:g} px apart" if m.min_det_sep_px else ""))
+    return parts
+
+
+def gamma_items(open_main: bool, cf: CutFlow) -> tuple[pd.DataFrame, tuple[str, str], float]:
+    if open_main:
+        res = json.loads((ROOT / "results" / "gamma" / "main.json").read_text())
+        thr = res["threshold_ts"]
+        peaks = pd.DataFrame(res.get("candidates", []))
+        cf.start("peaks above the global threshold", len(peaks), f"TS > {thr} (99th percentile of 200 time shifts)")
+        return peaks.rename(columns={"lon_e": "lon"}), ("CSL", "CXL"), thr
+    return gamma_practice(cf)
+
+
+def gamma_practice(cf: CutFlow) -> tuple[pd.DataFrame, tuple[str, str], float]:
+    """Practice analogue of the LAMO/XMO1 halves: the HAMO scan against its own threshold, with the
+    two halves in time as the independent sets. Closed areas are masked before peaks are picked."""
+    import gamma as G
+
+    thr = json.loads((ROOT / "results" / "practice" / "gamma.json").read_text())["threshold_ts"]
+    phases, _, mus, _ = G.prepare(["CSH"], G.read_epg())
+    lat, lon = G.grid()
+    V = [(ph.live * (ph.y - mu) / mu)[:, None] for ph, mu in zip(phases, mus)]
+    U, info = G.score(phases, mus, V, lat, lon)
+    ts, a = (x[:, 0] for x in G.to_ts(U, info.sum(axis=0)))
+    ts[closed(lat, lon)] = 0.0
+    ph = phases[0]
+    h = len(ph.y) // 2
+    halves = [replace(ph, name=f"CSH{k + 1}", y=ph.y[s], live=ph.live[s], moving=ph.moving[s], fixed=ph.fixed[s],
+                      lat=ph.lat[s], lon=ph.lon[s], dist=ph.dist[s])
+              for k, s in enumerate((slice(0, h), slice(h, None)))]
+    peaks = pd.DataFrame(G.candidates(lat, lon, ts, a, thr, halves))
+    cf.start("peaks above the practice threshold", len(peaks),
+             f"HAMO scan outside the closed areas, TS > {thr} (practice shuffles)")
+    return peaks.rename(columns={"lon_e": "lon"}), ("CSH1", "CSH2"), thr
+
+
+def radio_items(open_main: bool, cf: CutFlow) -> pd.DataFrame:
+    res = ROOT / "results"
+    targets = ["Ceres"] if open_main else ["Vesta", "Pallas", "Hygiea"]
+    rows = []
+    img = res / "radio_images.csv"
+    if img.exists():
+        d = pd.read_csv(img)
+        for r in d[d["target"].isin(targets)].to_dict("records"):
+            rows.append(r | {"route": "image", "measured": r.get("status") == "used"})
+    cat = res / ("radio_ceres_catalogue.csv" if open_main else "radio_controls_catalogue.csv")
+    if cat.exists():
+        d = pd.read_csv(cat)
+        for r in d[d["target"].isin(targets)].to_dict("records"):
+            rows.append(r | {"route": "catalogue", "snr": r.get("catalogue_snr"),
+                             "measured": r.get("catalogue_status") == "used"})
+    df = pd.DataFrame(rows, columns=["target", "sbid", "field", "mid_utc", "route", "measured", "snr",
+                                     "reference_epochs", "reference_max_snr"])
+    cf.start("snapshot measurements", len(df), f"{', '.join(targets)}: image and catalogue routes")
+    df = cf.cut(df, df["measured"].astype(bool), "measured", "no image (CASDA login) or no usable catalogue")
+    return cf.cut(df, pd.to_numeric(df["snr"], errors="coerce") >= 5, "5 sigma", "below 5 sigma at the target")
+
+
+def structure_items(reviews: Path, with_fakes: bool, cf: CutFlow, one_out: Path) -> pd.DataFrame:
+    m = pd.read_csv(reviews, dtype={"blind_id": str})
+    names = sorted(m["reviewer"].unique())
+    if len(names) != 2:
+        raise SystemExit(f"{reviews}: expected two reviewers, found {names}")
+    flag = m.assign(art=m["class"].eq("artificial-looking"), cand=m["class"].isin(["artificial-looking", "unclear"]))
+    per = flag.groupby("blind_id").agg(tile_id=("tile_id", "first"), kind=("kind", "first"), pick=("pick", "first"),
+                                       n_art=("art", "sum"), n_cand=("cand", "sum"),
+                                       classes=("class", lambda s: " | ".join(s.astype(str))),
+                                       notes=("note", lambda s: " | ".join(s.fillna("").astype(str)))).reset_index()
+    cf.start("reviewed tiles", len(per), f"reviewers {names[0]} and {names[1]}")
+    if not with_fakes:
+        per = cf.cut(per, per["kind"] == "real", "fakes", "planted fakes measure recall; they are not candidates")
+    one = per[(per["n_cand"] >= 1) & (per["n_art"] < 2)]
+    one.to_csv(one_out, index=False)
+    cf.note("one reviewer only", len(one),
+            f"artificial-looking or unclear by one reviewer, or unclear by both; listed in {one_out.name}, "
+            "never candidates (the plan's either-reviewer rule is replaced)")
+    per = cf.cut(per, per["n_art"] == 2, "both reviewers artificial-looking",
+                 "gate fallback (lab notebook 2026-12-26): both reviewers must label it artificial-looking")
+    return per
+
+
+def tile_rows(tile_ids) -> pd.DataFrame:
+    tables = [pd.read_csv(p) for p in sorted((DATA / "tiles").glob("tiles_*.csv"))]
+    t = pd.concat(tables, ignore_index=True).drop_duplicates("tile_id")
+    return t[t["tile_id"].isin(set(tile_ids))].set_index("tile_id")
+
+
+# --- dossiers -------------------------------------------------------------------------------------------
+
+class Dossier:
+    """Writes the evidence folder of one candidate."""
+
+    def __init__(self, root: Path, open_main: bool):
+        from tiles import Maps
+
+        self.root, self.open_main, self.maps = root, open_main, Maps()
+        self._index = self._vir = self._resid = None
+        self._colour: dict[str, pd.DataFrame] = {}
+
+    # covering frames
+    def frames_at(self, lat: float, lon: float) -> pd.DataFrame:
+        from frames import index, overlaps
+
+        if self._index is None:
+            self._index = index().drop_duplicates("product")
+        df = self._index[overlaps(self._index, (lat, lat, lon, lon)) & (self._index["m_px"] <= COVER_MAX_M_PX)]
+        az, el = sun_az_el(lat, lon, df["sun_lat"].to_numpy(), df["sun_lon"].to_numpy())
+        return df.assign(sun_az=np.round(az, 1), sun_el=np.round(el, 1))[
+            ["product", "volume", "time", "filter", "m_px", "inc", "emi", "pha", "sun_az", "sun_el"]
+        ].sort_values(["m_px", "time"]).reset_index(drop=True)
+
+    def regional(self, lat: float, lon: float) -> str | None:
+        """Regional DLR map containing the point and allowed in this set."""
+        from tiles import REGIONAL_NAMES
+
+        for a in REGIONAL_NAMES:
+            if a in CLOSED and not self.open_main:
+                continue
+            g = self.maps[f"regional_{a}"][0].grid
+            line, samp = (float(v) for v in g.to_pix(lat, lon))
+            if 0 <= line < g.shape[0] and 0 <= samp < g.shape[1]:
+                return a
+        return None
+
+    def context(self, folder: Path, lat: float, lon: float, size_km: float = 4.0) -> dict:
+        """Mosaic and DTM around the point (regional DLR maps where present, else the global maps)."""
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from tiles import _cut
+
+        reg = self.regional(lat, lon)
+        source = f"regional_{reg}" if reg else ("global_equ" if abs(lat) <= 60 else
+                                                ("global_north" if lat > 0 else "global_south"))
+        mos, dtm = self.maps[source]
+        row = {"lat_c": lat, "lon_c": lon}
+        px = 128
+        img, hgt = _cut(mos, row, px, size_km * 1000 / px), _cut(dtm, row, px, size_km * 1000 / px)
+        out = {"maps": source}
+        if np.isfinite(hgt).any():
+            c = hgt[px // 2 - 2:px // 2 + 2, px // 2 - 2:px // 2 + 2]
+            yy, xx = np.mgrid[:px, :px] - (px - 1) / 2
+            ring = hgt[(np.hypot(yy, xx) > px * 0.25) & (np.hypot(yy, xx) <= px * 0.5)]
+            gy, gx = np.gradient(hgt, size_km * 1000 / px)
+            out |= {"height_m": round(float(np.nanmean(c)), 1),
+                    "relief_m_in_window": round(float(np.nanmax(hgt) - np.nanmin(hgt)), 1),
+                    "height_above_ring_m": round(float(np.nanmean(c) - np.nanmedian(ring)), 1),
+                    "slope_deg": round(float(np.degrees(np.arctan(np.nanmean(np.hypot(gx, gy)[px // 2 - 2:px // 2 + 2,
+                                                                                         px // 2 - 2:px // 2 + 2])))), 1),
+                    "dtm_m_per_px": round(dtm.grid.m_per_px, 1)}
+        fig, ax = plt.subplots(1, 2, figsize=(8, 4.2))
+        for a_, arr, cmap, title in ((ax[0], img, "gray", "mosaic"), (ax[1], hgt, "terrain", "DTM height (m)")):
+            if np.isfinite(arr).any():
+                lo, hi = np.nanpercentile(arr, [1, 99])
+                im = a_.imshow(arr, cmap=cmap, vmin=lo, vmax=hi, interpolation="nearest")
+                if cmap != "gray":
+                    fig.colorbar(im, ax=a_, fraction=0.046)
+            a_.plot(px / 2 - 0.5, px / 2 - 0.5, "r+", ms=12)
+            a_.set_title(f"{title}, {size_km:g} km, north up", fontsize=8)
+            a_.set_axis_off()
+        fig.suptitle(f"{lat:.4f}, {lon:.4f} ({source})", fontsize=9)
+        fig.tight_layout()
+        fig.savefig(folder / "context.png", dpi=100)
+        plt.close(fig)
+        return out
+
+    def cutout(self, folder: Path, lat: float, lon: float, size_km: float = 4.0) -> str:
+        """All projected frames covering the point, through stack.py's cutout tool."""
+        area = self.regional(lat, lon)
+        if area is None or area == "ikapati" or not (DATA / "proj" / area / "index.csv").exists():
+            return "no projected frames here"
+        cmd = [sys.executable, str(ROOT / "src" / "stack.py"), "cutout", "--area", area, "--lat", f"{lat:.6f}",
+               "--lon", f"{lon:.6f}", "--size-km", f"{size_km:g}", "--out", str(folder / "cutouts.png")]
+        if area in CLOSED:
+            cmd.append("--open-main")
+        p = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env=os.environ | {"OMP_NUM_THREADS": "1"})
+        return p.stdout.strip().splitlines()[-1] if p.returncode == 0 and p.stdout.strip() else \
+            f"stack.py cutout failed: {(p.stderr or p.stdout).strip().splitlines()[-1:]}"
+
+    def colour(self, lat: float, lon: float, area: str | None, km: float = 1.0) -> list[dict]:
+        if area is None:
+            return []
+        if area not in self._colour:
+            p = ROOT / "results" / ("practice" if area == "haulani" else "main") / f"stack_colour_{area}.csv"
+            self._colour[area] = pd.read_csv(p) if p.exists() else pd.DataFrame(columns=["lat", "lon"])
+        c = self._colour[area]
+        near = c[gc_km(lat, lon, c["lat"].to_numpy(float), c["lon"].to_numpy(float)) <= km] if len(c) else c
+        return near.to_dict("records")
+
+    def vir(self, lat: float, lon: float) -> pd.DataFrame:
+        """VIR IR cubes whose footprint box holds the point; dT at the nearest pixel where processed."""
+        from frames import overlaps
+        from vir_heat import VIR, VOLUMES, cube_list, residuals
+
+        if self._vir is None:
+            self._vir = pd.concat([cube_list(v) for v in VOLUMES], ignore_index=True)
+            self._resid = {}
+        df = self._vir[overlaps(self._vir, (lat, lat, lon, lon))]
+        rows = []
+        for r in df.to_dict("records"):
+            out = {"product": r["product"], "volume": r["volume"], "time": r["time"]}
+            if (VIR / "geo" / f"{r['product']}.npz").exists():
+                if r["product"] not in self._resid:
+                    c = residuals(r, not self.open_main)
+                    self._resid[r["product"]] = None if c is None else \
+                        {k: c[k] for k in ("lat", "lon", "dt", "t", "res", "use")}
+                c = self._resid[r["product"]]
+                if c is not None:
+                    d = np.where(c["use"], gc_km(lat, lon, c["lat"], c["lon"]), np.inf)
+                    k = np.unravel_index(np.argmin(d), d.shape)
+                    if d[k] <= 2 * c["res"][k] / 1000:
+                        out |= {"distance_km": round(float(d[k]), 3), "T_b": round(float(c["t"][k]), 2),
+                                "dT": round(float(c["dt"][k]), 2), "pixel_m": round(float(c["res"][k]))}
+            rows.append(out)
+        return pd.DataFrame(rows, columns=["product", "volume", "time", "distance_km", "T_b", "dT", "pixel_m"])
+
+    def write(self, stream: str, cid: str, lat: float, lon: float, items: pd.DataFrame,
+              auto_feature: str = "centre") -> Path:
+        folder = self.root / stream / cid
+        folder.mkdir(parents=True, exist_ok=True)
+        items.to_csv(folder / "items.csv", index=False)
+        info = {"id": cid, "stream": stream, "lat": lat, "lon": lon}
+        if np.isfinite(lat):
+            self.frames_at(lat, lon).to_csv(folder / "covering_frames.csv", index=False)
+            info |= {"context": self.context(folder, lat, lon), "cutouts": self.cutout(folder, lat, lon),
+                     "colour_clusters_within_1km": self.colour(lat, lon, self.regional(lat, lon))}
+            v = self.vir(lat, lon)
+            v.to_csv(folder / "vir_cubes.csv", index=False)
+            info["vir"] = {"cubes": len(v), "with_dT": int(v["dT"].notna().sum()),
+                           "dT_max": None if v["dT"].isna().all() else float(v["dT"].max())}
+        (folder / "dossier.json").write_text(json.dumps(info, indent=1, default=str))
+        if not (folder / "verdict.txt").exists():
+            (folder / "verdict.txt").write_text(VERDICT_TEMPLATE.format(cid=cid, auto=auto_feature))
+        return folder
+
+
+# --- structure checks -------------------------------------------------------------------------------------
+
+def strongest_blob(tile: np.ndarray) -> tuple[int, int]:
+    """Pixel of the strongest scale-normalised LoG response (sigma 1-3 px), 8 px from the edges."""
+    a = np.where(np.isfinite(tile), tile, np.nanmedian(tile)).astype(np.float64)
+    best = np.zeros_like(a)
+    for s in (1.0, 1.5, 2.0, 3.0):
+        best = np.maximum(best, np.abs(s * s * ndimage.gaussian_laplace(a, s)))
+    best[:8], best[-8:], best[:, :8], best[:, -8:] = 0, 0, 0, 0
+    return tuple(int(v) for v in np.unravel_index(np.argmax(best), best.shape))
+
+
+def shadow_px(crop: np.ndarray, sun_az: float, max_px: int = 15) -> float:
+    """Length of the dark run that starts within 3 px of the centre and runs away from the Sun."""
+    ok = np.isfinite(crop)
+    if ok.mean() < 0.8:
+        return math.nan
+    med = np.median(crop[ok])
+    sig = 1.4826 * np.median(np.abs(crop[ok] - med))
+    if not sig > 0:
+        return math.nan
+    c = (crop.shape[0] - 1) / 2
+    away = math.radians(sun_az + 180.0)
+    t = np.arange(0, max_px + 1)
+    ln, sm = c - t * math.cos(away), c + t * math.sin(away)
+    z = (ndimage.map_coordinates(np.where(ok, crop, med), [ln, sm], order=1) - med) / sig
+    dark = z < SHADOW_Z
+    start = next((k for k in range(4) if dark[k]), None)
+    if start is None:
+        return 0.0
+    end = start
+    while end + 1 < len(dark) and dark[end + 1]:
+        end += 1
+    return float(end - start + 1)
+
+
+def structure_checks(d: Dossier, folder: Path, r: dict, v: dict) -> tuple[pd.DataFrame, dict]:
+    """Feature point, per-frame shadow heights and seam correlation from the projected clear frames."""
+    from isis_map import load
+    from stack import index_of
+    from tiles import get_tile, tile_sun
+
+    tile = get_tile(r, d.maps)
+    sun_az_mosaic, _, _ = tile_sun(r, tile, d.maps)
+    fl, fs = strongest_blob(tile)
+    if (v.get("feature_px") or "").strip():
+        fl, fs = (int(x) for x in v["feature_px"].split(","))
+    n = tile.shape[0]
+    info = {"feature_px": f"{fl},{fs}", "mosaic_sun_az": sun_az_mosaic}
+    if r["source"].startswith("regional"):
+        g = d.maps[r["source"]][0].grid
+        lat, lon = (float(x) for x in g.to_latlon(r["line0"] + fl, r["samp0"] + fs))
+    else:
+        m = r["m_per_px"] / 1000.0
+        lat = r["lat_c"] - (fl - (n - 1) / 2) * m / R_KM * 180 / math.pi
+        lon = (r["lon_c"] + (fs - (n - 1) / 2) * m / (R_KM * math.cos(math.radians(r["lat_c"]))) * 180 / math.pi) % 360
+    info |= {"feature_lat": lat, "feature_lon": lon}
+    area = d.regional(lat, lon)
+    cols = ["product", "time", "m_px", "sun_az", "sun_el", "grid_m", "shadow_px_auto", "height_m_auto", "seam_r",
+            "artificial", "shadow_px", "height_m"]
+    if area is None or area == "ikapati" or not (DATA / "proj" / area / "index.csv").exists():
+        info["seam"] = "not done: no projected frames here"
+        return pd.DataFrame(columns=cols), info
+    grid = d.maps[f"regional_{area}"][0].grid
+    line, samp = (int(round(float(x))) for x in grid.to_pix(lat, lon))
+    mos = d.maps[f"regional_{area}"][0].window(line - 16, line + 17, samp - 16, samp + 17)
+    idx = index_of(area)
+    idx = idx[(idx["filter"] == 1) & (idx["line0"] <= line - 16) & (idx["line0"] + idx["h"] > line + 16)
+              & (idx["samp0"] <= samp - 16) & (idx["samp0"] + idx["w"] > samp + 16)]
+
+    def hp(a):
+        a = np.where(np.isfinite(a), a, np.nanmedian(a))
+        return (a - ndimage.gaussian_filter(a, 2.0)).ravel()
+
+    rows = []
+    for f in idx.to_dict("records"):
+        dn = load(area, f["product"], with_angles=False)
+        y, x = line - int(dn["line0"]), samp - int(dn["samp0"])
+        crop = dn["dn"][y - 16:y + 17, x - 16:x + 17].astype(np.float64)
+        if crop.shape != (33, 33) or not np.isfinite(crop[16, 16]):
+            continue
+        az, el = sun_az_el(lat, lon, f["sun_lat"], f["sun_lon"])
+        L = shadow_px(crop, float(az))
+        seam_r = float(np.corrcoef(hp(mos), hp(crop))[0, 1]) if az_diff(az, sun_az_mosaic) <= SEAM_AZ else math.nan
+        rows.append({"product": f["product"], "time": f["time"], "m_px": f["m_px"], "sun_az": round(float(az), 1),
+                     "sun_el": round(float(el), 1), "grid_m": grid.m_per_px, "shadow_px_auto": L,
+                     "height_m_auto": round(L * grid.m_per_px * math.tan(math.radians(float(el))), 1) if L > 0 else math.nan,
+                     "seam_r": round(seam_r, 3), "artificial": "", "shadow_px": "", "height_m": math.nan})
+    fr = pd.DataFrame(rows, columns=cols)
+    best = fr["seam_r"].max() if fr["seam_r"].notna().any() else math.nan
+    info["seam"] = ("agrees" if best >= SEAM_R else f"disagrees (best r {best:.2f} < {SEAM_R})") if np.isfinite(best) \
+        else f"no frame lit within {SEAM_AZ:g} deg of the mosaic"
+    info["projected_clear_frames"] = len(fr)
+    return fr, info
+
+
+def merge_reviewer_columns(new: pd.DataFrame, path: Path) -> pd.DataFrame:
+    """Keep 'artificial' and 'shadow_px' typed in by a reviewer; height from shadow_px where given,
+    else from the automatic length."""
+    if not len(new):
+        return new
+    if path.exists():
+        old = pd.read_csv(path, dtype={"artificial": str, "shadow_px": str}).set_index("product")
+        for c in ("artificial", "shadow_px"):
+            if c in old:
+                new[c] = new["product"].map(old[c]).fillna("")
+    length = pd.to_numeric(new["shadow_px"], errors="coerce").fillna(new["shadow_px_auto"])
+    new["height_m"] = np.where(length > 0, length * new["grid_m"] * np.tan(np.radians(new["sun_el"])), np.nan).round(1)
+    return new
+
+
+# --- per-stream runners -------------------------------------------------------------------------------
+
+def finish(stream: str, cands: list[dict], cf: CutFlow, out: Path) -> pd.DataFrame:
+    t = pd.DataFrame(cands)
+    if t.empty:
+        t = pd.DataFrame(columns=["id", "stream", "zone", "lat", "lon", "tier", "reason"])
+    else:
+        dup = t["id"].duplicated(keep=False)
+        t.loc[dup, "id"] = t.loc[dup, "id"] + "_" + t[dup].groupby("id").cumcount().astype(str)
+    cf.tiers(t["tier"])
+    t.to_csv(out / f"tiers_{stream}.csv", index=False)
+    flow = cf.frame()
+    flow.to_csv(out / f"cutflow_{stream}.csv", index=False)
+    assert cutflow_consistent(flow), f"{stream}: cut-flow does not add up"
+    return t
+
+
+def tier_groups(stream: str, parts: list[pd.DataFrame], verdict_of, practice: bool = False) -> list[dict]:
+    cands = []
+    for g in parts:
+        lat, lon = latlon(unit(g["lat"], g["lon"]).sum(0))
+        cid = cand_id(stream, lat, lon)
+        tier, why = tier_point(stream, g, verdict_of(stream, cid))
+        if practice and tier == "A":
+            tier, why = "B", f"{why}; practice frames or cubes cannot reach Tier A"
+        cands.append({"id": cid, "stream": stream, "zone": g["zone"].iloc[0], "lat": round(lat, 5),
+                      "lon": round(lon, 5), "n_items": len(g), "n_frames": g["frame"].nunique(),
+                      "frames": ";".join(sorted(g["frame"].astype(str).unique())),
+                      "first": str(g["time"].min()) if "time" in g else "", "tier": tier, "reason": why,
+                      "_items": g})
+    return cands
+
+
+def run_points(stream: str, items: pd.DataFrame, cf: CutFlow, area: str, open_main: bool, m: Match,
+               verdict_of, extra_cuts=None) -> tuple[list[dict], dict, list[dict]]:
+    """Area and blind cuts, stream cuts, grouping, chance repeats and tiers for point items.
+    In the main set, items from practice frames or cubes leave the chain and are tiered on their own
+    (third return value), never above Tier B."""
+    items = area_cuts(items, cf, area, open_main)
+    if extra_cuts is not None:
+        items = extra_cuts(items, cf)
+    practice = []
+    if open_main and "practice" in items:
+        is_p = items["practice"].astype(bool).to_numpy()
+        side = items[is_p].reset_index(drop=True)
+        items = cf.cut(items, ~is_p, "practice frames or cubes",
+                       f"reported separately in practice_items_{stream}.csv, cannot reach Tier A")
+        practice = tier_groups(stream, [side[g == u] for g in [groups_of(side, m)] for u in np.unique(g)]
+                               if len(side) else [], verdict_of, practice=True)
+    parts = group_points(stream, items, cf, m)
+    stats = {}
+    if stream in REPEAT:
+        obs = int(sum(REPEAT[stream](g) for g in parts))
+        stats = {"repeat_groups_observed": obs, **{f"chance_{k}": v for k, v in
+                                                     chance_repeats(items, m, REPEAT[stream]).items()}}
+        cf.note("repeats at one ground point", obs,
+                f"expected by chance {stats['chance_expected']} (95th percentile {stats['chance_p95']}, "
+                f"{stats['chance_trials']} random shifts of {stats['chance_offset_km']} km per frame)")
+    return tier_groups(stream, parts, verdict_of), stats, practice
+
+
+def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
+    cf = CutFlow(stream)
+    verdict = (lambda s, cid: read_verdict(dossier.root / s / cid)) if dossier else (lambda s, cid: {})
+    stats: dict = {}
+    if stream in ("lights", "heat", "glints", "change", "colour"):
+        m = MATCH[stream]
+        if a.stream != "all":
+            m = Match(*(getattr(a, k) if getattr(a, k) is not None else getattr(m, k)
+                        for k in ("radius_km", "radius_px", "height_km", "min_det_sep_px")))
+        if stream == "lights":
+            items, extra = load_lights(a.open_main, cf), cut_lights
+        elif stream == "heat":
+            items, extra = load_heat(a.open_main, cf), spots_heat
+        else:
+            items, extra = load_stack(stream, a.area, a.open_main, cf), None
+            if items is None:
+                return {"status": "no stack.py output for this area"}
+        cands, stats, practice = run_points(stream, items, cf, a.area, a.open_main, m, verdict, extra)
+        stats["match"] = m.__dict__
+        if dossier:
+            for c in cands + practice:
+                dossier.write(stream, c["id"], c["lat"], c["lon"], c["_items"])
+                c["dossier"] = str((dossier.root / stream / c["id"]).relative_to(ROOT))
+        if a.open_main:
+            pd.DataFrame([{k: v for k, v in c.items() if k != "_items"} for c in practice]).to_csv(
+                out / f"practice_items_{stream}.csv", index=False)
+            stats["practice_items"] = pd.Series([c["tier"] for c in practice], dtype=object).value_counts().to_dict()
+    elif stream == "gamma":
+        if a.area != "global" and not a.open_main:
+            return {"status": "practice gamma runs Ceres-wide only (--area global)"}
+        items, halves, thr = gamma_items(a.open_main, cf)
+        items = area_cuts(items, cf, a.area, a.open_main) if len(items) else items.assign(zone=[])
+        cands = []
+        for r in items.to_dict("records"):
+            cid = cand_id(stream, r["lat"], r["lon"])
+            tier, why = tier_gamma(r, halves, verdict(stream, cid))
+            cands.append({"id": cid, "stream": stream, "zone": r["zone"], "lat": r["lat"], "lon": r["lon"],
+                          "ts": r["ts"], **{f"sigma_{h}": r[f"sigma_{h}"] for h in halves}, "tier": tier, "reason": why})
+        stats = {"threshold_ts": thr, "halves": list(halves)}
+    elif stream == "radio":
+        if a.area != "global":
+            return {"status": "radio has no ground position: --area global only"}
+        items = radio_items(a.open_main, cf)
+        cands = []
+        for r in items.to_dict("records"):
+            cid = f"radio_{r['target']}_SB{r['sbid']}_{r['route']}"
+            tier, why = tier_radio(r, verdict(stream, cid))
+            cands.append({"id": cid, "stream": stream, "zone": "global", "lat": math.nan, "lon": math.nan,
+                          "target": r["target"], "snr": r["snr"], "tier": tier, "reason": why})
+    else:
+        if not a.reviews:
+            return {"status": "needs --reviews (merged file from sheets.py merge)"}
+        per = structure_items(Path(a.reviews), a.with_fakes, cf, out / "one_reviewer_structures.csv")
+        t = tile_rows(per["tile_id"])
+        missing = ~per["tile_id"].isin(t.index)
+        if missing.any():
+            raise SystemExit(f"tiles not in data/tiles: {per.loc[missing, 'tile_id'].tolist()[:5]}")
+        per = per.assign(lat=per["tile_id"].map(t["lat_c"]), lon=per["tile_id"].map(t["lon_c"]))
+        per = area_cuts(per, cf, a.area, a.open_main)
+        adj = {}
+        if a.adjudication:
+            j = pd.read_csv(a.adjudication, dtype=str)
+            adj = dict(zip(j.iloc[:, 0].str.upper(), j["class"]))
+        cands = []
+        for r in per.to_dict("records"):
+            cid = f"structures_{r['tile_id']}"
+            folder = dossier.root / stream / cid if dossier else None
+            v = read_verdict(folder)
+            if r["blind_id"] in adj and not v.get("adjudicator_class"):
+                v["adjudicator_class"] = adj[r["blind_id"]]
+            row = t.loc[r["tile_id"]].to_dict() | {"tile_id": r["tile_id"]}
+            frames, info = pd.DataFrame(columns=["artificial", "sun_az", "height_m"]), {"seam": "not done"}
+            if dossier:
+                folder = dossier.write(stream, cid, r["lat"], r["lon"], pd.DataFrame([r]))
+                frames, info = structure_checks(dossier, folder, row, v)
+                frames = merge_reviewer_columns(frames, folder / "frames.csv")
+                frames.to_csv(folder / "frames.csv", index=False)
+                (folder / "checks.json").write_text(json.dumps(info, indent=1, default=str))
+            tier, why = tier_structure(info, frames, v)
+            cands.append({"id": cid, "stream": stream, "zone": r["zone"], "lat": r["lat"], "lon": r["lon"],
+                          "blind_id": r["blind_id"], "kind": r["kind"], "classes": r["classes"], "notes": r["notes"],
+                          "seam": info.get("seam"), "frames_projected": len(frames), "tier": tier, "reason": why,
+                          "dossier": str(folder.relative_to(ROOT)) if dossier else ""})
+    t = finish(stream, [{k: v for k, v in c.items() if k != "_items"} for c in cands], cf, out)
+    return {"candidates": len(t), "tiers": t["tier"].value_counts().reindex(list("ABC"), fill_value=0).to_dict(),
+            **stats}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("stream", choices=STREAMS + ("all",))
+    ap.add_argument("--area", required=True, choices=AREA_CHOICES)
+    ap.add_argument("--open-main", action="store_true", help="main outputs (only after the freeze)")
+    ap.add_argument("--reviews", help="structures: merged reviewer file from sheets.py merge")
+    ap.add_argument("--adjudication", help="structures: CSV of blind_id,class from the adjudicator")
+    ap.add_argument("--with-fakes", action="store_true", help="structures: let planted fakes flow as candidates (dry run)")
+    ap.add_argument("--radius-km", type=float, help="match limit, fixed part (single stream only)")
+    ap.add_argument("--radius-px", type=float, help="match limit, times the coarser item's pixel")
+    ap.add_argument("--height-km", type=float, help="match limit, terrain height times (tan e1 + tan e2)")
+    ap.add_argument("--min-det-sep-px", type=float, help="same camera: detector positions at least this far apart")
+    ap.add_argument("--no-dossiers", action="store_true")
+    ap.add_argument("--set-name", help="output folder name instead of practice/main (e.g. dryrun)")
+    a = ap.parse_args()
+    if a.area in CLOSED and not a.open_main:
+        ap.error(f"{a.area} is blind until the freeze: pass --open-main")
+    if a.stream == "all" and any(getattr(a, k) is not None for k in ("radius_km", "radius_px", "height_km", "min_det_sep_px")):
+        ap.error("match overrides apply to one stream at a time")
+    kind = a.set_name or set_name(a.open_main)
+    out = ROOT / "results" / kind / "candidates" / a.area
+    out.mkdir(parents=True, exist_ok=True)
+    dossier = None if a.no_dossiers else Dossier(DATA / "dossiers" / kind / a.area, a.open_main)
+    summary_path = out / "summary.json"
+    summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
+    for stream in (STREAMS if a.stream == "all" else (a.stream,)):
+        try:
+            summary[stream] = main_run(stream, a, out, dossier)
+        except FileNotFoundError as e:
+            summary[stream] = {"status": f"input missing: {e.filename}"}
+        print(stream, json.dumps(summary[stream], default=str), flush=True)
+    summary_path.write_text(json.dumps(summary, indent=1, default=str))
+
+
+if __name__ == "__main__":
+    main()
