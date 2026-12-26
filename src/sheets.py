@@ -428,26 +428,29 @@ def recall_table(key: pd.DataFrame, art: pd.DataFrame) -> tuple[pd.DataFrame, pd
     return pd.DataFrame(rows), pd.DataFrame(pooled)
 
 
-MAX_BATCH_SHEETS = 12  # reviewers work in batches of at most this many sheets
+MAX_BATCH_SHEETS = 5  # reviewers work in batches of at most this many sheets (providers fail above 5)
 
 
-def check_batches(name: str, batches: list[tuple[str, pd.DataFrame]], key: pd.DataFrame) -> tuple[pd.DataFrame, dict, dict]:
+def check_batches(name: str, batches: list[tuple[str, pd.DataFrame]], key: pd.DataFrame,
+                  max_sheets: int | None = MAX_BATCH_SHEETS) -> tuple[pd.DataFrame, dict, dict]:
     """One reviewer's batches -> (rows with repaired IDs, repairs, report per batch).
 
-    A batch spans at most MAX_BATCH_SHEETS sheets; a larger batch is refused outright (ValueError).
-    Misreads are repaired within each batch against the IDs of the sheets it covers. A batch with an
-    invented ID (not on any sheet after repair) or a repeated ID is void and reported by name, so that
-    its sheets can be redone; the other batches stand. The kept batches together must hold every printed
-    ID exactly once, with at most MAX_CORRECTED of them repaired, or the reviewer cannot be used yet."""
+    A batch spans at most max_sheets sheets; a larger batch is refused outright (ValueError). None
+    turns the cap off, for a reviewer table already assembled from small batches (the committed
+    practice rounds). Misreads are repaired within each batch against the IDs of the sheets it covers.
+    A batch with an invented ID (not on any sheet after repair) or a repeated ID is void and reported
+    by name, so that its sheets can be redone; the other batches stand. The kept batches together must
+    hold every printed ID exactly once, with at most MAX_CORRECTED of them repaired, or the reviewer
+    cannot be used yet."""
     want = set(key["blind_id"])
     sheet_of = dict(zip(key["blind_id"], key["sheet"] if "sheet" in key else ["all"] * len(key)))
     kept, fixed_all, report = [], {}, {}
     for bname, df in batches:
         sheets = sorted({sheet_of[i] for i in df["tile_id"] if i in want})
-        if len(sheets) > MAX_BATCH_SHEETS:
+        if max_sheets is not None and len(sheets) > max_sheets:
             raise ValueError(f"{name}: batch {bname} spans {len(sheets)} sheets, over the "
-                             f"{MAX_BATCH_SHEETS}-sheet batch limit; split it into batches of at most "
-                             f"{MAX_BATCH_SHEETS} sheets")
+                             f"{max_sheets}-sheet batch limit; split it into batches of at most "
+                             f"{max_sheets} sheets")
         ids, fixed = fix_ids(df["tile_id"], {i for i in want if sheet_of[i] in set(sheets)})
         invented, repeated = sorted(set(ids) - want), int(ids.duplicated().sum())
         if invented or repeated:
@@ -468,8 +471,10 @@ def check_batches(name: str, batches: list[tuple[str, pd.DataFrame]], key: pd.Da
 
 
 def merge_reviews(key: pd.DataFrame, reviews: dict) -> tuple[pd.DataFrame, dict]:
-    """reviews: reviewer name -> rows of tile_id (the printed ID), class, confidence, note; or a list of
-    (batch name, rows) when the reviewer worked in batches (see check_batches).
+    """reviews: reviewer name -> a list of (batch name, rows) as read from the batch folders, each batch
+    at most MAX_BATCH_SHEETS sheets (see check_batches); or one table of rows, already assembled from
+    batches, which is not capped (the committed practice rounds). Rows: tile_id (the printed ID),
+    class, confidence, note.
 
     Every printed ID must be there exactly once: a reviewer who did not look at a sheet tends to
     invent IDs, and those rows would otherwise vanish in the join. Returns the long table (one row
@@ -477,8 +482,9 @@ def merge_reviews(key: pd.DataFrame, reviews: dict) -> tuple[pd.DataFrame, dict]
     labels artificial-looking), the one-reviewer-only list, and the fake recall table."""
     merged, summary = [], {}
     for name, rev in reviews.items():
-        batches = [(name, rev)] if isinstance(rev, pd.DataFrame) else list(rev)
-        rev, fixed, report = check_batches(name, batches, key)
+        whole = isinstance(rev, pd.DataFrame)
+        batches = [(name, rev)] if whole else list(rev)
+        rev, fixed, report = check_batches(name, batches, key, None if whole else MAX_BATCH_SHEETS)
         m = key.merge(rev.rename(columns={"tile_id": "blind_id"}), on="blind_id", how="left")
         m["reviewer"] = name
         merged.append(m)
