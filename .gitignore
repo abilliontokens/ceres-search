@@ -13,3 +13,4 @@ __pycache__/
 *.tif
 models/
 review/practice_r*/
+viewer/assets/

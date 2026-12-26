@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ceres search: map and findings so far</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="scene" aria-label="3D map of Ceres">
+  <canvas id="gl" tabindex="0" aria-label="3D view. Drag to move, scroll to zoom, right-drag to tilt. Arrow keys move, plus and minus zoom."></canvas>
+  <div id="labels"></div>
+  <nav id="places" aria-label="Places"></nav>
+  <p id="load" role="status">Loading the map of Ceres</p>
+  <div id="tools" aria-label="View">
+    <button type="button" data-view="in" aria-label="Zoom in">+</button>
+    <button type="button" data-view="out" aria-label="Zoom out">&minus;</button>
+    <button type="button" data-view="tilt" aria-pressed="false">Tilt</button>
+    <button type="button" data-view="north">North up</button>
+  </div>
+  <div id="bar">
+    <fieldset id="surface">
+      <legend class="hide">Show the ground as</legend>
+      <label><input type="radio" name="surface" value="0" checked><span>Photo</span></label>
+      <label><input type="radio" name="surface" value="1"><span>Heights</span></label>
+    </fieldset>
+    <label id="stretch"><span>Heights stretched <output id="factor">2.0×</output></span>
+      <input type="range" id="ex" min="0" max="10" step="0.5" value="2"></label>
+    <div id="scale"><i></i><span></span></div>
+  </div>
+  <div id="ramp" hidden></div>
+  <div id="tip" hidden></div>
+  <aside id="card" hidden aria-live="polite"></aside>
+</main>
+<section id="panel">
+  <header>
+    <h1>Ceres search</h1>
+    <p>Looking for signs of technology on Ceres in photos and scans from NASA's Dawn spacecraft.</p>
+    <div id="tabs" role="tablist" aria-label="Contents"></div>
+  </header>
+  <div id="pages"></div>
+</section>
+<script src="vendor/three.min.js"></script>
+<script src="assets/data.js"></script>
+<script src="viewer.js"></script>
+<script src="panels.js"></script>
+</body>
+</html>
