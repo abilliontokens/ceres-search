@@ -4,23 +4,14 @@
  "n_controls": 401,
  "n_valid": 401,
  "committed_n_candidates": 401,
- "committed_n_valid": 393,
+ "committed_n_valid": 401,
  "committed_removed_within_40km": 1,
- "valid_ids_only_in_mine": [
-  "0004136",
-  "0007-311",
-  "0009511",
-  "0012-495",
-  "0021434",
-  "0029547",
-  "3587067",
-  "3591366"
- ],
+ "valid_ids_only_in_mine": [],
  "valid_ids_only_in_committed": [],
- "volume_ratio_median": 0.9999906250154591,
+ "volume_ratio_median": 0.9999898196797465,
  "volume_ratio_p16_p84": [
-  0.9986942408133456,
-  1.0012630404203047
+  0.9986687725021367,
+  1.0012574784192578
  ],
  "stand_in_summit_lat_lon_height": [
   4.836943280524786,
@@ -34,8 +25,8 @@
   0.793642253660166
  ],
  "committed_S_percentiles_50_95_100": [
-  -0.21951929218923327,
-  0.37888322849444306,
-  0.7949191862886766
+  -0.21928908879231485,
+  0.37347099401237566,
+  0.7949192095416534
  ]
 }

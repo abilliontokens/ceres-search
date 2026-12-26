@@ -357,9 +357,9 @@ def cmd_compare_fields(_):
         "nan_mismatch_px_median_max": [float(d.nan_mismatch_px.median()), int(d.nan_mismatch_px.max())],
         "dS_median_abs_p95_abs_max_abs": [float(dS.abs().median()), float(dS.abs().quantile(0.95)), float(dS.abs().max())],
         "S_committed_fields_percentiles_50_95_100": [float(x) for x in np.percentile(d.S_committed_field, [50, 95, 100])],
-        "max_abs_dp_same_393_over_upper_20pct": float(dp_same.max()),
+        "max_abs_dp_same_fields_over_upper_20pct": float(dp_same.max()),
         "seam_craters_valid_only_here": seam.index.tolist(),
-        "max_abs_dp_401_vs_393_over_upper_20pct": float(dp_seam.max()),
+        "max_abs_dp_adding_seam_craters_over_upper_20pct": float(dp_seam.max()),
         "pass_p_within_0.02_same_set": bool(dp_same.max() <= 0.02)})
 
 

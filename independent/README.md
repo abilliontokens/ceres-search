@@ -29,10 +29,10 @@ After the tag `prereg-freeze-v1`: `c2.py run --open-main`, `d2.py region --open-
 |---|---|---|---|---|
 | C2 crater against its own inverted copy | S = 1.000 | plan test 1.00 ± 0.01 | | pass |
 | C2 crater against white noise | S = 0.022 | plan test abs(S) < 0.2 | | pass |
-| C2 control fields (393 shared) | median field correlation 0.9999995, min 0.9996; median rms difference 0.14% of the field's spread | `c2_control_fields.npz` | | match |
-| C2 S of the 393 controls against the Haulani stand-in, 50th / 95th / 100th percentile | −0.218 / 0.373 / 0.794 (401 controls) | −0.220 / 0.379 / 0.795 (393) | | |
-| C2 p, largest difference over every threshold in the top 20% of S, same 393 fields | 0.005 | | 0.02 | pass |
-| C2 p, effect of the 8 seam craters (401 against 393) on the stand-in | 0.003 | | 0.02 | see A3 |
+| C2 valid controls | 401 of 401 | 401 of 401 (after the A3 fix, 2542f85 / d402d89) | | identical set |
+| C2 control fields (401) | median field correlation 0.9999995, min 0.9996; median rms difference 0.14% of the field's spread | `c2_control_fields.npz` | | match |
+| C2 S of the 401 controls against the Haulani stand-in, 50th / 95th / 100th percentile | −0.218 / 0.373 / 0.794 | −0.219 / 0.373 / 0.795 | | |
+| C2 p, largest difference over every threshold in the top 20% of S, same 401 fields | 0.005 | | 0.02 | pass |
 | Radio thermal model, 1.96 AU, 1655.5 MHz, 180 K | 0.1223 mJy | plan 0.122 | 10% | +0.3% |
 | Radio EIRP, 3.55 AU, 1.25 mJy, 288 MHz | 1.276 × 10⁴ W | plan 1.28 × 10⁴ | 10% | −0.3% |
 | ASKAP thermal flux, 11 snapshots | 0.0107 to 0.1228 mJy | plan 0.01 to 0.12 | | match |
@@ -67,18 +67,18 @@ by up to 0.039 and p by up to 0.013. First and last centres at exactly ±14 km r
 committed fields. Pin: "64 × 64 samples whose first and last centres lie at −14 km and +14 km
 (spacing 28/63 = 0.444 km); for a crater, at ±14 × D / 19 km."
 
-**A3, C2 longitude seam (the committed code is wrong; the text is clear).** The committed run
+**A3, C2 longitude seam (fixed in `src/claims.py` at 2542f85; the text was clear).** The earlier committed run
 marks 8 controls invalid that the text makes valid: 0004136, 0007-311, 0009511, 0012-495,
 0021434, 0029547 (lon 0.4° to 3.0°) and 3587067, 3591366 (lon 358.7°, 359.1°). Every one lies
 within 3° of the 0°/360° edge of the HAMO global DTM. The DTM is finite on both sides of that
 edge (adjacent columns differ by 1 to 38 m, an ordinary neighbouring-pixel step), so "every
 native DTM pixel within radius 0.95 D and every one of the 64 × 64 field samples is finite" holds
-for all 8. All 401 candidates are valid here, against 393 committed. `src/claims.py` needs to
-read across the seam before the main run. On the practice stand-in the 8 craters move p by at
-most 0.003. Against Ahuna they could move p by up to 8 / 402 = 0.020, which is the Phase 9
-limit. Pin: "The HAMO global DTM wraps in longitude (column 0 follows the last column); the base
+for all 8. All 401 candidates are valid here, against 393 committed before the fix. On the
+practice stand-in the 8 craters moved p by at most 0.003; against Ahuna they could have moved it
+by up to 8 / 402 = 0.020, the Phase 9 limit. After the fix both sides have the same 401 valid
+controls. Pin: "The HAMO global DTM wraps in longitude (column 0 follows the last column); the base
 annulus, cavity, field samples and the 0.95 D completeness check all read across the 0°/360°
-edge." Also change "393 of 401 valid" to the count after the fix.
+edge." Also change "393 of 401 valid" to "401 of 401 valid".
 
 **A4, D2 parallel-pair counting (pinned in cf2db90 from `src/detect.py`, now coded here).**
 Segments sorted longest first with a stable sort; for i before j, gap = distance of j's midpoint
@@ -116,5 +116,4 @@ computes the raw fit itself for every tile.
 Run `c2.py run --open-main` (S_B, p, 50 random controls, DLR check), `d2.py region --open-main`
 (784 Ahuna-box tiles) and, once rms at Ceres exists, `radio_limits.py limits`. Compare with the
 committed main outputs: C2 p within ±0.02 and the same verdict, S_lim within 10%, D2 top-50
-overlap ≥ 80%. If A3 is not fixed in `src/claims.py`, compare p over the same 393 controls and
-report both.
+overlap ≥ 80%.
