@@ -2,9 +2,10 @@
 
     python src/isis_map.py --area ahuna|haulani|occator [--workers 4] [--only PRODUCT]
 
-Per frame: dawnfc2isis -> spiceinit (web SPICE, DLR DTM as shape) -> phocube -> cam2map.
-Output data/proj/<area>/<product>.npz: arr float32 [6, h, w] = radiance, phase, emission, incidence,
-local emission, local incidence; line0, samp0 on the DLR grid; shift (registration, applied);
+Per frame: dawnfc2isis -> spiceinit (web SPICE, DLR DTM as shape) -> cam2map; angles come from
+geometry.py on the same grid.
+Output data/proj/<area>/<product>.npz: radiance, phase, emission, incidence, local emission, local
+incidence (read with load()); line0, samp0 on the DLR grid; shift (registration, applied);
 residual_px; corr. data/proj/<area>/index.csv has one row per frame with a status.
 """
 from __future__ import annotations
@@ -22,6 +23,7 @@ from skimage.registration import phase_cross_correlation
 
 from diskguard import ensure_room, wait_for_memory
 from frames import occator_box, select_all
+from geometry import angles, region_surface
 from isis import isis, map_file, offset_on, read_cube, shape_model
 from pds import DATA, read_map
 
@@ -31,19 +33,17 @@ MAX_SHIFT = 12.0
 
 
 def project(img: Path, area: str, work: Path, window: tuple[int, int, int, int]):
-    """Frame -> (bands array, line0, samp0) on the area's DLR grid, before registration.
+    """Frame -> (radiance array, line0, samp0) on the area's DLR grid, before registration.
 
     window = (line0, line1, samp0, samp1) limits the output."""
     name = f"CE_LAMO_L_{REGION[area]}_EQU"
     grid = read_map(DATA / "maps" / f"{name}_DTM.IMG").grid
     dem = shape_model(f"{name}_DTM")
-    a, b, c, m = work / "a.cub", work / "b.cub", work / "c.cub", work / "grid.map"
+    a, c, m = work / "a.cub", work / "c.cub", work / "grid.map"
     isis("dawnfc2isis", from_=img, to=a, cwd=work)
     isis("spiceinit", from_=a, web="true", shape="user", model=dem, cwd=work, tries=5)
-    isis("phocube", from_=a, to=b, dn="true", phase="true", emission="true", incidence="true",
-         localemission="true", localincidence="true", latitude="false", longitude="false", cwd=work)
     map_file(grid, m, window)
-    isis("cam2map", from_=b, map=m, to=c, pixres="map", defaultrange="map", trim="true", cwd=work)
+    isis("cam2map", from_=a, map=m, to=c, pixres="map", defaultrange="map", trim="true", cwd=work)
     arr, info = read_cube(c)
     l0, s0 = offset_on(grid, info)
     ok = np.isfinite(arr[0])
@@ -51,7 +51,7 @@ def project(img: Path, area: str, work: Path, window: tuple[int, int, int, int])
         return None
     ys, xs = np.where(ok.any(1))[0], np.where(ok.any(0))[0]
     y0, y1, x0, x1 = ys[0], ys[-1] + 1, xs[0], xs[-1] + 1
-    return arr[:, y0:y1, x0:x1], l0 + int(y0), s0 + int(x0)
+    return arr[0, y0:y1, x0:x1], l0 + int(y0), s0 + int(x0)
 
 
 def footprint_window(row: dict, area: str, grid) -> tuple[int, int, int, int] | None:
@@ -119,23 +119,27 @@ def one(row: dict, area: str) -> dict:
         got = project(DATA / "fc" / f"{row['product']}.IMG", area, work, window)
         if got is None:
             return rec | {"status": "no overlap with the grid"}
-        arr, l0, s0 = got
-        ref = ref_map.window(l0, l0 + arr.shape[1], s0, s0 + arr.shape[2])
-        if (np.isfinite(arr[0]) & np.isfinite(ref)).sum() < 4096:
+        dn, l0, s0 = got
+        ref = ref_map.window(l0, l0 + dn.shape[0], s0, s0 + dn.shape[1])
+        if (np.isfinite(dn) & np.isfinite(ref)).sum() < 4096:
             return rec | {"status": "overlap under 4096 px"}
-        sh, resid, corr = register(arr[0], ref, row["m_px"] / ref_map.grid.m_per_px)
+        sh, resid, corr = register(dn, ref, row["m_px"] / ref_map.grid.m_per_px)
         rec |= {"dl": sh[0], "ds": sh[1], "residual_px": resid, "corr": corr, "line0": l0, "samp0": s0,
-                "h": arr.shape[1], "w": arr.shape[2]}
+                "h": dn.shape[0], "w": dn.shape[1]}
         if np.hypot(*sh) > MAX_SHIFT:
             return rec | {"status": f"shift over {MAX_SHIFT:g} px"}
-        ok = np.isfinite(arr[0])
-        moved = np.stack([ndimage.shift(np.where(np.isfinite(x), x, 0), sh, order=1, cval=0) for x in arr])
+        ok = np.isfinite(dn)
+        moved = ndimage.shift(np.where(ok, dn, 0), sh, order=1, cval=0)
         good = ndimage.shift(ok.astype(np.float32), sh, order=1, cval=0) > 0.999
-        moved[:, ~good] = np.nan
+        moved[~good] = np.nan
+        p, nrm = region_surface(f"CE_LAMO_L_{REGION[area]}_EQU_DTM")
+        sl = np.s_[l0 : l0 + dn.shape[0], s0 : s0 + dn.shape[1]]
+        ang = angles(p[sl], nrm[sl], row)
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp.npz")
         # Angles need 0.01 degree at most; float16 keeps the archive small.
-        np.savez_compressed(tmp, dn=moved[0].astype(np.float32), ang=moved[1:].astype(np.float16),
+        np.savez_compressed(tmp, dn=moved.astype(np.float32),
+                            ang=np.stack([ang[k] for k in BANDS[1:]]).astype(np.float16),
                             line0=l0, samp0=s0, shift=sh, residual_px=resid, corr=corr)
         tmp.replace(out)
         return rec | {"status": "ok" if resid <= 1.0 else "residual over 1 px"}
