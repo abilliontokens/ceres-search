@@ -3,7 +3,8 @@
   "day_le_200m_by_area": {
    "ahuna": 792,
    "haulani": 868,
-   "occator": 375
+   "occator": 375,
+   "occatorbox": 20
   },
   "day_le_200m_by_area_volume": {
    "ahuna": {
@@ -26,6 +27,11 @@
     "DWNC7FC2_1B": 82,
     "DWNCHFC2_1B": 136,
     "DWNCLFC2_1B": 86
+   },
+   "occatorbox": {
+    "DWNC1FC2_1B": 2,
+    "DWNC7FC2_1B": 4,
+    "DWNCLFC2_1B": 14
    }
   },
   "night_le_1km": 2063,
@@ -51,6 +57,9 @@
    "labelled": 240,
    "of": 240,
    "ids_corrected": {},
+   "batches": {
+    "R1": "ok: 240 IDs on 15 sheets, 0 misread repaired"
+   },
    "artificial_rate_random_real": 0.0125,
    "artificial_rate_all_real": 0.0125,
    "candidate_rate_all_real": 0.0187,
@@ -84,6 +93,9 @@
     "EU6B80": "EU6B8O",
     "QNXYE8": "QNXEY8"
    },
+   "batches": {
+    "R3": "ok: 240 IDs on 15 sheets, 3 misread repaired"
+   },
    "artificial_rate_random_real": 0.025,
    "artificial_rate_all_real": 0.0437,
    "candidate_rate_all_real": 0.0437,
@@ -109,6 +121,591 @@
     "road": "11/16"
    }
   },
+  "structure_candidates": {
+   "rule": "real tile labelled artificial-looking by every reviewer",
+   "n": 2,
+   "tiles": [
+    {
+     "blind_id": "4GDSHH",
+     "tile_id": "-47.787_276.298",
+     "sheet": "sheet002.png",
+     "artificial_by": "R4,R5"
+    },
+    {
+     "blind_id": "6G8NNQ",
+     "tile_id": "-04.096_277.808",
+     "sheet": "sheet002.png",
+     "artificial_by": "R4,R5"
+    }
+   ]
+  },
+  "one_reviewer_only": {
+   "n": 3,
+   "tiles": [
+    {
+     "blind_id": "98ERS5",
+     "tile_id": "-14.473_089.154",
+     "sheet": "sheet004.png",
+     "artificial_by": "R5"
+    },
+    {
+     "blind_id": "VX2327",
+     "tile_id": "+72.021_118.465",
+     "sheet": "sheet014.png",
+     "artificial_by": "R4"
+    },
+    {
+     "blind_id": "XHC9ZY",
+     "tile_id": "+18.296_011.502",
+     "sheet": "sheet014.png",
+     "artificial_by": "R4"
+    }
+   ],
+   "note": "listed, not candidates"
+  },
+  "fake_recall": [
+   {
+    "fake_type": "block",
+    "long_side_px": 8,
+    "reviewer": "R4",
+    "found": 5,
+    "planted": 6,
+    "recall": 0.8333,
+    "recall_low95": 0.4182,
+    "n_max": 7.17,
+    "n_max_point": 3.6,
+    "text": "fewer than 7.2"
+   },
+   {
+    "fake_type": "block",
+    "long_side_px": 8,
+    "reviewer": "R5",
+    "found": 6,
+    "planted": 6,
+    "recall": 1.0,
+    "recall_low95": 0.607,
+    "n_max": 4.94,
+    "n_max_point": 3.0,
+    "text": "fewer than 4.9"
+   },
+   {
+    "fake_type": "block",
+    "long_side_px": 8,
+    "reviewer": "both",
+    "found": 5,
+    "planted": 6,
+    "recall": 0.8333,
+    "recall_low95": 0.4182,
+    "n_max": 7.17,
+    "n_max_point": 3.6,
+    "text": "fewer than 7.2"
+   },
+   {
+    "fake_type": "block",
+    "long_side_px": 12,
+    "reviewer": "R4",
+    "found": 6,
+    "planted": 6,
+    "recall": 1.0,
+    "recall_low95": 0.607,
+    "n_max": 4.94,
+    "n_max_point": 3.0,
+    "text": "fewer than 4.9"
+   },
+   {
+    "fake_type": "block",
+    "long_side_px": 12,
+    "reviewer": "R5",
+    "found": 6,
+    "planted": 6,
+    "recall": 1.0,
+    "recall_low95": 0.607,
+    "n_max": 4.94,
+    "n_max_point": 3.0,
+    "text": "fewer than 4.9"
+   },
+   {
+    "fake_type": "block",
+    "long_side_px": 12,
+    "reviewer": "both",
+    "found": 6,
+    "planted": 6,
+    "recall": 1.0,
+    "recall_low95": 0.607,
+    "n_max": 4.94,
+    "n_max_point": 3.0,
+    "text": "fewer than 4.9"
+   },
+   {
+    "fake_type": "block",
+    "long_side_px": 16,
+    "reviewer": "R4",
+    "found": 4,
+    "planted": 4,
+    "recall": 1.0,
+    "recall_low95": 0.4729,
+    "n_max": 6.34,
+    "n_max_point": 3.0,
+    "text": "fewer than 6.3"
+   },
+   {
+    "fake_type": "block",
+    "long_side_px": 16,
+    "reviewer": "R5",
+    "found": 4,
+    "planted": 4,
+    "recall": 1.0,
+    "recall_low95": 0.4729,
+    "n_max": 6.34,
+    "n_max_point": 3.0,
+    "text": "fewer than 6.3"
+   },
+   {
+    "fake_type": "block",
+    "long_side_px": 16,
+    "reviewer": "both",
+    "found": 4,
+    "planted": 4,
+    "recall": 1.0,
+    "recall_low95": 0.4729,
+    "n_max": 6.34,
+    "n_max_point": 3.0,
+    "text": "fewer than 6.3"
+   },
+   {
+    "fake_type": "grid",
+    "long_side_px": 10,
+    "reviewer": "R4",
+    "found": 7,
+    "planted": 8,
+    "recall": 0.875,
+    "recall_low95": 0.5293,
+    "n_max": 5.67,
+    "n_max_point": 3.43,
+    "text": "fewer than 5.7"
+   },
+   {
+    "fake_type": "grid",
+    "long_side_px": 10,
+    "reviewer": "R5",
+    "found": 7,
+    "planted": 8,
+    "recall": 0.875,
+    "recall_low95": 0.5293,
+    "n_max": 5.67,
+    "n_max_point": 3.43,
+    "text": "fewer than 5.7"
+   },
+   {
+    "fake_type": "grid",
+    "long_side_px": 10,
+    "reviewer": "both",
+    "found": 7,
+    "planted": 8,
+    "recall": 0.875,
+    "recall_low95": 0.5293,
+    "n_max": 5.67,
+    "n_max_point": 3.43,
+    "text": "fewer than 5.7"
+   },
+   {
+    "fake_type": "grid",
+    "long_side_px": 18,
+    "reviewer": "R4",
+    "found": 7,
+    "planted": 8,
+    "recall": 0.875,
+    "recall_low95": 0.5293,
+    "n_max": 5.67,
+    "n_max_point": 3.43,
+    "text": "fewer than 5.7"
+   },
+   {
+    "fake_type": "grid",
+    "long_side_px": 18,
+    "reviewer": "R5",
+    "found": 8,
+    "planted": 8,
+    "recall": 1.0,
+    "recall_low95": 0.6877,
+    "n_max": 4.36,
+    "n_max_point": 3.0,
+    "text": "fewer than 4.4"
+   },
+   {
+    "fake_type": "grid",
+    "long_side_px": 18,
+    "reviewer": "both",
+    "found": 7,
+    "planted": 8,
+    "recall": 0.875,
+    "recall_low95": 0.5293,
+    "n_max": 5.67,
+    "n_max_point": 3.43,
+    "text": "fewer than 5.7"
+   },
+   {
+    "fake_type": "lshape",
+    "long_side_px": 12,
+    "reviewer": "R4",
+    "found": 9,
+    "planted": 16,
+    "recall": 0.5625,
+    "recall_low95": 0.3334,
+    "n_max": 9.0,
+    "n_max_point": 5.33,
+    "text": "fewer than 9.0"
+   },
+   {
+    "fake_type": "lshape",
+    "long_side_px": 12,
+    "reviewer": "R5",
+    "found": 12,
+    "planted": 16,
+    "recall": 0.75,
+    "recall_low95": 0.5156,
+    "n_max": 5.82,
+    "n_max_point": 4.0,
+    "text": "fewer than 5.8"
+   },
+   {
+    "fake_type": "lshape",
+    "long_side_px": 12,
+    "reviewer": "both",
+    "found": 9,
+    "planted": 16,
+    "recall": 0.5625,
+    "recall_low95": 0.3334,
+    "n_max": 9.0,
+    "n_max_point": 5.33,
+    "text": "fewer than 9.0"
+   },
+   {
+    "fake_type": "pad",
+    "long_side_px": 8,
+    "reviewer": "R4",
+    "found": 0,
+    "planted": 8,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": NaN,
+    "n_max_point": NaN,
+    "text": "not limited"
+   },
+   {
+    "fake_type": "pad",
+    "long_side_px": 8,
+    "reviewer": "R5",
+    "found": 2,
+    "planted": 8,
+    "recall": 0.25,
+    "recall_low95": 0.0464,
+    "n_max": NaN,
+    "n_max_point": 12.0,
+    "text": "not limited"
+   },
+   {
+    "fake_type": "pad",
+    "long_side_px": 8,
+    "reviewer": "both",
+    "found": 0,
+    "planted": 8,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": NaN,
+    "n_max_point": NaN,
+    "text": "not limited"
+   },
+   {
+    "fake_type": "pad",
+    "long_side_px": 12,
+    "reviewer": "R4",
+    "found": 5,
+    "planted": 8,
+    "recall": 0.625,
+    "recall_low95": 0.2892,
+    "n_max": 10.37,
+    "n_max_point": 4.8,
+    "text": "fewer than 10.4"
+   },
+   {
+    "fake_type": "pad",
+    "long_side_px": 12,
+    "reviewer": "R5",
+    "found": 3,
+    "planted": 8,
+    "recall": 0.375,
+    "recall_low95": 0.1111,
+    "n_max": 27.0,
+    "n_max_point": 8.0,
+    "text": "fewer than 27.0"
+   },
+   {
+    "fake_type": "pad",
+    "long_side_px": 12,
+    "reviewer": "both",
+    "found": 3,
+    "planted": 8,
+    "recall": 0.375,
+    "recall_low95": 0.1111,
+    "n_max": 27.0,
+    "n_max_point": 8.0,
+    "text": "fewer than 27.0"
+   },
+   {
+    "fake_type": "road",
+    "long_side_px": 20,
+    "reviewer": "R4",
+    "found": 0,
+    "planted": 6,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": NaN,
+    "n_max_point": NaN,
+    "text": "not limited"
+   },
+   {
+    "fake_type": "road",
+    "long_side_px": 20,
+    "reviewer": "R5",
+    "found": 1,
+    "planted": 6,
+    "recall": 0.1667,
+    "recall_low95": 0.0085,
+    "n_max": NaN,
+    "n_max_point": 18.0,
+    "text": "not limited"
+   },
+   {
+    "fake_type": "road",
+    "long_side_px": 20,
+    "reviewer": "both",
+    "found": 0,
+    "planted": 6,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": NaN,
+    "n_max_point": NaN,
+    "text": "not limited"
+   },
+   {
+    "fake_type": "road",
+    "long_side_px": 60,
+    "reviewer": "R4",
+    "found": 5,
+    "planted": 6,
+    "recall": 0.8333,
+    "recall_low95": 0.4182,
+    "n_max": 7.17,
+    "n_max_point": 3.6,
+    "text": "fewer than 7.2"
+   },
+   {
+    "fake_type": "road",
+    "long_side_px": 60,
+    "reviewer": "R5",
+    "found": 5,
+    "planted": 6,
+    "recall": 0.8333,
+    "recall_low95": 0.4182,
+    "n_max": 7.17,
+    "n_max_point": 3.6,
+    "text": "fewer than 7.2"
+   },
+   {
+    "fake_type": "road",
+    "long_side_px": 60,
+    "reviewer": "both",
+    "found": 5,
+    "planted": 6,
+    "recall": 0.8333,
+    "recall_low95": 0.4182,
+    "n_max": 7.17,
+    "n_max_point": 3.6,
+    "text": "fewer than 7.2"
+   },
+   {
+    "fake_type": "road",
+    "long_side_px": 150,
+    "reviewer": "R4",
+    "found": 3,
+    "planted": 4,
+    "recall": 0.75,
+    "recall_low95": 0.2486,
+    "n_max": 12.07,
+    "n_max_point": 4.0,
+    "text": "fewer than 12.1"
+   },
+   {
+    "fake_type": "road",
+    "long_side_px": 150,
+    "reviewer": "R5",
+    "found": 4,
+    "planted": 4,
+    "recall": 1.0,
+    "recall_low95": 0.4729,
+    "n_max": 6.34,
+    "n_max_point": 3.0,
+    "text": "fewer than 6.3"
+   },
+   {
+    "fake_type": "road",
+    "long_side_px": 150,
+    "reviewer": "both",
+    "found": 3,
+    "planted": 4,
+    "recall": 0.75,
+    "recall_low95": 0.2486,
+    "n_max": 12.07,
+    "n_max_point": 4.0,
+    "text": "fewer than 12.1"
+   }
+  ],
+  "limits_both": [
+   {
+    "fake_type": "block",
+    "size": 8,
+    "found": 5,
+    "planted": 6,
+    "recall": 0.8333,
+    "recall_low95": 0.4182,
+    "n_max": 7.17,
+    "n_max_point": 3.6,
+    "text": "fewer than 7.2",
+    "this_size_or_larger": "fewer than 7.2",
+    "ladder_average": "fewer than 4.1"
+   },
+   {
+    "fake_type": "block",
+    "size": 12,
+    "found": 6,
+    "planted": 6,
+    "recall": 1.0,
+    "recall_low95": 0.607,
+    "n_max": 4.94,
+    "n_max_point": 3.0,
+    "text": "fewer than 4.9",
+    "this_size_or_larger": "fewer than 6.3",
+    "ladder_average": "fewer than 4.0"
+   },
+   {
+    "fake_type": "block",
+    "size": 16,
+    "found": 4,
+    "planted": 4,
+    "recall": 1.0,
+    "recall_low95": 0.4729,
+    "n_max": 6.34,
+    "n_max_point": 3.0,
+    "text": "fewer than 6.3",
+    "this_size_or_larger": "fewer than 6.3",
+    "ladder_average": "fewer than 6.3"
+   },
+   {
+    "fake_type": "grid",
+    "size": 10,
+    "found": 7,
+    "planted": 8,
+    "recall": 0.875,
+    "recall_low95": 0.5293,
+    "n_max": 5.67,
+    "n_max_point": 3.43,
+    "text": "fewer than 5.7",
+    "this_size_or_larger": "fewer than 5.7",
+    "ladder_average": "fewer than 4.6"
+   },
+   {
+    "fake_type": "grid",
+    "size": 18,
+    "found": 7,
+    "planted": 8,
+    "recall": 0.875,
+    "recall_low95": 0.5293,
+    "n_max": 5.67,
+    "n_max_point": 3.43,
+    "text": "fewer than 5.7",
+    "this_size_or_larger": "fewer than 5.7",
+    "ladder_average": "fewer than 5.7"
+   },
+   {
+    "fake_type": "lshape",
+    "size": 12,
+    "found": 9,
+    "planted": 16,
+    "recall": 0.5625,
+    "recall_low95": 0.3334,
+    "n_max": 9.0,
+    "n_max_point": 5.33,
+    "text": "fewer than 9.0",
+    "this_size_or_larger": "fewer than 9.0",
+    "ladder_average": "fewer than 9.0"
+   },
+   {
+    "fake_type": "pad",
+    "size": 8,
+    "found": 0,
+    "planted": 8,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": NaN,
+    "n_max_point": NaN,
+    "text": "not limited",
+    "this_size_or_larger": "not limited",
+    "ladder_average": "not limited"
+   },
+   {
+    "fake_type": "pad",
+    "size": 12,
+    "found": 3,
+    "planted": 8,
+    "recall": 0.375,
+    "recall_low95": 0.1111,
+    "n_max": 27.0,
+    "n_max_point": 8.0,
+    "text": "fewer than 27.0",
+    "this_size_or_larger": "fewer than 27.0",
+    "ladder_average": "fewer than 27.0"
+   },
+   {
+    "fake_type": "road",
+    "size": 20,
+    "found": 0,
+    "planted": 6,
+    "recall": 0.0,
+    "recall_low95": 0.0,
+    "n_max": NaN,
+    "n_max_point": NaN,
+    "text": "not limited",
+    "this_size_or_larger": "not limited",
+    "ladder_average": "fewer than 10.8"
+   },
+   {
+    "fake_type": "road",
+    "size": 60,
+    "found": 5,
+    "planted": 6,
+    "recall": 0.8333,
+    "recall_low95": 0.4182,
+    "n_max": 7.17,
+    "n_max_point": 3.6,
+    "text": "fewer than 7.2",
+    "this_size_or_larger": "fewer than 12.1",
+    "ladder_average": "fewer than 6.1"
+   },
+   {
+    "fake_type": "road",
+    "size": 150,
+    "found": 3,
+    "planted": 4,
+    "recall": 0.75,
+    "recall_low95": 0.2486,
+    "n_max": 12.07,
+    "n_max_point": 4.0,
+    "text": "fewer than 12.1",
+    "this_size_or_larger": "fewer than 12.1",
+    "ladder_average": "fewer than 12.1"
+   }
+  ],
   "round1_both": {
    "fakes_found": 55,
    "fakes": 80,
@@ -126,6 +723,9 @@
    "labelled": 240,
    "of": 240,
    "ids_corrected": {},
+   "batches": {
+    "R4": "ok: 240 IDs on 15 sheets, 0 misread repaired"
+   },
    "artificial_rate_random_real": 0.025,
    "artificial_rate_all_real": 0.025,
    "candidate_rate_all_real": 0.025,
@@ -155,6 +755,9 @@
    "labelled": 240,
    "of": 240,
    "ids_corrected": {},
+   "batches": {
+    "R5": "ok: 240 IDs on 15 sheets, 0 misread repaired"
+   },
    "artificial_rate_random_real": 0.0187,
    "artificial_rate_all_real": 0.0187,
    "candidate_rate_all_real": 0.0187,
@@ -195,7 +798,7 @@
   }
  },
  "detector_recall_on_reviewer_fake_mix_global_practice": {
-  "block": 0.0234,
+  "block": 0.0312,
   "grid": 0.05,
   "lshape": 0.0,
   "pad": 0.0125,
@@ -203,6 +806,6 @@
  },
  "detector_gate_recall_12px_block_30pct": {
   "global_practice": 0.0375,
-  "haulani": 0.025
+  "haulani": 0.0
  }
 }
