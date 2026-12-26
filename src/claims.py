@@ -3,11 +3,13 @@ inverted copy of Ahuna) and C3 (Occator square), Plan 3.12 and Phase 8.
 
 Usage (on the server, in the repo root):
   .venv/bin/python src/claims.py synth [--workers 4]        C1 gate on synthetic data
+  .venv/bin/python src/claims.py synth --n-pyr 100 --n-dome 100 --n-blur 0 --n-hard 0 --seed 914000000 --holdout
   .venv/bin/python src/claims.py c2-controls                control craters only
+  .venv/bin/python src/claims.py c3-trial                   C3 frame test and chance control on Haulani
   .venv/bin/python src/claims.py c1 --open-main [--dtm dlr|hamo]
   .venv/bin/python src/claims.py c2 --open-main
   .venv/bin/python src/claims.py domes --open-main          10 named reference domes
-  .venv/bin/python src/claims.py c3 --open-main --d2-score S --d2-table CSV
+  .venv/bin/python src/claims.py c3 --open-main
 
 C1: height above a robust plane through the 13 to 20 km annulus (which removes
 the ellipsoid tilt), an elliptical dome (M1) against polyhedral cones with 3 to
@@ -15,9 +17,18 @@ the ellipsoid tilt), an elliptical dome (M1) against polyhedral cones with 3 to
 cross-validation refits each model from its full-data optimum with one
 azimuthal eighth held out; the best M2 has the fewest faces within 1 percent
 of the lowest cross-validated RMS. Fits run on the DTM block-medianed to 0.25 km.
+c1 and domes then test synthetic pyramids of the target's fitted size and slope
+with noise at the target's own roughness: "pyramid-like" if both criteria pass,
+"dome-like" if they fail and at least 90 percent of the matched pyramids pass,
+otherwise "inconclusive".
 
 C2: 64 by 64 fields; S is the largest Pearson r over rotations (5 degree
 steps), mirroring and five scales. c2-controls never opens Ahuna or Crater B.
+
+C3: D2 percentile of the square's global tile among the practice tiles, and the
+number of Framing Camera frames with different Sun azimuths that show the
+square's two edge directions, compared with the same test at 200 random spots
+in the Occator crater box.
 
 c1, c2, c3 and domes refuse to run without --open-main (used after the freeze).
 """
@@ -37,14 +48,13 @@ from scipy import ndimage, sparse
 from scipy.optimize import least_squares
 
 from diskguard import wait_for_memory
-from frames import AHUNA_LATLON, CRATER_B, index
+from frames import AHUNA_LATLON, CRATER_B, index, select_all
 from pds import DATA, R_KM, gc_km, read_craters, read_gazetteer, read_map
 
 ROOT = Path(__file__).resolve().parent.parent
 HAMO_DTM = "CE_HAMO_G_00N_180E_EQU_DTM"
 AHUNA_DTM = "CE_LAMO_L_AHUNAMONS_EQU_DTM"
 OCCATOR_DTM = "CE_LAMO_L_OCCATOR_EQU_DTM"
-OCCATOR_MOSAIC = "CE_LAMO_L_OCCATOR_EQU_CLR"
 HAULANI_DTM = "CE_LAMO_L_HAULANI_EQU_DTM"
 REFERENCE_DOMES = ["Lughnasa Tholus", "Dalien Tholus", "Wangala Tholus", "Liberalia Mons", "Cosecha Tholus",
                    "Kwanzaa Tholus", "Aymuray Tholi", "Hosil Tholus", "Mikeli Tholus", "Yamor Mons"]
@@ -52,6 +62,8 @@ AHUNA_D_KM = 20.0
 FIT_SPACING_KM = 0.25
 CV_GAIN_MIN = 0.20
 EDGE_RATIO_MIN = 3.0
+MATCH_MIN_RATE = 0.9
+ROUGH_SIGMA_KM = 2.0
 
 
 # --- base plane -----------------------------------------------------------------------------
@@ -214,7 +226,7 @@ def edge_ratio(h, X, Y, cone, footprint):
     return float(lap[edges].mean() / lap[flank].mean())
 
 
-def analyse_heightfield(z, px_km, py_km, summit_rc, crater_b_xy=None, n_starts=20, seed=0):
+def analyse_heightfield(z, px_km, py_km, summit_rc, crater_b_xy=None, n_starts=20, seed=0, extras=None):
     """C1 on a DTM window (rows north to south). Coordinates are km east and north of the summit."""
     t0 = time.time()
     rows, cols = np.indices(z.shape)
@@ -256,6 +268,8 @@ def analyse_heightfield(z, px_km, py_km, summit_rc, crater_b_xy=None, n_starts=2
         return {"params": [float(v) for v in m["params"]], "h0": m["h0"], "rms": m["rms"]}
 
     gain = 1.0 - cv2 / cv1
+    if extras is not None:
+        extras.update(h=hd, X=X, Y=Y, m1=m1, m2=m2, cv1=cv1, cv2=cv2, crater_b_xy=crater_b_xy)
     flagged = bool(gain >= CV_GAIN_MIN and ratio >= EDGE_RATIO_MIN)
     return {
         "base_plane_coef": [float(v) for v in coef], "downsample_factor": f, "fit_spacing_km": step,
@@ -305,6 +319,133 @@ def analyse_product(prod, lat, lon, crater_b=None, diameter_km=AHUNA_D_KM, **kw)
     out = analyse_heightfield(z, px / scale, py / scale, rc, cb_xy, **kw)
     slat, slon = prod.grid.to_latlon(l0 + rc[0], s0 + rc[1])
     return out | {"summit_latlon": [float(slat), float(slon)], "horizontal_scale": scale}
+
+
+# --- C1 verdict: could a pyramid like this one have been recognised on ground like this? -----------
+
+def highpass_rms(a, mask, step_km):
+    """RMS of a about its ROUGH_SIGMA_KM Gaussian mean, both computed inside the mask only."""
+    m = mask & np.isfinite(a)
+    sigma = ROUGH_SIGMA_KM / step_km
+    w = ndimage.gaussian_filter(m.astype(float), sigma, mode="constant")
+    smooth = ndimage.gaussian_filter(np.where(m, a, 0.0), sigma, mode="constant") / np.maximum(w, 1e-9)
+    return float(np.sqrt(np.mean((a[m] - smooth[m]) ** 2)))
+
+
+def _annulus(X, Y, crater_b_xy=None):
+    r = np.hypot(X, Y)
+    ann = (r >= 13.0) & (r <= 20.0)
+    if crater_b_xy is not None:
+        ann &= np.hypot(X - crater_b_xy[0], Y - crater_b_xy[1]) > 12.0
+    return ann
+
+
+def _flank(unit):
+    """The band of a fitted model (unit height) between the foot and the top creases."""
+    return (unit > 0.12) & (unit < min(0.88, float(unit.max()) - 0.02))
+
+
+def target_roughness(extras, patches):
+    """Target roughness in the annulus and on the flanks of the better model, and the factor
+    that scales the noise patches to the larger of the two, both measured the same way."""
+    h, X, Y = extras["h"], extras["X"], extras["Y"]
+    dome_better = extras["cv1"] <= extras["cv2"]
+    fit, unit = (extras["m1"], dome_unit) if dome_better else (extras["m2"], cone_unit)
+    resid = h - fit["h0"] * unit(fit["params"], X, Y)
+    step = float(X[0, 1] - X[0, 0])
+    sx, sy = _frame_xy()
+    masks = {"annulus": (h, _annulus(X, Y, extras["crater_b_xy"]), _annulus(sx, sy)),
+             "flank": (resid, _flank(unit(fit["params"], X, Y)), _flank(unit(fit["params"], sx, sy)))}
+    out = {"better_model": "dome" if dome_better else "cone"}
+    for name, (field, mask, syn_mask) in masks.items():
+        out[f"{name}_rms_m"] = highpass_rms(field, mask, step)
+        out[f"{name}_noise_rms_m"] = float(np.mean([highpass_rms(p, syn_mask, SYN_STEP) for p in patches]))
+    name = max(("annulus", "flank"), key=lambda k: out[f"{k}_rms_m"])
+    out["roughness_m"] = out[f"{name}_rms_m"]
+    out["noise_scale"] = out["roughness_m"] / out[f"{name}_noise_rms_m"]
+    return out
+
+
+def pyramid_spec(cone):
+    """Base area, elongation, height and flat-top fraction of the fitted cone."""
+    X, Y = _frame_xy()
+    base = cone_unit(cone["params"], X, Y) > 0
+    ev = np.linalg.eigvalsh(np.cov(np.vstack([X[base], Y[base]])))
+    return {"base_km2": float(base.sum()) * SYN_STEP ** 2, "axis_ratio": float(np.sqrt(ev[0] / ev[1])),
+            "h0_m": float(cone["h0"]), "flat": float(np.clip(1.0 - cone["params"][2], 0.0, 0.6))}
+
+
+def matched_pyramid(rng, spec):
+    """4- or 5-face pyramid with the target's base area, elongation, apex height and flat top."""
+    X, Y = _frame_xy()
+    n = int(rng.choice([4, 5]))
+    a = float(np.sqrt(spec["base_km2"] / (n / 2 * np.sin(2 * np.pi / n) * spec["axis_ratio"])))
+    b = a * spec["axis_ratio"]
+    ang = 2 * np.pi * (np.arange(n) + rng.uniform(-0.2, 0.2, n)) / n
+    rot = rng.uniform(0, np.pi)
+    cr, sr = np.cos(rot), np.sin(rot)
+    verts = np.column_stack([a * np.cos(ang), b * np.sin(ang)]) @ np.array([[cr, sr], [-sr, cr]])
+    z, _ = _faceted(X, Y, verts, rng.uniform(-0.1, 0.1, 2) * b, spec["h0_m"], spec["flat"])
+    return z
+
+
+def _matched_case(task):
+    spec, scale, blur_km, i, seed, n_starts = task
+    wait_for_memory()
+    rng = np.random.default_rng(seed)
+    z = matched_pyramid(rng, spec)
+    if blur_km > 0:
+        z = ndimage.gaussian_filter(z, blur_km / SYN_STEP)
+    z = z + scale * _noise(_PATCHES["match"], i)
+    return analyse_heightfield(z, SYN_STEP, SYN_STEP, _summit(z), n_starts=n_starts, seed=seed)["pyramid_like"]
+
+
+def width_at(blurs_km, rates, level):
+    """Edge blur sigma (km) where the flagged rate first falls below level; None if it never does."""
+    for i, rate in enumerate(rates):
+        if rate < level:
+            if i == 0:
+                return 0.0
+            return float(np.interp(level, [rate, rates[i - 1]], [blurs_km[i], blurs_km[i - 1]]))
+    return None
+
+
+def c1_verdict(flagged, matched_rate):
+    if flagged:
+        return "pyramid-like"
+    return "dome-like" if matched_rate >= MATCH_MIN_RATE else "inconclusive"
+
+
+def matched_test(extras, workers, n_first=50, n_sweep=30, blurs_km=(0.0, 0.125, 0.25, 0.375, 0.5, 0.75, 1.0),
+                 n_starts=20, seed0=731000000):
+    """Flagged rate of pyramids matched to the target, with growing edge blur until under 50 percent."""
+    _PATCHES["match"] = haulani_patches()[0]
+    rough = target_roughness(extras, _PATCHES["match"])
+    spec = pyramid_spec(extras["m2"])
+    done, rates, counts = [], [], []
+    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as ex:
+        for k, blur in enumerate(blurs_km):
+            n = n_first if k == 0 else n_sweep
+            flags = list(ex.map(_matched_case, [(spec, rough["noise_scale"], blur, i, seed0 + 1000 * k + i, n_starts)
+                                                for i in range(n)]))
+            done.append(blur)
+            rates.append(float(np.mean(flags)))
+            counts.append(f"{sum(flags)}/{n}")
+            print("matched pyramids, edge blur", blur, "km:", counts[-1], flush=True)
+            if rates[-1] < 0.5:
+                break
+    return {"roughness": rough, "spec": spec, "blur_sigma_km": done, "flagged": counts, "rate_sharp": rates[0],
+            "edge_width_below_90pct_km": width_at(done, rates, 0.9),
+            "edge_width_below_50pct_km": width_at(done, rates, 0.5)}
+
+
+def c1_on_target(prod, lat, lon, workers, **kw):
+    """analyse_product plus the matched-pyramid test and the three-way verdict."""
+    extras = {}
+    out = analyse_product(prod, lat, lon, extras=extras, **kw)
+    out["matched"] = matched_test(extras, workers)
+    out["verdict"] = c1_verdict(out["pyramid_like"], out["matched"]["rate_sharp"])
+    return out
 
 
 # --- C1 synthetic gate ------------------------------------------------------------------------
@@ -386,6 +527,13 @@ def synth_pyramid(rng):
     verts = np.column_stack([a * np.cos(ang), b * np.sin(ang)]) @ np.array([[cr, sr], [-sr, cr]])
     apex = rng.uniform(-1.0, 1.0, 2)
     h0, flat = rng.uniform(3600, 4600), rng.uniform(0.0, 0.3)
+    z, slopes = _faceted(X, Y, verts, apex, h0, flat)
+    return z, {"n_faces": n, "a_km": a, "b_km": b, "h0_m": h0, "flat": flat, "flank_slopes_deg": slopes}
+
+
+def _faceted(X, Y, verts, apex, h0, flat):
+    """Height of a pyramid over the polygon verts with its apex at `apex`, truncated at h0 (1 - flat)."""
+    n = len(verts)
     t = np.full(X.shape, -np.inf)
     slopes = []
     for j in range(n):
@@ -396,8 +544,7 @@ def synth_pyramid(rng):
         s = float(nrm @ (p1 - apex))
         slopes.append(float(np.degrees(np.arctan(h0 / 1000.0 / s))))
         t = np.maximum(t, ((X - apex[0]) * nrm[0] + (Y - apex[1]) * nrm[1]) / s)
-    z = np.minimum(h0 * np.clip(1.0 - t, 0.0, None), h0 * (1.0 - flat))
-    return z, {"n_faces": n, "a_km": a, "b_km": b, "h0_m": h0, "flat": flat, "flank_slopes_deg": slopes}
+    return np.minimum(h0 * np.clip(1.0 - t, 0.0, None), h0 * (1.0 - flat)), slopes
 
 
 def synth_dome(rng, kind):
@@ -430,6 +577,19 @@ _PATCHES: dict[str, list] = {}
 DOME_KINDS = ("plain", "trough", "asym", "bump", "rough")
 
 
+def _noise(patches, i):
+    """Patch i with one of its 8 rotations and reflections."""
+    noise = np.rot90(patches[i % len(patches)], (i // len(patches)) % 4)
+    return noise.T if (i // (4 * len(patches))) % 2 else noise
+
+
+def _summit(z):
+    """Highest pixel within 8 km of the synthetic grid's centre."""
+    rows, cols = np.indices(z.shape)
+    near = np.hypot(rows - SYN_N // 2, cols - SYN_N // 2) * SYN_STEP <= 8.0
+    return np.unravel_index(int(np.argmax(np.where(near, z, -np.inf))), z.shape)
+
+
 def _synth_case(task):
     series, shape, i, seed, blur_km, n_starts = task
     wait_for_memory()
@@ -437,15 +597,8 @@ def _synth_case(task):
     z, meta = synth_pyramid(rng) if shape == "pyramid" else synth_dome(rng, DOME_KINDS[i % 5])
     if blur_km > 0:
         z = ndimage.gaussian_filter(z, blur_km / SYN_STEP)
-    patches = _PATCHES["full" if series == "hard" else "fine"]
-    noise = np.rot90(patches[i % len(patches)], (i // len(patches)) % 4)
-    if (i // (4 * len(patches))) % 2:
-        noise = noise.T
-    z = z + noise
-    rows, cols = np.indices(z.shape)
-    near = np.hypot(rows - SYN_N // 2, cols - SYN_N // 2) * SYN_STEP <= 8.0
-    summit = np.unravel_index(int(np.argmax(np.where(near, z, -np.inf))), z.shape)
-    res = analyse_heightfield(z, SYN_STEP, SYN_STEP, summit, n_starts=n_starts, seed=seed)
+    z = z + _noise(_PATCHES["full" if series == "hard" else "fine"], i)
+    res = analyse_heightfield(z, SYN_STEP, SYN_STEP, _summit(z), n_starts=n_starts, seed=seed)
     return {"series": series, "shape": shape, "seed": seed, "blur_km": blur_km, "meta": meta,
             **{k: res[k] for k in ("pyramid_like", "cv_improvement", "edge_laplacian_ratio", "m1_cv_rms",
                                    "m2_cv_rms", "runtime_s")},
@@ -642,26 +795,198 @@ def sun_azimuth(lat, lon, sun_lat, sun_lon):
                                        np.cos(a) * np.sin(b) - np.sin(a) * np.cos(b) * np.cos(dl))) % 360)
 
 
-def persistence(square, expected, proj_dir, grid, half_km):
-    """Per projected Occator frame: which expected edge directions it shows, and its Sun azimuth.
+def sample_spots(box, square, ref_map, frames, half, n=200, min_sep_km=2.0, seed=0):
+    """n random spots in box = (lat0, lat1, lon0, lon1), min_sep_km from the square and each other.
 
-    A frame shows the square when at least two expected directions (or the only one) match."""
-    lc, sc = (float(v) for v in grid.to_pix(*square))
-    half = int(round(half_km * 1000.0 / grid.m_per_px))
-    frames = index().drop_duplicates("product").set_index("product")
-    need = min(2, len(expected))
-    out = []
-    for path in sorted(Path(proj_dir).glob("*.npz")):
-        with np.load(path) as z:
-            dn, r0, c0 = z["dn"], int(round(lc)) - half - int(z["line0"]), int(round(sc)) - half - int(z["samp0"])
-        win = dn[max(r0, 0):max(r0 + 2 * half, 0), max(c0, 0):max(c0 + 2 * half, 0)]
-        if win.size < 2 * half * half or np.isfinite(win).mean() < 0.8:
-            continue
-        row = frames.loc[path.stem]
-        matched = matched_directions(expected, edge_directions(win))
-        out.append({"product": path.stem, "sun_azimuth_deg": sun_azimuth(*square, row["sun_lat"], row["sun_lon"]),
-                    "matched_deg": matched, "shows_square": len(matched) >= need})
-    return out
+    Spots covered by at least half of the frames' footprint boxes are taken first, then a
+    quarter, then any, so that each spot shares frames with the square."""
+    rng = np.random.default_rng(seed)
+    lat = rng.uniform(box[0], box[1], 20000)
+    lon = rng.uniform(box[2], box[3], 20000)
+    cover = np.zeros(len(lat))
+    for r in frames.itertuples():
+        cover += (lat >= r.lat_min) & (lat <= r.lat_max) & (((lon - r.lon_w) % 360) <= (r.lon_e - r.lon_w) % 360)
+    cover /= len(frames)
+    spots = [square]
+    for need in (0.5, 0.25, 0.0):
+        for i in np.flatnonzero(cover >= need):
+            if len(spots) > n:
+                break
+            if (gc_km(lat[i], lon[i], *np.array(spots).T) <= min_sep_km).any():
+                continue
+            lc, sc = (int(round(float(v))) for v in ref_map.grid.to_pix(lat[i], lon[i]))
+            if np.isfinite(ref_map.window(lc - half, lc + half, sc - half, sc + half)).mean() >= 0.8:
+                spots.append((float(lat[i]), float(lon[i])))
+    return spots[1:]
+
+
+def spot_shows(dn, line0, samp0, grid, spot, expected, half):
+    """None if the frame covers under 80 percent of the box at spot, else whether both
+    expected edge directions (or the only one) are among the frame's strong ones."""
+    lc, sc = (int(round(float(v))) for v in grid.to_pix(*spot))
+    r0, c0 = lc - half - line0, sc - half - samp0
+    win = dn[max(r0, 0):max(r0 + 2 * half, 0), max(c0, 0):max(c0 + 2 * half, 0)]
+    if np.isfinite(win).sum() < 0.8 * (2 * half) ** 2:
+        return None
+    return len(matched_directions(expected, edge_directions(win))) >= min(2, len(expected))
+
+
+def _box_window(row, box, grid):
+    """Grid window of a frame's footprint box (plus 2 km) cut to the crater box."""
+    pad = 0.25
+    la0, la1 = max(row["lat_min"] - pad, box[0]), min(row["lat_max"] + pad, box[1])
+    west = (row["lon_w"] - pad - box[2] + 180) % 360 - 180 + box[2]
+    lo = max(west, box[2])
+    hi = min(west + (row["lon_e"] - row["lon_w"]) % 360 + 2 * pad, box[3])
+    if la1 <= la0 or hi <= lo:
+        return None
+    (l1, l0), _ = grid.to_pix([la0, la1], [lo, lo])
+    _, (s0, s1) = grid.to_pix([la0, la0], [lo, hi])
+    w = max(int(l0), 0), min(int(l1), grid.shape[0]), max(int(s0), 0), min(int(s1), grid.shape[1])
+    return w if w[1] - w[0] >= 64 and w[3] - w[2] >= 64 else None
+
+
+def _registered(row, area, box, ref_map):
+    """(dn, line0, samp0) of a frame on the DLR grid, or a string saying why not.
+
+    haulani: the stored projection. occator: the stored ones are cut to 1 degree, so the
+    frame is projected over the crater box here with isis_map's projection and registration."""
+    if area == "haulani":
+        with np.load(DATA / "proj" / area / f"{row['product']}.npz") as z:
+            if float(z["residual_px"]) > 1.0:
+                return "residual over 1 px"
+            return z["dn"], int(z["line0"]), int(z["samp0"])
+    import shutil
+    import tempfile
+
+    import isis_map
+    window = _box_window(row, box, ref_map.grid)
+    img = DATA / "fc" / f"{row['product']}.IMG"
+    if window is None:
+        return "outside the crater box"
+    if not img.exists():
+        return "frame not downloaded"
+    work = Path(tempfile.mkdtemp(prefix="cs_c3_", dir=DATA / "tmp"))
+    try:
+        got = isis_map.project(img, area, work, window)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    if got is None:
+        return "no overlap with the grid"
+    dn, l0, s0 = got
+    ref = ref_map.window(l0, l0 + dn.shape[0], s0, s0 + dn.shape[1])
+    if (np.isfinite(dn) & np.isfinite(ref)).sum() < 4096:
+        return "overlap under 4096 px"
+    shift, resid, _ = isis_map.register(dn, ref, row["m_px"] / ref_map.grid.m_per_px)
+    if np.hypot(*shift) > isis_map.MAX_SHIFT or resid > 1.0:
+        return "registration failed"
+    ok = np.isfinite(dn)
+    moved = ndimage.shift(np.where(ok, dn, 0), shift, order=1, cval=0)
+    moved[ndimage.shift(ok.astype(np.float32), shift, order=1, cval=0) <= 0.999] = np.nan
+    return moved, l0, s0
+
+
+def _c3_frame(task):
+    row, area, box, spots, dirs, half, out = task
+    wait_for_memory()
+    try:
+        ref_map = read_map(DATA / "maps" / f"CE_LAMO_L_{area.upper()}_EQU_CLR.IMG")
+        got = _registered(row, area, box, ref_map)
+        if isinstance(got, str):
+            rec = {"status": got, "shows": {}}
+        else:
+            shows = {i: spot_shows(*got, ref_map.grid, p, d, half) for i, (p, d) in enumerate(zip(spots, dirs))}
+            rec = {"status": "ok", "shows": {i: int(v) for i, v in shows.items() if v is not None}}
+    except Exception as e:  # recorded per frame and counted
+        rec = {"status": f"error: {type(e).__name__}: {e}"[:300], "shows": {}}
+    tmp = out.with_suffix(".tmp")
+    tmp.write_text(json.dumps(rec))
+    tmp.replace(out)
+
+
+def chance_test(shows, azimuths):
+    """shows: per frame {spot index: 0/1}, spot 0 = the square. Each control spot is compared
+    with the square on the frames that cover both."""
+    def strength(i, frames):
+        return distinct_azimuth_count([azimuths[f] for f in frames if shows[f][i]])
+
+    square = [f for f in shows if 0 in shows[f]]
+    n_square = strength(0, square)
+    ids = sorted({i for s in shows.values() for i in s} - {0})
+    at_least, shared = 0, []
+    for i in ids:
+        both = [f for f in square if i in shows[f]]
+        shared.append(len(both))
+        at_least += strength(i, both) >= strength(0, both)
+    p = (1 + at_least) / (1 + len(ids))
+    return {"n_frames_usable": len(square), "n_frames_showing": sum(shows[f][0] for f in square),
+            "n_distinct_sun_azimuths_showing": n_square, "n_control_spots": len(ids),
+            "spots_at_least_as_strong": int(at_least), "p_chance": float(p),
+            "median_shared_frames": float(np.median(shared)) if shared else 0.0,
+            "control_show_rate": float(np.mean([v for s in shows.values() for i, v in s.items() if i])) if ids else None,
+            "persists": bool(n_square >= 3 and p <= 0.05)}
+
+
+def frame_test(area, square, box, frames, half_km, workdir, workers):
+    """Edge persistence at the square and at 200 random spots, on the frames that cover each."""
+    ref_map = read_map(DATA / "maps" / f"CE_LAMO_L_{area.upper()}_EQU_CLR.IMG")
+    half = int(round(half_km * 1000.0 / ref_map.grid.m_per_px))
+    spots = [square] + sample_spots(box, square, ref_map, frames, half)
+    dirs = []
+    for lat, lon in spots:
+        lc, sc = (int(round(float(v))) for v in ref_map.grid.to_pix(lat, lon))
+        dirs.append(edge_directions(ref_map.window(lc - half, lc + half, sc - half, sc + half), n_dirs=2))
+    setup = json.dumps({"spots": spots, "dirs": dirs, "half_px": half}, default=float)
+    workdir.mkdir(parents=True, exist_ok=True)
+    (DATA / "tmp").mkdir(parents=True, exist_ok=True)
+    if (workdir / "setup.txt").exists() and (workdir / "setup.txt").read_text() != setup:
+        raise SystemExit(f"{workdir} holds results for other spots; delete it first")
+    (workdir / "setup.txt").write_text(setup)
+    if area != "haulani":
+        from isis import shape_model
+        shape_model(f"CE_LAMO_L_{area.upper()}_EQU_DTM")  # once, before the workers
+    rows = frames.to_dict("records")
+
+    def failed(r):
+        f = workdir / f"{r['product']}.json"
+        return not f.exists() or json.loads(f.read_text())["status"].startswith("error")
+
+    todo = [(r, area, box, spots, dirs, half, workdir / f"{r['product']}.json") for r in rows if failed(r)]
+    with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("fork")) as ex:
+        for k, _ in enumerate(ex.map(_c3_frame, todo), 1):
+            if k % 25 == 0 or k == len(todo):
+                print(k, "/", len(todo), "frames", flush=True)
+    shows, az, status = {}, {}, {}
+    for r in rows:
+        rec = json.loads((workdir / f"{r['product']}.json").read_text())
+        status[rec["status"]] = status.get(rec["status"], 0) + 1
+        shows[r["product"]] = {int(i): v for i, v in rec["shows"].items()}
+        az[r["product"]] = sun_azimuth(*square, r["sun_lat"], r["sun_lon"])
+    return {"square_latlon": list(square), "edge_dirs_deg": dirs[0], "half_km": half_km,
+            "frame_status": status, **chance_test(shows, az)}
+
+
+def occator_d2(square, scores_path):
+    """D2 z-score of the global 256 px tile centred nearest the square, and its percentile
+    among the practice tiles' D2 z-scores (a hashed 5 percent sample of Ceres)."""
+    from detect import band_stats, d2_details
+    from tiles import Maps, fill_weak_sun, get_tile, load_table, tile_sun
+
+    table = load_table("global")
+    table = table[table["source"] == "global_equ"].reset_index(drop=True)
+    dist = gc_km(table["lat_c"].to_numpy(), table["lon_c"].to_numpy(), *square)
+    near = table.iloc[np.argsort(dist)[:25]].reset_index(drop=True)  # neighbours fill a weak Sun direction
+    maps = Maps()
+    sun = [tile_sun(row, get_tile(row, maps), maps) for row in near.to_dict("records")]
+    near = fill_weak_sun(near.assign(sun_az=[s[0] for s in sun], sun_el=[s[1] for s in sun],
+                                     sun_corr=[s[2] for s in sun]))
+    row = near.iloc[0].to_dict()
+    d2 = d2_details(get_tile(row, maps), row["sun_az"])["d2"]
+    ref = pd.read_csv(scores_path)
+    med, sc = band_stats(ref, "d2", np.array([row["lat_c"]]))
+    z = float((d2 - med[0]) / sc[0])
+    return {"tile_id": row["tile_id"], "d2": d2, "d2_z": z, "d2_percentile": d2_percentile(z, ref["d2_z"]),
+            "n_practice_tiles": len(ref), "percentile_step": 100.0 / len(ref)}
 
 
 def distinct_azimuth_count(azimuths, min_sep=20.0):
@@ -737,9 +1062,11 @@ def cmd_c2_controls(args):
 
 def cmd_c1(args):
     name = AHUNA_DTM if args.dtm == "dlr" else HAMO_DTM
-    res = analyse_product(_map(name), *AHUNA_LATLON, crater_b=CRATER_B, seed=1) | {"dtm": name}
+    res = c1_on_target(_map(name), *AHUNA_LATLON, args.workers, crater_b=CRATER_B, seed=1) | {"dtm": name}
     _write_json(args.out, res)
-    print(res["verdict"], f"cv improvement {res['cv_improvement']:.2f}, edge ratio {res['edge_laplacian_ratio']:.2f}")
+    m = res["matched"]
+    print(res["verdict"], f"cv improvement {res['cv_improvement']:.2f}, edge ratio {res['edge_laplacian_ratio']:.2f}, "
+          f"matched pyramids {m['flagged'][0]}, under 90% at {m['edge_width_below_90pct_km']} km edge blur")
 
 
 def cmd_c2(args):
@@ -762,9 +1089,15 @@ def cmd_c2(args):
             out["p_value"] = float((1 + np.sum(ss >= s)) / (1 + len(ss)))
             out["control_S_percentiles_50_95_100"] = [float(v) for v in np.percentile(ss, [50, 95, 100])]
             out["ahuna_volume_percentile_among_control_cavities"] = float(100 * np.mean(vols < info["volume_m_km2"]))
+            # for scale: what S any smooth random field reaches against this mountain
+            rng = np.random.default_rng(0)
+            noise = [similarity(mountain, ndimage.gaussian_filter(rng.standard_normal((64, 64)), 3.0))[0]
+                     for _ in range(200)]
+            out["smoothed_noise_S_percentiles_50_95_100"] = [float(v) for v in np.percentile(noise, [50, 95, 100])]
     out["verdict"] = "unusual" if out["p_value"] <= 0.05 else "not unusual"
     _write_json(args.out, out)
     print(f"S_B {out['hamo']['S_B']:.3f}, p {out['p_value']:.3f}: {out['verdict']}")
+    print("S of Ahuna against smoothed noise (3 px), median/95th/max:", out["smoothed_noise_S_percentiles_50_95_100"])
 
 
 def cmd_domes(args):
@@ -777,36 +1110,36 @@ def cmd_domes(args):
             out[name] = {"status": "not in the gazetteer"}
             continue
         row = row.iloc[0]
-        out[name] = analyse_product(prod, row["lat"], row["lon"], diameter_km=row["diameter_km"], seed=2)
+        out[name] = c1_on_target(prod, row["lat"], row["lon"], args.workers, diameter_km=row["diameter_km"], seed=2)
         print(name, out[name]["verdict"])
     _write_json(args.out, {"dtm": HAMO_DTM, "domes": out})
 
 
 def cmd_c3(args):
-    if args.square_lat is None:
-        r = pd.read_csv(DATA / "occator_square.csv").iloc[0]
-        square = (float(r["lat"]), float(r["lon"]))
-    else:
-        square = (args.square_lat, args.square_lon)
-    mosaic = _map(OCCATOR_MOSAIC)
-    if args.edge_dirs:
-        dirs = [float(v) for v in args.edge_dirs.split(",")]
-    else:
-        z, _, _ = sample_grid(mosaic, *square, args.half_km, int(2 * args.half_km / 0.035))
-        dirs = edge_directions(z, n_dirs=2)  # a square has two edge directions
-    table = pd.read_csv(args.d2_table)
-    pct = d2_percentile(args.d2_score, table[args.d2_col])
-    frames = persistence(square, dirs, args.proj, mosaic.grid, args.half_km)
-    showing = [f["sun_azimuth_deg"] for f in frames if f["shows_square"]]
-    n_distinct = distinct_azimuth_count(showing)
-    out = {"square_latlon": list(square), "edge_dirs_deg": dirs, "d2_percentile": pct,
-           "n_frames_usable": len(frames), "n_frames_showing": len(showing),
-           "n_distinct_sun_azimuths_showing": n_distinct,
-           "relief_range_m": relief_along(_map(OCCATOR_DTM), square, dirs, args.half_km),
-           "verdict": "geometric outlier" if pct >= 99.9 and n_distinct >= 3 else "not an outlier",
-           "frames": frames}
+    r = pd.read_csv(ROOT / "docs" / "occator_square.csv").iloc[0]
+    square, half_km = (float(r["lat"]), float(r["lon"])), float(r["size_m"]) / 1000.0
+    d2 = occator_d2(square, args.d2_scores)
+    frames = select_all()
+    frames = frames[frames["area"] == "occator"]
+    from tiles import OCCATOR_BOX
+    test = frame_test("occator", square, OCCATOR_BOX, frames, half_km, DATA / "claims" / "c3_occator", args.workers)
+    out = {**d2, **test, "relief_range_m": relief_along(_map(OCCATOR_DTM), square, test["edge_dirs_deg"], half_km),
+           "verdict": "geometric outlier" if d2["d2_percentile"] >= 99.9 and test["persists"] else "not an outlier"}
     _write_json(args.out, out)
-    print(out["verdict"], f"D2 percentile {pct:.2f}, distinct-azimuth frames {n_distinct}")
+    print(out["verdict"], f"D2 percentile {d2['d2_percentile']:.2f}, azimuths {test['n_distinct_sun_azimuths_showing']}, "
+          f"chance p {test['p_chance']:.3f}")
+
+
+def cmd_c3_trial(args):
+    """The C3 frame test on Haulani with a random spot standing in for the square."""
+    frames = index().drop_duplicates("product")
+    have = {p.stem for p in (DATA / "proj" / "haulani").glob("*.npz")}
+    frames = frames[frames["product"].isin(have)]
+    pseudo = (5.0, 11.5)
+    res = frame_test("haulani", pseudo, (0.8, 10.8, 5.8, 15.8), frames, 0.47,
+                     DATA / "claims" / "c3_trial", args.workers)
+    _write_json(args.out, res)
+    print(res)
 
 
 def main():
@@ -832,6 +1165,11 @@ def main():
     p.add_argument("--out", type=Path, default=controls)
     p.set_defaults(func=cmd_c2_controls)
 
+    p = sub.add_parser("c3-trial")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--out", type=Path, default=ROOT / "results" / "practice" / "claims_c3_trial.json")
+    p.set_defaults(func=cmd_c3_trial)
+
     main_cmds = {"c1": cmd_c1, "c2": cmd_c2, "c3": cmd_c3, "domes": cmd_domes}
     for name, func in main_cmds.items():
         p = sub.add_parser(name)
@@ -842,15 +1180,9 @@ def main():
     p = sub.choices["c2"]
     p.add_argument("--fields", type=Path, default=fields)
     p.add_argument("--controls", type=Path, default=controls)
-    p = sub.choices["c3"]
-    p.add_argument("--square-lat", type=float, help="default: data/occator_square.csv")
-    p.add_argument("--square-lon", type=float)
-    p.add_argument("--edge-dirs", help="degrees anticlockwise from east, comma separated; default: the two strongest in the DLR mosaic")
-    p.add_argument("--half-km", type=float, default=2.0, help="half side of the box around the square")
-    p.add_argument("--d2-score", type=float, required=True, help="D2 score of the square's tile")
-    p.add_argument("--d2-table", type=Path, required=True, help="CSV with the D2 score of every global tile")
-    p.add_argument("--d2-col", default="d2")
-    p.add_argument("--proj", type=Path, default=DATA / "proj" / "occator")
+    for name in ("c1", "domes", "c3"):
+        sub.choices[name].add_argument("--workers", type=int, default=4)
+    sub.choices["c3"].add_argument("--d2-scores", type=Path, default=DATA / "scores" / "practice.csv")
 
     args = ap.parse_args()
     if args.cmd in main_cmds and not args.open_main:

@@ -77,3 +77,30 @@ def test_d2_percentile_and_distinct_sun_azimuths():
     assert claims.d2_percentile(5.0, [1, 2, 3, 4]) == 100.0
     assert claims.d2_percentile(2.5, [1, 2, 3, 4]) == 50.0
     assert claims.distinct_azimuth_count([355.0, 5.0, 100.0, 110.0, 200.0]) == 3
+
+
+def test_three_way_verdict_and_edge_width():
+    assert claims.c1_verdict(True, 0.0) == "pyramid-like"
+    assert claims.c1_verdict(False, 0.92) == "dome-like"
+    assert claims.c1_verdict(False, 0.5) == "inconclusive"
+    assert claims.width_at([0.0, 0.25, 0.5], [1.0, 1.0, 0.0], 0.5) == 0.375
+    assert claims.width_at([0.0, 0.25], [0.4, 0.0], 0.9) == 0.0
+    assert claims.width_at([0.0, 0.25], [1.0, 1.0], 0.9) is None
+
+
+def test_roughness_ignores_relief_wider_than_the_filter():
+    X, Y = claims._frame_xy()
+    noise = 50.0 * np.random.default_rng(1).standard_normal(X.shape)
+    mask = claims._annulus(X, Y)
+    plain = claims.highpass_rms(noise, mask, claims.SYN_STEP)
+    with_relief = claims.highpass_rms(noise + 20 * X + 300 * np.sin(X / 8), mask, claims.SYN_STEP)
+    assert abs(plain - 50) < 5 and abs(with_relief / plain - 1) < 0.1
+
+
+def test_chance_control_needs_the_square_to_beat_random_spots():
+    az = {f: a for f, a in enumerate([0.0, 60.0, 120.0, 180.0])}
+    rare = {f: {0: 1} | {i: 0 for i in range(1, 100)} for f in az}
+    res = claims.chance_test(rare, az)
+    assert res["persists"] and res["n_distinct_sun_azimuths_showing"] == 4 and res["p_chance"] == 0.01
+    common = {f: {i: 1 for i in range(100)} for f in az}
+    assert not claims.chance_test(common, az)["persists"]
