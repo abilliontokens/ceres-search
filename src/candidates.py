@@ -98,7 +98,7 @@ SPOT_WIN = 17             # grid px (32 m) around the feature for the valid-pixe
 # spots of the same frame, at camera resolution, found by a matched filter at MF_Z (z of the filter response
 # against the crop's own response distribution). Absence is evidence only when >= ABSENCE_RECALL of the
 # copies are found and the real spot stays below MF_Z.
-MF_Z = 4.0                # fixed on Haulani practice frames (absence-calibration); see results/practice
+MF_Z = 5.0                # Haulani practice, 110 frames, 1,793 spots: false alarms 0.42% (worst template 0.67%)
 ABSENCE_SPOTS = 20
 ABSENCE_RECALL = 0.90
 CROP_PX = 81              # camera px, side of the crop around the spot
