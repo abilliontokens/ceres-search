@@ -89,10 +89,26 @@ def highpass(a: np.ndarray, sigma: float) -> np.ndarray:
     return np.where(ok & (s > 0), (a - s) / np.where(s > 0, s, 1), 0).astype(np.float32)
 
 
+def block_mean(a: np.ndarray, f: int) -> np.ndarray:
+    """f x f block average; a block with under half its pixels valid becomes NaN."""
+    h, w = a.shape[0] // f * f, a.shape[1] // f * f
+    b = a[:h, :w].reshape(h // f, f, w // f, f)
+    ok = np.isfinite(b)
+    n = ok.sum((1, 3), dtype=np.int32)
+    total = np.where(ok, b, 0).sum((1, 3), dtype=np.float32)
+    return np.where(n * 2 >= f * f, total / np.maximum(n, 1), np.nan).astype(np.float32)
+
+
 def register(dn: np.ndarray, ref: np.ndarray, scale: float) -> tuple[np.ndarray, float, float]:
     """Shift that puts dn onto ref, the residual after applying it, and the correlation.
 
-    scale = frame pixel size / grid pixel size; the reference is blurred to the frame's sharpness."""
+    scale = frame pixel size / grid pixel size; the reference is blurred to the frame's sharpness.
+    Coarse frames are correlated on f x f block means (f = min(int(scale), 4)) to bound memory;
+    shift and residual are returned in grid pixels."""
+    f = max(1, min(int(scale), 4))
+    if f > 1:
+        dn, ref = block_mean(dn, f), block_mean(ref, f)
+        scale /= f
     ref = ndimage.gaussian_filter(np.where(np.isfinite(ref), ref, np.nanmedian(ref)), 0.5 * scale) \
         if scale > 1.2 else ref
     sig = 8.0 * max(1.0, scale)
@@ -110,9 +126,9 @@ def register(dn: np.ndarray, ref: np.ndarray, scale: float) -> tuple[np.ndarray,
             break
         total += sh
         cur = ndimage.shift(a, total, order=1)
-    core = ndimage.binary_erosion(both, iterations=16)
-    corr = float(np.corrcoef(cur[core], b[core])[0, 1]) if core.sum() > 1000 else np.nan
-    return total, resid, corr
+    core = ndimage.binary_erosion(both, iterations=max(4, 16 // f))
+    corr = float(np.corrcoef(cur[core], b[core])[0, 1]) if core.sum() > 1000 // f else np.nan
+    return total * f, resid * f, corr
 
 
 def one(row: dict, area: str) -> dict:
@@ -141,12 +157,16 @@ def one(row: dict, area: str) -> dict:
         moved = ndimage.shift(np.where(ok, dn, 0), sh, order=1, cval=0)
         good = ndimage.shift(ok.astype(np.float32), sh, order=1, cval=0) > 0.999
         moved[~good] = np.nan
-        ang = angles(*region_surface(f"CE_LAMO_L_{REGION[area]}_EQU_DTM", l0, l0 + dn.shape[0], s0, s0 + dn.shape[1]), row)
+        ang = np.empty((len(BANDS) - 1, *dn.shape), np.float16)
+        for y in range(0, dn.shape[0], 512):  # strips keep a full-grid window within a few hundred MB
+            y1 = min(y + 512, dn.shape[0])
+            part = angles(*region_surface(f"CE_LAMO_L_{REGION[area]}_EQU_DTM", l0 + y, l0 + y1, s0, s0 + dn.shape[1]), row)
+            for i, k in enumerate(BANDS[1:]):
+                ang[i, y:y1] = part[k]
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(".tmp.npz")
         # Angles need 0.01 degree at most; float16 keeps the archive small.
-        np.savez_compressed(tmp, dn=moved.astype(np.float32),
-                            ang=np.stack([ang[k] for k in BANDS[1:]]).astype(np.float16),
+        np.savez_compressed(tmp, dn=moved.astype(np.float32, copy=False), ang=ang,
                             line0=l0, samp0=s0, shift=sh, residual_px=resid, corr=corr)
         tmp.replace(out)
         return rec | {"status": "ok" if resid <= 1.0 else "residual over 1 px"}
