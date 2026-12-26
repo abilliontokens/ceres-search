@@ -46,6 +46,9 @@ SPAN = ("2017-09-01", "2026-01-01")
 VLASS_MHZ = 3000.0
 CUT_DEG = 0.11  # cutout radius: the 6 arcmin outer edge of the rms annulus plus margin
 VLA = "'-5@399'"
+# Quick Look peak brightness reads about 15% low: Lacy et al. (2019; 50+ VLA calibrators, epoch 1), as quoted
+# in Gordon et al. (2021, arXiv:2102.11753, sec. 3.2). Flux limits are divided by it.
+QL_PEAK_SCALE = 0.85
 N_RANDOM = 200
 
 
@@ -312,11 +315,7 @@ def vlass_measure(open_main: bool) -> None:
                     out["expected_peak_mjy"] = round(expected_peak_mjy(r, out["beam_arcsec"]), 3)
                     out["expected_snr"] = round(out["expected_peak_mjy"] / out["rms_mjy"], 1)
                     if r.target == "Ceres":
-                        thermal = thermal_mjy(r.delta_au, VLASS_MHZ)
-                        s_lim = 5 * out["rms_mjy"]
-                        out.update(thermal_mjy=round(thermal, 3), s_lim_mjy=round(s_lim, 3),
-                                   s_tx_lim_mjy=round(max(s_lim - thermal, 0), 3),
-                                   eirp_lim_w=float(f"{eirp_w(r.delta_au, max(s_lim - thermal, 0), out['band_mhz'] * 1e6):.3g}"))
+                        out.update(vlass_limit(r.delta_au, out["rms_mjy"], out["band_mhz"]))
             if out.get("status") == "used":
                 fixed = spot._replace(ra_start=r.tra, dec_start=r.tdec, ra_end=r.tra, dec_end=r.tdec, motion_arcsec=0.0)
                 snr = []
@@ -331,20 +330,37 @@ def vlass_measure(open_main: bool) -> None:
         rows.append(out)
         write_csv(pd.DataFrame(rows), VLASS_MEASURED)
         print(out, flush=True)
-    gate_report(pd.DataFrame(rows))
+    m = pd.DataFrame(rows)
+    if not gate_report(m) and "eirp_lim_w" in m:
+        # Ceres limits only stand when the planets were found (plan 3.11 gate)
+        m.loc[m.target == "Ceres", ["s_tx_lim_mjy", "eirp_lim_w"]] = None
+        m.loc[(m.target == "Ceres") & (m.status == "used"), "status"] = "used, no limit: planet gate failed"
+        write_csv(m, VLASS_MEASURED)
 
 
-def gate_report(m: pd.DataFrame) -> None:
+def vlass_limit(delta_au: float, rms_mjy: float, band_mhz: float) -> dict:
+    """5 x local rms, divided by the Quick Look peak flux scale, minus Ceres' thermal model; EIRP from that."""
+    raw = 5 * rms_mjy
+    s_lim = raw / QL_PEAK_SCALE
+    thermal = thermal_mjy(delta_au, VLASS_MHZ)
+    s_tx = max(s_lim - thermal, 0.0)
+    return {"thermal_mjy": round(thermal, 3), "s_lim_raw_mjy": round(raw, 3), "s_lim_mjy": round(s_lim, 3),
+            "s_tx_lim_mjy": round(s_tx, 3), "eirp_lim_w": float(f"{eirp_w(delta_au, s_tx, band_mhz * 1e6):.3g}")}
+
+
+def gate_report(m: pd.DataFrame) -> bool:
     used = m[m.status == "used"]
     planets = used[used.target.isin(PLANETS) & (used.expected_snr >= 10)]
     print("planet snapshots predicted at >= 10 sigma, found at >= 10 sigma within one beam:")
     print(planets.groupby("target").apply(lambda g: f"{int((g.snr >= 10).sum())}/{len(g)}").to_string())
     four = pd.concat([planets[planets.target == t].nlargest(2, "expected_snr") for t in ("Saturn", "Mars")])
+    ok = bool(len(four) == 4 and (four.snr >= 10).sum() >= 3)
     print(f"plan 3.11 gate on the two strongest Saturn and Mars snapshots: {int((four.snr >= 10).sum())} of "
-          f"{len(four)} at >= 10 sigma: {'pass' if len(four) == 4 and (four.snr >= 10).sum() >= 3 else 'FAIL'}")
+          f"{len(four)} at >= 10 sigma: {'pass' if ok else 'FAIL'}")
     plac = used[used.target.isin(["Vesta", "Pallas", "Hygiea"])]
     print(f"placebos: {int((plac.snr >= 5).sum())} of {len(plac)} at >= 5 sigma; mean chance rate "
           f"{plac.chance_5sigma.mean():.3f}; expected thermal SNR median {plac.expected_snr.median():.1f}")
+    return ok
 
 
 # --- RACS-mid1 time-domain catalogue ----------------------------------------------------------
