@@ -1,10 +1,11 @@
-"""Review operations: batches of at most 5 sheets, reviewer session checks, the status board.
+"""Review operations: launches held within the image budget, reviewer session checks, the board.
 
-The session fixtures are trimmed copies of three real dry-run reviewer session files (the
+The session fixtures are trimmed copies of four real dry-run reviewer session files (the
 reviewers of history://DryRun): ReviewA7 silently fell back from claude-opus-5-5 to
-muse-ember-1.1, ReviewA3 had its images omitted by the provider, ReviewS3 is a clean
-claude-sonnet-5-6 run whose CSVs came back in its reply. The board tests run on the committed
-practice round 1 (key plus reviewers R1 and R3, results/practice/reviews/).
+muse-ember-1.1, ReviewA2 and ReviewA3 had images omitted by the provider (237 and 52 images on a
+model whose omp budget is 5), ReviewS3 is a clean claude-sonnet-5-6 run (15 images, budget 90)
+whose CSVs came back in its reply. The board tests run on the committed practice round 1 (key
+plus reviewers R1 and R3, results/practice/reviews/).
 """
 import json
 import sys
@@ -43,6 +44,24 @@ def test_batches_hold_at_most_five_sheets_and_cover_both_slots_evenly():
     assert {b["agent_type"] for b in by_slot["B"]} == {"sonic"}
 
 
+def test_launches_stay_within_the_omp_image_budget():
+    """omp keeps at most 5 images per request for css and muse-code (90 for anthropic): a launch
+    on those two may open one sheet and its quarters, never more (K = 5, M = 1)."""
+    for model in ops.SLOT_MODELS.values():
+        assert ops.max_image_reads(model) == ops.IMAGE_BUDGETS[model] == 5
+        assert ops.sheets_per_launch(model) == 1 and ops.quarter_sheets(model, 1) == 1
+    assert ops.max_image_reads(ops.REDO_MODEL) == 30 < ops.IMAGE_BUDGETS[ops.REDO_MODEL]
+    assert ops.sheets_per_launch(ops.REDO_MODEL) == 5 and ops.quarter_sheets(ops.REDO_MODEL, 5) == 5
+    for model in ops.IMAGE_BUDGETS:  # every launch fits: s sheets + 4 M quarters <= K <= budget
+        s = ops.sheets_per_launch(model)
+        assert s + 4 * ops.quarter_sheets(model, s) <= ops.max_image_reads(model) <= ops.IMAGE_BUDGETS[model]
+    man = ops.plan_batches("ahuna", ops.sheet_names(118), 8)
+    assert man["batches_per_slot"] == 118 and len(man["batches"]) == 236
+    assert {(len(b["sheets"]), b["max_image_reads"], b["quarter_sheets"]) for b in man["batches"]} == {(1, 5, 1)}
+    with pytest.raises(ValueError, match="more than one launch"):
+        ops.new_batch("ahuna", "A", 1, ops.sheet_names(2), "css/claude-opus-5-5")
+
+
 def test_reviewer_task_text_is_the_dry_run_contract_with_its_own_folder():
     man = ops.plan_batches("dryrun", ops.sheet_names(20), 8)
     write_ctx, reply_ctx = ops.context_text(man, False), ops.context_text(man, True)
@@ -60,6 +79,8 @@ def test_reviewer_task_text_is_the_dry_run_contract_with_its_own_folder():
     text = ops.task_text(man, a1)
     assert "Sheets sheet001" in text and f"data/review_ops/dryrun/batches/{a1['batch']}" in text
     assert "8 rows each" in text
+    assert "K = 5 image reads in total" in text and "M = 1" in text
+    assert "Hard image cap" in write_ctx and "Hard image cap" in reply_ctx
     wave = ops.next_wave(man, None, 4)
     assert len(wave) == 4 and {b["agent_type"] for b in wave} == {"task"}
     payload = ops.wave_payload(man, wave)
@@ -112,20 +133,38 @@ def test_checker_catches_the_provider_image_limit_notice_quoted_by_the_reviewer(
     assert set(a2["models_used"]) == {"css/claude-opus-5-5"} and "fallback" not in a2["flags"]
 
 
+def test_checker_counts_image_tool_results_against_k():
+    """Drops leave no trace, so the count of images given is the proof: ReviewA2 was given 237
+    on a model whose budget is 5; the clean claude-sonnet-5-6 run S3 got 15 of its 30."""
+    a2 = ops.check_session(FIX / "dryrun_ReviewA2.jsonl", expect="css/claude-opus-5-5", rubric=RUBRIC)
+    assert a2["images_given"] == 237 and a2["max_images"] == 5 and "too_many_images" in a2["flags"]
+    s3 = ops.check_session(FIX / "dryrun_ReviewS3.jsonl",
+                           expect="anthropic/claude-sonnet-5-6", mode="reply", rubric=RUBRIC)
+    assert s3["images_given"] == 15 and s3["max_images"] == 30 and "too_many_images" not in s3["flags"]
+    # Without --expect the cap comes from the model the session was started on.
+    assert ops.check_session(FIX / "dryrun_ReviewA2.jsonl", rubric=RUBRIC)["max_images"] == 5
+
+
 def _session(path, agent, model, calls, final="wrote the CSVs; no image was omitted"):
-    """A minimal omp session file: model set, task, the given tool calls, a final reply."""
+    """A minimal omp session file: model set, task, the given tool calls (a read of a PNG returns
+    an image, as the read tool does), a final reply."""
     provider, name = model.split("/", 1)
     recs = [{"type": "session", "id": "x", "timestamp": "2026-12-26T00:00:00Z"},
             {"type": "model_change", "model": model, "role": f"subagent:{agent}",
              "resolvedModelIsFallback": False},
             {"type": "message", "timestamp": "2026-12-26T00:00:01Z",
              "message": {"role": "user", "content": [{"type": "text", "text": "label the sheets"}]}}]
-    for tool, arg_path in calls:
+    for i, (tool, arg_path) in enumerate(calls):
         recs.append({"type": "message", "timestamp": "2026-12-26T00:00:02Z",
                      "message": {"role": "assistant", "provider": provider, "model": name,
                                  "stopReason": "toolUse",
-                                 "content": [{"type": "toolCall", "id": "t", "name": tool,
+                                 "content": [{"type": "toolCall", "id": f"t{i}", "name": tool,
                                               "arguments": {"path": arg_path}}]}})
+        result = ([{"type": "image", "data": "", "mimeType": "image/png"}] if tool == "read"
+                  and arg_path.endswith(".png") else [{"type": "text", "text": "ok"}])
+        recs.append({"type": "message", "timestamp": "2026-12-26T00:00:02Z",
+                     "message": {"role": "toolResult", "toolCallId": f"t{i}", "toolName": tool,
+                                 "content": result}})
     recs.append({"type": "message", "timestamp": "2026-12-26T00:00:03Z",
                  "message": {"role": "assistant", "provider": provider, "model": name,
                              "stopReason": "stop",
@@ -141,10 +180,19 @@ def _sheet_calls(stem, folder="D:/x/batches/b1"):
 
 def test_checker_flags_rows_written_before_the_images_and_other_files(tmp_path):
     good = tmp_path / "Good.jsonl"
-    _session(good, "Good", "css/claude-opus-5-5",
-             [("read", RUBRIC)] + _sheet_calls("sheet001") + _sheet_calls("sheet002"))
+    _session(good, "Good", "css/claude-opus-5-5", [("read", RUBRIC)] + _sheet_calls("sheet001"))
     rep = ops.check_session(good, expect="css/claude-opus-5-5", rubric=RUBRIC)
     assert rep["ok"], rep
+    assert rep["images_given"] == 5  # exactly K: nothing dropped
+
+    one_more = tmp_path / "OneMore.jsonl"  # a sixth image (one re-open) is past the budget
+    _session(one_more, "OneMore", "css/claude-opus-5-5",
+             [("read", RUBRIC)] + _sheet_calls("sheet001")[:5] + [("read", "D:/x/sheets/sheet001_q2.png"),
+                                                                  ("write", "D:/x/batches/b1/sheet001.csv")])
+    rep = ops.check_session(one_more, expect="css/claude-opus-5-5", rubric=RUBRIC)
+    assert rep["images_given"] == 6 and "too_many_images" in rep["flags"]
+    rep = ops.check_session(one_more, expect=ops.REDO_MODEL, rubric=RUBRIC)  # K = 30 there
+    assert "too_many_images" not in rep["flags"]
 
     bad = tmp_path / "Bad.jsonl"
     calls = ([("read", RUBRIC), ("write", "D:/x/batches/b1/sheet001.csv")]  # written unseen
@@ -206,7 +254,7 @@ def test_board_accepts_practice_round_one_and_feeds_the_merge(tmp_path, monkeypa
     man, sessions, key = _practice_board(tmp_path, monkeypatch)
     report = ops.board(man, sessions, key)
     s = report["summary"]
-    assert s["batches_by_status"] == {"done": 6}
+    assert s["batches_by_status"] == {"done": 30}  # one sheet per launch: 15 per slot
     assert any(r["ids_repaired"] for r in report["batches"])  # one-slip misreads repaired, not void
     assert s["sheets_done_both_slots"] == 15 and not s["slot_model_conflicts"]
     assert s["models_per_sheet"]["sheet001.png"] == {
@@ -226,7 +274,8 @@ def test_board_accepts_practice_round_one_and_feeds_the_merge(tmp_path, monkeypa
 
 def test_board_voids_an_invented_id_flags_a_missing_sheet_and_plans_redos(tmp_path, monkeypatch):
     man, sessions, key = _practice_board(tmp_path, monkeypatch)
-    a1, b2 = man["batches"][0], [b for b in man["batches"] if b["slot"] == "B"][1]
+    a1 = man["batches"][0]
+    b2 = next(b for b in man["batches"] if b["slot"] == "B" and "sheet010.png" in b["sheets"])
     f = ops.batch_folder("practice", a1) / "sheet001.csv"
     df = pd.read_csv(f, dtype={"tile_id": str})
     df.loc[0, "tile_id"] = "ZZZZZZ"  # invented: on no sheet, one slip from nothing
@@ -236,7 +285,7 @@ def test_board_voids_an_invented_id_flags_a_missing_sheet_and_plans_redos(tmp_pa
     report = ops.board(man, sessions, key)
     status = {r["batch"]: r["status"] for r in report["batches"]}
     assert status[a1["batch"]] == "void" and status[b2["batch"]] == "incomplete"
-    assert report["summary"]["sheets_done_both_slots"] == 5
+    assert report["summary"]["sheets_done_both_slots"] == 13
     assert report["merge_reviews"] is None
 
     redos = ops.add_redos(man, report)
@@ -256,10 +305,11 @@ def test_redo_never_puts_the_same_model_in_both_slots(tmp_path, monkeypatch):
     man = ops.plan_batches("practice", ops.sheet_names(5), 16, models={"A": ops.REDO_MODEL})
     sessions = tmp_path / "sessions"
     sessions.mkdir()
-    for b, table in zip(man["batches"], ["practice_r1.csv", "practice_r3.csv"]):
+    tables = {"A": "practice_r1.csv", "B": "practice_r3.csv"}
+    for b in man["batches"]:
         folder = ops.batch_folder("practice", b)
         folder.mkdir(parents=True)
-        rows = _reviewer_rows(table, key)
+        rows = _reviewer_rows(tables[b["slot"]], key)
         calls = [("read", RUBRIC)]
         for sheet in b["sheets"]:
             stem = sheet.replace(".png", "")
@@ -272,7 +322,8 @@ def test_redo_never_puts_the_same_model_in_both_slots(tmp_path, monkeypatch):
         b["launched"] = True
 
     report = ops.board(man, sessions, key)
-    assert {r["slot"]: r["status"] for r in report["batches"]} == {"A": "done", "B": "void"}
+    status = {(r["slot"], tuple(r["sheets"])): r["status"] for r in report["batches"]}
+    assert status.pop(("B", ("sheet001.png",))) == "void" and set(status.values()) == {"done"}
     # The void batch would normally be redone by anthropic/claude-sonnet-5-6, but slot A already
     # ran that model on these sheets, so the redo falls back to slot B's own model.
     assert [r["model"] for r in ops.add_redos(man, report)] == ["muse-code/muse-ember-1.1"]

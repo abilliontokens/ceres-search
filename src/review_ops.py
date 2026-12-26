@@ -4,17 +4,36 @@ The review sets hold about 390 contact sheets (Ahuna box 118, Ahuna region 214, 
 58 sheets; `sheets.py plan`), each labelled twice, once per reviewer slot. The Phase 3 dry run
 showed four ways this goes wrong (`results/practice/dryrun.json`, key "glitches"):
 
-- a batch of more than 5 sheets (25 images: the sheet plus its four quarters) made the provider
-  drop images, and the reviewer then wrote rows for pictures it had not seen;
+- every agent launch on slot A or B that opened more than 5 images had images dropped: omp
+  sends at most 5 images per request to these two models (see "Image budget" below), keeps the
+  newest 5 and replaces older ones, and reviewers then wrote rows for pictures they could no
+  longer see;
 - a reviewer silently fell back to another model, so sheets were labelled by a model nobody
   named for that slot (and possibly by the same model in both slots);
 - one invented ID voided every sheet of a reviewer, because one merge folder then held many
   launches;
 - 20 sheets took 15 agent launches, 4 killed batches and 1 void batch.
 
-So every agent launch is one batch of at most 5 sheets in its own merge folder, and the model
-that actually ran it is read from the agent's session file before its rows are merged. The
-operator steps are in `docs/review_ops.md`.
+So every agent launch is one batch in its own merge folder, holding no more images than the
+model's per-request budget lets it keep, and the model that actually ran it is read from the
+agent's session file before its rows are merged. The operator steps are in `docs/review_ops.md`.
+
+Image budget (read 2026-12-26 from the installed omp 19.8.14,
+`C:/Users/james/AppData/Local/Tern/omp/bin/omp.exe`, first on PATH; source file
+`packages/coding-agent/src/session/provider-image-budget.ts`, function
+`clampProviderContextImages`): before every request omp counts the images in all user,
+developer and tool-result messages of the conversation and, when the count exceeds the model's
+budget (`if (u <= a) return o;`), drops the oldest down to it (in steps of 25% of the budget).
+The budget is `model.imageCountBudget` from models.yml, else the catalog rule
+`image-count-budget` of the provider, else the floor 5 (`var Ee = 5`; source
+`packages/snapcompact/src/snapcompact.ts`, `DEFAULT_PROVIDER_IMAGE_BUDGET = 5`). css (a custom
+gateway, no imageCountBudget in `~/.omp/agent/models.yml`) and muse-code (no rule) get 5;
+anthropic gets 90 (600 on the official endpoint). The byte budget applies only to official
+endpoints (Anthropic: 120,000,000 base64 characters), far above a review launch. The older
+npm install (`~/.bun/install/global/node_modules/@oh-my-pi`, 18.8.7) has the same 5 floor
+(snapcompact.ts lines 543-556; provider-image-budget.ts line 136). So a reviewer launch may
+read at most K images in total (re-opens included) and open the four quarters of at most M
+sheets (`max_image_reads`, `quarter_sheets`); at or under the budget nothing is ever dropped.
 
 Usage (on the server; the PC has no Python, and the reviewers run on the PC):
     python src/review_ops.py plan --set ahuna --sheet-dir review/sheets/ahuna --per-sheet 8
@@ -29,11 +48,13 @@ Session files: an omp `task` child named X leaves `X.jsonl` in
 `DryRun.ReviewA7.jsonl`). A `model_change` record with role "fallback" marks a silent switch of
 model; an assistant record's own provider/model fields say who wrote each reply. Provider image
 omission is NOT written to the session file: omp replaces an over-budget image only in the
-request it sends (`provider-image-budget.ts`, with the text "[n image(s) omitted: provider
-image limit]"), and no inputTransformations entry records it. So an omission can be seen in the
-file only when the model quotes the notice or reports it in its own thinking or text (dry run
-ReviewA2, ReviewA3), or when the calls themselves break the review rule (a CSV written before its
-images were opened, or images of the next sheet opened before the current CSV).
+request it sends (the text "[image omitted: provider image limit]"), and no
+inputTransformations entry records it. What the file does keep is every image tool result, so
+the checker counts them: a launch over K is flagged even when nobody noticed a drop. Beyond that
+an omission can be seen only when the model quotes the notice or reports it in its own thinking
+or text (dry run ReviewA2, ReviewA3), or when the calls themselves break the review rule (a CSV
+written before its images were opened, or images of the next sheet opened before the current
+CSV).
 
 Reviewer agents never see the key, so the batch folders live under `data/review_ops/<set>/`
 next to the manifest, and the reviewer task text names each batch's own folder.
@@ -65,6 +86,12 @@ AGENT_TYPES = {"css/claude-opus-5-5": "task", "muse-code/muse-ember-1.1": "sonic
                "anthropic/claude-sonnet-5-6": "reviewer"}
 REPLY_TYPES = {"reviewer"}  # no write tool: their CSV comes back in the final reply
 IMAGES_PER_SHEET = 5  # the sheet plus its four quarters
+# Most images omp lets one request to the model carry (see "Image budget" in the docstring);
+# a model with no budget known here gets omp's floor.
+IMAGE_BUDGETS = {"css/claude-opus-5-5": 5, "muse-code/muse-ember-1.1": 5,
+                 "anthropic/claude-sonnet-5-6": 90}
+OMP_IMAGE_FLOOR = 5
+SPARE_READS = 5  # re-opens allowed on top of 5 full sheets, when the budget has room
 SOLVER_NOTE = "labelling by a fixed rubric; no design choices"
 # Batch states that ask for another launch, and the ones the merge can use.
 RELAUNCH = ("redo", "void", "incomplete")
@@ -105,6 +132,24 @@ def split_batches(sheets: list[str], max_sheets: int = MAX_BATCH_SHEETS) -> list
     return out
 
 
+def max_image_reads(model: str) -> int:
+    """K: image reads one launch on `model` may make in total, re-opens included.
+
+    Never above the model's per-request budget, so omp never has an image to drop; capped at
+    5 full sheets plus SPARE_READS re-opens where the budget is larger."""
+    return min(IMAGE_BUDGETS.get(model, OMP_IMAGE_FLOOR), MAX_BATCH_SHEETS * IMAGES_PER_SHEET + SPARE_READS)
+
+
+def sheets_per_launch(model: str) -> int:
+    """Most sheets one launch on `model` holds with every sheet's four quarters inside K."""
+    return max(1, min(MAX_BATCH_SHEETS, max_image_reads(model) // IMAGES_PER_SHEET))
+
+
+def quarter_sheets(model: str, n_sheets: int) -> int:
+    """M: sheets of an n-sheet launch that may have their four quarters opened within K."""
+    return max(0, min(n_sheets, (max_image_reads(model) - n_sheets) // (IMAGES_PER_SHEET - 1)))
+
+
 def agent_prefix(set_name: str) -> str:
     """Agent names start with Rev<Set>; keep them short, alphabetical and unlike other agents'."""
     return "Rev" + re.sub(r"[^A-Za-z0-9]", "", set_name).title()
@@ -121,20 +166,30 @@ def agent_name(set_name: str, slot: str, n: int, retry: int = 0) -> str:
 def new_batch(set_name: str, slot: str, n: int, sheets: list[str], model: str,
               retry: int = 0, redo_of: str | None = None) -> dict:
     bid = batch_id(set_name, slot, n) + (f"-r{retry}" if retry else "")
+    if len(sheets) > sheets_per_launch(model):
+        raise ValueError(f"{bid}: {len(sheets)} sheets is more than one launch on {model} can "
+                         f"open with quarters ({sheets_per_launch(model)}; at most "
+                         f"{max_image_reads(model)} image reads)")
     return {"batch": bid, "set": set_name, "slot": slot, "sheets": list(sheets),
             "model": model, "agent_type": AGENT_TYPES[model],
             "agent": agent_name(set_name, slot, n, retry), "folder": f"batches/{bid}",
+            "max_image_reads": max_image_reads(model),
+            "quarter_sheets": quarter_sheets(model, len(sheets)),
             "redo_of": redo_of, "launched": False}
 
 
 def plan_batches(set_name: str, sheets: list[str], per_sheet: int,
                  models: dict | None = None, pc_root: str = PC_ROOT) -> dict:
-    """Deterministic manifest: the same sheet chunks for both slots, one folder per launch."""
+    """Deterministic manifest: the same sheet chunks for both slots, one folder per launch.
+
+    A chunk holds as many sheets as the slot model with the smaller image cap can open with
+    their quarters (one sheet for css and muse-code, whose budget is 5 images)."""
     models = {**SLOT_MODELS, **(models or {})}
     for m in models.values():
-        if m not in AGENT_TYPES:
-            raise ValueError(f"no agent type wired to model {m}; known: {sorted(AGENT_TYPES)}")
-    chunks = split_batches(list(sheets))
+        if m not in AGENT_TYPES or m not in IMAGE_BUDGETS:
+            raise ValueError(f"no agent type or image budget for model {m}; known: {sorted(AGENT_TYPES)}")
+    size = min(sheets_per_launch(models[slot]) for slot in SLOTS)
+    chunks = split_batches(list(sheets), size)
     batches = [new_batch(set_name, slot, i + 1, chunk, models[slot])
                for slot in SLOTS for i, chunk in enumerate(chunks)]
     return {"set": set_name, "per_sheet": per_sheet, "pc_root": pc_root,
@@ -142,7 +197,7 @@ def plan_batches(set_name: str, sheets: list[str], per_sheet: int,
             "rubric": f"{pc_root}/docs/review_rubric.md",
             "ops_dir": f"{pc_root}/data/review_ops/{set_name}",
             "sheets": list(sheets), "batches_per_slot": len(chunks),
-            "max_batch_sheets": MAX_BATCH_SHEETS, "batches": batches}
+            "max_batch_sheets": size, "batches": batches}
 
 
 def ops_dir(set_name: str) -> Path:
@@ -180,11 +235,18 @@ def pc_batch_folder(man: dict, b: dict) -> str:
 # Verbatim from the dry-run launches (the `task` calls in DryRun.jsonl, reviewed in
 # history://DryRun). Call 2 added the image-limit rule after the first call's reviewers had
 # images dropped; call 4 is the same text for the read-only `reviewer` agent type, whose CSV
-# comes back in its final reply. The only wording this template changes is the output folder,
-# because each launch now writes its own merge folder.
+# comes back in its final reply. This template changes the output folder (each launch now
+# writes its own merge folder) and adds the hard cap on image reads per launch (K) and on sheets
+# whose quarters may be opened (M), stated with numbers in each task.
 
 GOAL = ("You are an independent image reviewer. You label surface image tiles on contact sheets, "
         "following a written rubric. You work alone and see only the rubric and the sheet images.")
+
+IMAGE_CAP = ("- Hard image cap: your task states K, the most images you may open in this whole "
+             "launch (every read of a sheet or a quarter counts, re-opens included), and M, the "
+             "most sheets whose four quarters you may open. Never go over either; count your "
+             "image reads as you go. If you reach K before a sheet is done, stop, give no rows "
+             "for that sheet, and report it.")
 
 
 def context_text(man: dict, reply: bool) -> str:
@@ -202,13 +264,15 @@ def context_text(man: dict, reply: bool) -> str:
             "- Do not read, list or search any other file, folder, URL, agent, transcript, history "
             "or message. Do not use bash, ssh, git, web search or any other tool besides read. "
             "Do not message other agents.",
+            IMAGE_CAP,
             "- Image limit: open at most the five images of ONE sheet before writing down that "
             "sheet's labels, and never open images of the next sheet before the current sheet's "
             "labels are written in your notes. If a read result says an image was omitted or you "
             "cannot actually see it, do not label from memory or guess: re-open that one image "
-            "alone; if it still does not show, give no rows for that sheet and report it.",
-            "- Work on one sheet at a time, in order: open the sheet, then its four quarters, label "
-            "every ID on it as the rubric says, then go to the next sheet.",
+            "alone if K allows; otherwise, or if it still does not show, give no rows for that "
+            "sheet and report it.",
+            "- Work on one sheet at a time, in order: open the sheet, then its four quarters (for "
+            "at most M sheets), label every ID on it as the rubric says, then go to the next sheet.",
             f"- You cannot write files. Your final reply IS the output: for each sheet a line "
             f"`=== sheetNNN.csv` followed by the CSV, header `{CSV_HEADER}`, one row per ID printed "
             f"on that sheet ({man['per_sheet']} IDs per sheet), IDs copied exactly from the image. "
@@ -220,14 +284,15 @@ def context_text(man: dict, reply: bool) -> str:
             "- Do not read, list or search any other file, folder, URL, agent, transcript, history "
             "or message. Do not use bash, ssh, git, eval, web search or subagents. Do not message "
             "other agents.",
+            IMAGE_CAP,
             "- Image limit: open at most the five images of ONE sheet before writing that sheet's "
             "CSV, and never open images of the next sheet before the current CSV is written. If a "
             "read result says an image was omitted or you cannot actually see it, do not label from "
-            "memory or guess: re-open that one image alone; if it still does not show, write "
-            "nothing for that sheet and report it.",
-            "- Work on one sheet at a time, in order: open the sheet, then its four quarters, label "
-            "every ID on it as the rubric says, write that sheet's CSV with the write tool, then go "
-            "to the next sheet.",
+            "memory or guess: re-open that one image alone if K allows; otherwise, or if it still "
+            "does not show, write nothing for that sheet and report it.",
+            "- Work on one sheet at a time, in order: open the sheet, then its four quarters (for "
+            "at most M sheets), label every ID on it as the rubric says, write that sheet's CSV "
+            "with the write tool, then go to the next sheet.",
             f"- Output: one CSV per sheet, `<your output folder>/sheetNNN.csv`, header "
             f"`{CSV_HEADER}`, one row per ID printed on that sheet ({man['per_sheet']} IDs per "
             "sheet), IDs copied exactly from the image. Never write a row for an ID you have not "
@@ -238,18 +303,25 @@ def context_text(man: dict, reply: bool) -> str:
     return "\n".join(lines)
 
 
+def cap_text(b: dict) -> str:
+    """The batch's K and M as the hard rule the reviewer reads."""
+    return (f"Hard image cap for this launch: K = {b['max_image_reads']} image reads in total "
+            f"(re-opens included); M = {b['quarter_sheets']}: open the four quarters of at most "
+            f"{b['quarter_sheets']} sheet(s).")
+
+
 def task_text(man: dict, b: dict) -> str:
     stems = [s.replace(".png", "") for s in b["sheets"]]
     csvs = ", ".join(f"{s}.csv" for s in stems)
     if b["agent_type"] in REPLY_TYPES:
         words = {1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five"}.get(len(stems), str(len(stems)))
         return ("# Target\nSheets " + ", ".join(stems) + ".\n\n"
-                "# Change\nFollow the shared contract exactly.\n\n"
+                "# Change\nFollow the shared contract exactly. " + cap_text(b) + "\n\n"
                 f"# Acceptance\n{words} CSV blocks, {man['per_sheet']} rows each.")
     return ("# Target\nSheets " + ", ".join(stems) + " (and their quarters). Output folder: "
             f"{pc_batch_folder(man, b)}\n\n"
             "# Change\nFollow the shared contract exactly: rubric first, then each sheet in order, "
-            "one CSV per sheet.\n\n"
+            "one CSV per sheet. " + cap_text(b) + "\n\n"
             f"# Acceptance\n{csvs} in the output folder, {man['per_sheet']} rows each.")
 
 
@@ -313,17 +385,20 @@ def session_for_agent(agent: str, where) -> Path | None:
 
 
 def check_session(path, expect: str | None = None, mode: str = "write",
-                  rubric: str = "docs/review_rubric.md", max_open: int = IMAGES_PER_SHEET) -> dict:
+                  rubric: str = "docs/review_rubric.md", max_open: int = IMAGES_PER_SHEET,
+                  max_images: int | None = None) -> dict:
     """What an omp reviewer session file proves: its models, image trouble, broken rules.
 
     `expect` is the model named for the batch's slot. Flags (each one sends the batch back):
     fallback (a model_change with role "fallback"), wrong_model (any reply written by another
-    model than `expect`), no_final_reply (the session never answered normally), image_notice (an
-    "[n image(s) omitted: ...]" notice in text the reviewer was given), image_self_report (the
-    reviewer's own text says images were omitted), rule_breach (a CSV written before its sheet's
-    images were opened, more than one sheet's images open before a write, or a file opened or
-    written that is not the rubric, a sheet image or a sheet CSV), not_ended (no session_exit:
-    still running or killed).
+    model than `expect`), no_final_reply (the session never answered normally), too_many_images
+    (more images given to the reviewer than `max_images`, by default K of `expect` or of the
+    model the session was started on: past the provider budget omp drops the oldest images
+    without a trace in the file), image_notice (an "[n image(s) omitted: ...]" notice in text
+    the reviewer was given), image_self_report (the reviewer's own text says images were
+    omitted), rule_breach (a CSV written before its sheet's images were opened, more than one
+    sheet's images open before a write, or a file opened or written that is not the rubric, a
+    sheet image or a sheet CSV), not_ended (no session_exit: still running or killed).
     """
     p = Path(path)
     lines = _read_lines(p)
@@ -342,6 +417,7 @@ def check_session(path, expect: str | None = None, mode: str = "write",
     open_images: set[str] = set()
     ended = False
     task_text_seen = ""
+    images_given = 0  # image blocks in user, developer and tool-result messages, as omp counts
 
     def note_omitted(text: str, mine: bool) -> None:
         for m in NOTICE.finditer(text):
@@ -376,6 +452,8 @@ def check_session(path, expect: str | None = None, mode: str = "write",
         msg = rec.get("message") or {}
         role = msg.get("role")
         content = msg.get("content")
+        if role != "assistant" and isinstance(content, list):
+            images_given += sum(1 for part in content if isinstance(part, dict) and part.get("type") == "image")
         if role == "user":
             task_text_seen = "\n".join(_strings(content))
             continue
@@ -432,18 +510,23 @@ def check_session(path, expect: str | None = None, mode: str = "write",
             note_omitted(text, mine=False)
 
     other_tools = {t: n for t, n in tools.items() if t not in ("read", "write", "edit")}
+    set_for = [c["model"] for c in configured if (c.get("role") or "").startswith("subagent:")]
+    if max_images is None:
+        started = expect or next(iter(set_for), None) or next((c["model"] for c in configured), None)
+        max_images = max_image_reads(started) if started else OMP_IMAGE_FLOOR
     flags = []
     if fallbacks:
         flags.append("fallback")
     if expect:
         extra = [m for m in models if m != expect]
-        set_for = [c["model"] for c in configured if (c.get("role") or "").startswith("subagent:")]
         if extra or any(set_for) and set_for[0] != expect:
             flags.append("wrong_model")
     if not models:
         flags.append("no_reply")
     if not final_reply:
         flags.append("no_final_reply")
+    if images_given > max_images:
+        flags.append("too_many_images")
     if notices:
         flags.append("image_notice")
     if self_reports:
@@ -457,6 +540,7 @@ def check_session(path, expect: str | None = None, mode: str = "write",
             "models_used": dict(models), "request_errors": dict(errors),
             "tools": dict(tools), "other_tools": other_tools,
             "images_read": images_read, "images_reread": sorted(s for s, n in image_paths.items() if n > 1),
+            "images_given": images_given, "max_images": max_images,
             "worst_open_before_write": worst_open, "image_notices": dict(notices),
             "omission_self_reports": sorted(set(self_reports)),
             "rule_breaches": sorted(set(breaches)), "ended": ended,
@@ -590,6 +674,7 @@ def board(man: dict, sessions, key: pd.DataFrame | None = None) -> dict:
                      "fallbacks": (check or {}).get("fallbacks", []),
                      "flags": (check or {}).get("flags", []),
                      "images_read": (check or {}).get("images_read"),
+                     "images_given": (check or {}).get("images_given"),
                      "ids_repaired": repairs, "status": status, "reason": reason})
     conflicts = [s for s, m in sorted(models_by_sheet.items())
                  if len(m) == 2 and len(set(m.values())) == 1]
@@ -709,7 +794,6 @@ def main() -> None:
     ap.add_argument("--sheet-dir", type=Path, help="plan: folder holding the sheet PNGs")
     ap.add_argument("--sheets", type=int, help="plan: number of sheets, when the images are not built yet")
     ap.add_argument("--per-sheet", type=int, help="plan: tiles per sheet (8 two-panel, 16 one-panel)")
-    ap.add_argument("--max-batch", type=int, default=MAX_BATCH_SHEETS, help="plan: sheets per batch")
     ap.add_argument("--key", type=Path, help="board/redo: the set's key (data/review_keys/<set>.csv)")
     ap.add_argument("--sessions", type=Path, help="folder holding the copied session files")
     ap.add_argument("--wave", type=int, default=4, help="launch: batches per task call")
@@ -734,13 +818,10 @@ def main() -> None:
             names = sheet_names(a.sheets)
         else:
             raise SystemExit("plan needs --sheet-dir or --sheets N")
-        if a.max_batch != MAX_BATCH_SHEETS:
-            raise SystemExit(f"a batch holds at most {MAX_BATCH_SHEETS} sheets "
-                             f"(sheets.py MAX_BATCH_SHEETS); {a.max_batch} would be refused at merge")
         man = plan_batches(a.set, names, a.per_sheet or 8)
         p = save_manifest(man)
-        print(f"{a.set}: {len(names)} sheets, {man['batches_per_slot']} batches per slot, "
-              f"{len(man['batches'])} launches planned -> {p}")
+        print(f"{a.set}: {len(names)} sheets, {man['batches_per_slot']} batches per slot of at most "
+              f"{man['max_batch_sheets']} sheet(s), {len(man['batches'])} launches planned -> {p}")
         return
 
     man = load_manifest(a.set)

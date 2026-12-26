@@ -9,24 +9,65 @@ have the same model in both slots. A structure candidate needs both slots to say
 
 Sheet counts from `sheets.py plan` (`preregistration.md`, opening notes): Ahuna box 118
 sheets of 8 tiles (two panels), Ahuna region 214 sheets of 16 tiles, Occator box 58 sheets
-of 8 tiles. At most 5 sheets per agent launch (5 images per sheet: the sheet and its four
-quarters, so at most 25 images per launch):
+of 8 tiles. A launch opens no more images than omp lets the model keep in one request (next
+section), which for both slot models means one sheet and its four quarters per launch:
 
-| Set | Sheets | Tiles per sheet | Batches per slot | Launches, both slots |
+| Set | Sheets | Tiles per sheet | Launches per slot | Launches, both slots |
 |---|---|---|---|---|
-| Ahuna box | 118 | 8 | 24 | 48 |
-| Ahuna region | 214 | 16 | 43 | 86 |
-| Occator box | 58 | 8 | 12 | 24 |
-| Total | 390 | | 79 | 158, plus redos |
+| Ahuna box | 118 | 8 | 118 | 236 |
+| Ahuna region | 214 | 16 | 214 | 428 |
+| Occator box | 58 | 8 | 58 | 116 |
+| Total | 390 | | 390 | 780, plus redos |
 
 Why the care: the end-to-end dry run needed 15 launches, 4 killed batches and 1 void batch
-for 20 sheets (`results/practice/dryrun.json`, key `glitches`). Batches of 12 sheets made a
-provider drop images and the reviewer then wrote rows for pictures it had not seen; one
+for 20 sheets (`results/practice/dryrun.json`, key `glitches`). Batches of several sheets
+made omp drop images and the reviewer then wrote rows for pictures it had not seen; one
 reviewer fell back to another model without saying so; one invented ID in 160 rows voided a
 whole reviewer's 20 sheets because one merge folder then held many launches. So: one launch
-is one batch in its own folder, and the model that really ran each batch is read from that
-agent's session file before any row is merged. All of this is `src/review_ops.py`; the
-reviewer still sees only the sheets and `docs/review_rubric.md`.
+is one batch in its own folder, within the image budget, and the model that really ran each
+batch is read from that agent's session file before any row is merged. All of this is
+`src/review_ops.py`; the reviewer still sees only the sheets and `docs/review_rubric.md`.
+
+## Image budget: K and M
+
+omp, not the provider, decides how many images a request carries. Read on 2026-12-26 from
+the installed omp 19.8.14 (`C:/Users/james/AppData/Local/Tern/omp/bin/omp.exe`, first on
+PATH; the bundled `packages/coding-agent/src/session/provider-image-budget.ts`): before every
+request omp counts the images in every user, developer and tool-result message of the whole
+conversation, and if the count is over the model's budget it replaces the oldest with
+`[image omitted: provider image limit]` until it fits (dropping in steps of 25% of the
+budget); at or under the budget (`if (u <= a) return o;`) nothing is touched. The budget is
+`imageCountBudget` of the model in `~/.omp/agent/models.yml`, else the provider's catalog
+rule `image-count-budget`, else a floor of **5** (`var Ee = 5` in the binary;
+`DEFAULT_PROVIDER_IMAGE_BUDGET = 5` in `packages/snapcompact/src/snapcompact.ts`). The older
+npm copy (`~/.bun/install/global/node_modules/@oh-my-pi`, 18.8.7) has the same floor:
+`snapcompact/src/snapcompact.ts` lines 543-556 and `pi-coding-agent/src/session/provider-image-budget.ts`
+line 136 (`totalImages - providerImageBudget(model.provider)`).
+
+| Model | Budget (images per request) | Why | K (image reads per launch) | Sheets per launch | M (sheets with quarters) |
+|---|---|---|---|---|---|
+| `css/claude-opus-5-5` (slot A) | 5 | custom gateway: no catalog rule, no `imageCountBudget` in models.yml | 5 | 1 | 1 |
+| `muse-code/muse-ember-1.1` (slot B) | 5 | no `image-count-budget` rule for muse-code | 5 | 1 | 1 |
+| `anthropic/claude-sonnet-5-6` (redo, adjudicator) | 90 (600 on the official endpoint) | anthropic rule `image-count-budget 90` | 30 | 5 | 5 |
+
+There is also a byte budget, but only on official endpoints (Anthropic: 120,000,000 base64
+characters), far above a review launch. Rules (`max_image_reads`, `sheets_per_launch`,
+`quarter_sheets` in `src/review_ops.py`):
+- K = min(budget, 5 sheets x 5 images + 5 re-opens): never above the budget, so omp never has
+  an image to drop. For slots A and B, K equals the budget: one sheet and its four quarters,
+  nothing to spare for a re-open (a re-open would be the 6th image and push the sheet image
+  out).
+- A launch holds as many sheets as fit with all their quarters inside K (both slots get the
+  same chunks, sized by the smaller K): one sheet for A and B.
+- M = how many of the launch's sheets may have their quarters opened within K.
+- Both numbers are written into every reviewer's task as a hard rule ("Hard image cap for
+  this launch: K = 5 image reads in total (re-opens included); M = 1 ..."), and the session
+  check counts the images actually given and flags a launch over K (`too_many_images`).
+
+The one lever that would allow bigger launches: an `imageCountBudget` on the model in
+`~/.omp/agent/models.yml` (the model entry wins over the catalog). That is the user's config
+and needs the gateway's real limit first; if it changes, change `IMAGE_BUDGETS` in
+`src/review_ops.py` to match before planning.
 
 ## One set, step by step
 
@@ -41,19 +82,21 @@ Run the sets one at a time (Ahuna box first). Everything below is after the free
 2. **Plan the batches** (server):
    `python src/review_ops.py plan --set ahuna --sheet-dir review/sheets/ahuna --per-sheet 8`
    (region: `--per-sheet 16`.) This writes `data/review_ops/ahuna/manifest.json`: for each
-   slot the same chunks of at most 5 sheets, one batch per launch, with a batch id
-   (`ahuna-A007`), an agent name (`RevAhunaA007`), the model and agent type, and its own
-   output folder `data/review_ops/ahuna/batches/ahuna-A007`.
+   slot the same chunks of sheets sized by K (one sheet for slots A and B), one batch per
+   launch, with a batch id (`ahuna-A007`), an agent name (`RevAhunaA007`), the model and agent
+   type, its K (`max_image_reads`) and M (`quarter_sheets`), and its own output folder
+   `data/review_ops/ahuna/batches/ahuna-A007`.
 3. **Copy the images to the PC** so the reviewers can open them with the read tool:
    `scp -r ubuntu-shared:~/et-study/ceres-search/review/sheets/ahuna C:/ET_Study/ceres-search/review/sheets/`
 4. **Print one launch wave** (server):
    `python src/review_ops.py launch --set ahuna --wave 4 --out data/review_ops/ahuna/wave.json`
    then copy `wave.json` to the PC. It holds one `task` tool call: a shared contract (only
-   the rubric and the sheet images; at most one sheet's five images open before that sheet's
-   CSV; never a row for an ID not seen) plus one task per batch, naming its sheets and its
-   own output folder. `launch` marks those batches as launched, so run it once per wave.
-   Waves of 4 launches worked in the dry run; a wave never mixes agent types, because the
-   read-only `reviewer` type gets a different output rule (its CSVs come back in its reply).
+   the rubric and the sheet images; the hard image cap; at most one sheet's five images open
+   before that sheet's CSV; never a row for an ID not seen) plus one task per batch, naming
+   its sheet, its K and M, and its own output folder. `launch` marks those batches as
+   launched, so run it once per wave. Waves of 4 launches worked in the dry run; a wave never
+   mixes agent types, because the read-only `reviewer` type gets a different output rule (its
+   CSVs come back in its reply).
 5. **Run the wave** with the `task` tool on the PC, exactly as printed, and let it finish.
    Do not relaunch a batch under the same agent name: a stuck or killed batch is a redo
    (step 8), which gets a fresh agent name.
@@ -103,35 +146,36 @@ Run the sets one at a time (Ahuna box first). Everything below is after the free
 
 `python src/review_ops.py check-session <file>.jsonl --expect <model>` reads one session
 file and reports the models set for the agent, the models that actually wrote replies,
-request errors, tool calls, images opened, and flags. Any flag sends the batch back:
+request errors, tool calls, images opened, images given against K, and flags. Any flag sends
+the batch back:
 
 | Flag | Meaning |
 |---|---|
 | `fallback` | a `model_change` record with role `fallback`: the harness switched model mid-run |
 | `wrong_model` | a reply was written by a model other than the one named for the slot |
 | `no_reply` / `no_final_reply` | the agent never answered, or never finished normally |
+| `too_many_images` | more image blocks in the user and tool-result messages than K of the expected model (without `--expect`, of the model the session was started on): past the budget omp dropped images, whether or not anyone noticed |
 | `image_notice` | an "[n image(s) omitted: ...]" notice appears in text given to the reviewer |
 | `image_self_report` | the reviewer's own text says images were omitted |
 | `rule_breach` | a CSV written before its sheet's five images were opened; more than one sheet's images open before a write; a file opened or written that is not the rubric, a sheet image or a sheet CSV |
 | `not_ended` | no `session_exit`: still running, or killed |
 
-One limit to keep in mind: a dropped image is **not** written into the session file. omp
-replaces an over-budget image only in the request it sends the provider
-(`provider-image-budget.ts`: the text `[image omitted: provider image limit]` or `[n images
+A dropped image is **not** written into the session file. omp replaces an over-budget image
+only in the request it sends the provider (`provider-image-budget.ts`: the text `[image
 omitted: provider image limit]`); the stored tool result still holds the image, and no
 `inputTransformations` entry records the drop (the dry-run files list only dropped thinking
-blocks there). The notice therefore reaches the session file only when the reviewer quotes it in
-its own thinking or text, and that is where the checker looks (`image_notice`), together with
-the reviewer saying in its own words that images were missing (`image_self_report`) and the
-calls breaking the one-sheet-at-a-time rule (`rule_breach`). The real guard is the batch size:
-at most 5 sheets, 5 images at a time, which is the size at which the dry run's clean reviewers
-(for example the claude-sonnet-5-6 runs) saw every image. The checker is tested against four
-trimmed dry-run session files in `tests/fixtures/` (image data, signatures and long tool output
-cut; every record the checker reads kept):
+blocks there). So prevention comes first (K in the task text), and the count of image tool
+results is the proof: a session at or under K cannot have lost an image to the budget. The
+notice itself reaches the session file only when the reviewer quotes it in its own thinking
+or text (`image_notice`), together with the reviewer saying in its own words that images were
+missing (`image_self_report`) and the calls breaking the one-sheet-at-a-time rule
+(`rule_breach`). The checker is tested against four trimmed dry-run session files in
+`tests/fixtures/` (image data, signatures and long tool output cut; every record the checker
+reads kept, image blocks included):
 
-| Fixture | What happened in the dry run | Flags raised |
-|---|---|---|
-| ReviewA7 | silently fell back from claude-opus-5-5 to muse-ember-1.1 after ECONNRESET | `fallback`, `wrong_model` |
-| ReviewA2 | 10-sheet batch; images dropped, reviewer quoted `[1 image omitted: provider image limit]`, up to 35 images open before a write, aborted | `image_notice`, `image_self_report`, `rule_breach`, `no_final_reply` |
-| ReviewA3 | images omitted, reviewer noticed and restarted sheets | `image_self_report` |
-| ReviewS3 | clean claude-sonnet-5-6 `reviewer` run, CSVs in its reply | none (passes) |
+| Fixture | What happened in the dry run | Images given (K) | Flags raised |
+|---|---|---|---|
+| ReviewA7 | silently fell back from claude-opus-5-5 to muse-ember-1.1 after ECONNRESET | 15 (5) | `fallback`, `wrong_model`, `too_many_images` |
+| ReviewA2 | 10-sheet batch; images dropped, reviewer quoted `[1 image omitted: provider image limit]`, up to 35 images open before a write, aborted | 237 (5) | `too_many_images`, `image_notice`, `image_self_report`, `rule_breach`, `no_final_reply` |
+| ReviewA3 | images omitted, reviewer noticed and restarted sheets | 52 (5) | `too_many_images`, `image_self_report` |
+| ReviewS3 | clean claude-sonnet-5-6 `reviewer` run, 3 sheets, CSVs in its reply | 15 (30) | none (passes) |
