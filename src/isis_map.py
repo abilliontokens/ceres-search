@@ -34,7 +34,8 @@ from pds import DATA, read_map
 REGION = {"ahuna": "AHUNAMONS", "haulani": "HAULANI", "occator": "OCCATOR", "occatorbox": "OCCATOR",
           "ikapati": "IKAPATI"}
 BANDS = ("dn", "phase", "emission", "incidence", "local_emission", "local_incidence")
-MAX_SHIFT = 12.0
+MAX_SHIFT = 25.0  # grid px (800 m): XMO6 and XMO7 pointing is off by a steady 0.4 to 0.6 km
+MIN_CORR = 0.4  # over all four areas every real match has 0.47 or more, every false one under 0.1
 
 
 def project(img: Path, area: str, work: Path, window: tuple[int, int, int, int]):
@@ -136,6 +137,15 @@ def register(dn: np.ndarray, ref: np.ndarray, scale: float) -> tuple[np.ndarray,
     return total * f, resid * f, corr
 
 
+def verdict(shift, resid: float, corr: float) -> str:
+    """"ok", or why a registration is not accepted. A match must be good, not only near."""
+    if not corr >= MIN_CORR:
+        return f"no match (correlation under {MIN_CORR:g})"
+    if np.hypot(*shift) > MAX_SHIFT:
+        return f"shift over {MAX_SHIFT:g} px"
+    return "ok" if resid <= 1.0 else "residual over 1 px"
+
+
 def one(row: dict, area: str) -> dict:
     wait_for_memory()
     out = DATA / "proj" / area / f"{row['product']}.npz"
@@ -156,15 +166,16 @@ def one(row: dict, area: str) -> dict:
         sh, resid, corr = register(dn, ref, row["m_px"] / ref_map.grid.m_per_px)
         rec |= {"dl": sh[0], "ds": sh[1], "residual_px": resid, "corr": corr, "line0": l0, "samp0": s0,
                 "h": dn.shape[0], "w": dn.shape[1]}
-        if np.hypot(*sh) > MAX_SHIFT:
-            return rec | {"status": f"shift over {MAX_SHIFT:g} px"}
+        status = verdict(sh, resid, corr)
+        if status not in ("ok", "residual over 1 px"):
+            return rec | {"status": status}
         ok = np.isfinite(dn)
         moved = ndimage.shift(np.where(ok, dn, 0), sh, order=1, cval=0)
         good = ndimage.shift(ok.astype(np.float32), sh, order=1, cval=0) > 0.999
         moved[~good] = np.nan
         out.parent.mkdir(parents=True, exist_ok=True)
         save(out, moved, line0=l0, samp0=s0, shift=sh, residual_px=resid, corr=corr)
-        return rec | {"status": "ok" if resid <= 1.0 else "residual over 1 px"}
+        return rec | {"status": status}
     except Exception as e:  # recorded per frame; the caller reports the count
         return rec | {"status": f"error: {type(e).__name__}: {e}"[:300]}
     finally:
@@ -207,6 +218,19 @@ def load(area: str, product: str, with_angles: bool = True) -> dict:
     return d
 
 
+def recheck(row: dict, area: str) -> dict | None:
+    """Judge a finished row by the current rule: None if the frame now passes but was never saved (redo it);
+    a frame that no longer passes loses its file."""
+    if not np.isfinite(float(row.get("corr", np.nan))) and "shift" not in str(row["status"]):
+        return row
+    out = DATA / "proj" / area / f"{row['product']}.npz"
+    row = row | {"status": verdict((row["dl"], row["ds"]), row["residual_px"], row["corr"])}
+    if row["status"] in ("ok", "residual over 1 px"):
+        return row if out.exists() else None
+    out.unlink(missing_ok=True)
+    return row
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--area", required=True, choices=["ahuna", "haulani", "occator", "occatorbox"])
@@ -222,6 +246,7 @@ def main() -> None:
     idx = DATA / "proj" / a.area / "index.csv"
     done = pd.read_csv(idx).to_dict("records") if idx.exists() else []
     done = [d for d in done if not str(d["status"]).startswith("error") and d["product"] not in {a.only}]
+    done = [d for d in (recheck(d, a.area) for d in done) if d]
     seen = {d["product"] for d in done}
     todo = [r for r in df.to_dict("records") if r["product"] not in seen]
     shape_model(f"CE_LAMO_L_{REGION[a.area]}_EQU_DTM")

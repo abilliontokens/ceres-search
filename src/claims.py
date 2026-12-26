@@ -888,9 +888,9 @@ def _registered(row, area, box, ref_map):
     ref = ref_map.window(l0, l0 + dn.shape[0], s0, s0 + dn.shape[1])
     if (np.isfinite(dn) & np.isfinite(ref)).sum() < 4096:
         return "overlap under 4096 px"
-    shift, resid, _ = isis_map.register(dn, ref, row["m_px"] / ref_map.grid.m_per_px)
-    if np.hypot(*shift) > isis_map.MAX_SHIFT or resid > 1.0:
-        return "registration failed"
+    shift, resid, corr = isis_map.register(dn, ref, row["m_px"] / ref_map.grid.m_per_px)
+    if (why := isis_map.verdict(shift, resid, corr)) != "ok":
+        return f"registration failed: {why}"
     ok = np.isfinite(dn)
     moved = ndimage.shift(np.where(ok, dn, 0), shift, order=1, cval=0)
     moved[ndimage.shift(ok.astype(np.float32), shift, order=1, cval=0) <= 0.999] = np.nan
