@@ -67,6 +67,34 @@ def test_step_verdict_needs_one_step_in_time():
     assert stack.step_verdict([5, 18], [12, 25], 10, 20) == "refuted"  # back and forth
 
 
+def series(values, days, incidence):
+    return pd.DataFrame({"time": pd.Timestamp("2016-01-01") + pd.to_timedelta(days, unit="D"), "value": values, "sigma": 0.05,
+                         "local_incidence": incidence, "local_emission": 10.0, "sun_azimuth": 90.0})
+
+
+def test_step_test_accepts_a_step_and_rejects_drift_overlap_and_thin_cover():
+    early, late = pd.Timestamp("2016-01-11"), pd.Timestamp("2016-02-20")
+    days = [0, 10, 50, 60]
+    ok = stack.step_test(series([0.0, 0.01, 0.31, 0.29], days, 45.0), early, late, 1.0)
+    assert ok[:2] == (True, True) and abs(ok[2] - 5.9) < 0.01
+    assert stack.step_test(series([0.0, 0.3, 0.31, 0.1], days, 45.0), early, late, 1.0)[:2] == (True, False)
+    assert stack.step_test(series([0.0, 0.01, -0.31, -0.29], days, 45.0), early, late, 1.0)[:2] == (True, False)  # wrong sign
+    assert stack.step_test(series([0.0, 0.31, 0.29], days[1:], 45.0), early, late, 1.0)[:2] == (False, False)  # one date before
+
+
+def test_relief_rho_flags_a_series_that_follows_the_sun():
+    days, inc = list(range(8)), [40, 47, 41, 46, 42, 45, 43, 44]
+    assert stack.relief_rho(series([-0.01 * i for i in inc], days, inc)) > 0.99
+    assert stack.relief_rho(series([0, 0.01, 0.02, 0.01, 0.3, 0.31, 0.3, 0.32], days, inc)) < 0.6
+
+
+def test_other_excess_tells_a_bright_spot_from_plain_ground():
+    dn = stack_of(1, (32, 32))[0]["dn"]
+    assert abs(stack.other_excess({"dn": dn}, 4)) < 2.0
+    dn[15:18, 15:18] *= 1.5
+    assert stack.other_excess({"dn": dn}, 4) > 5.0
+
+
 def test_blobs_of_one_place_are_merged():
     row = {"npix": 5, "factor": 1, "early": "a", "late": "b"}
     hits = pd.DataFrame([row | {"line": 10.0, "samp": 10.0, "peak_z": 7.0}, row | {"line": 11.0, "samp": 11.0, "peak_z": 9.0},
