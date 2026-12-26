@@ -1,4 +1,4 @@
-# Review rubric (version 2, revised once after practice round 1)
+# Review rubric (version 2.1: version 2 plus a section on two-picture sheets; the classes are unchanged)
 
 You see contact sheets of surface image tiles. Each tile shows a random 6-character ID. There are no
 scores. North is up. A white bar at the bottom left of each tile is 1 km long.
@@ -50,5 +50,21 @@ large black areas. Name those by their natural class or `image artifact`.
 - `image artifact` - a seam between image pieces, noise, saturation, compression blocks or missing data.
 - `shadow effect` - the odd look comes mainly from shadow and light, not from the shape of the ground.
 - `unclear` - something is odd and you cannot tell what it is, or two classes fit equally well.
+
+## Sheets with two pictures per tile
+
+Some sheets show two pictures side by side under one ID: the same ground, the left one from a map made of
+many photos, the right one from a single photo taken at another time, usually with the Sun in a different
+direction. The right one may be blurrier, partly missing, or absent. Then:
+
+- Give ONE row for the ID, not one per picture. Scan both pictures.
+- Shadows, and bright and dark sides, are expected to change between the pictures. That is no sign of
+  anything by itself.
+- If a shape in either picture meets the `artificial-looking` rule, use that class, even when the other
+  picture does not show it. Start the note with `both:`, `left only:` or `right only:`, then describe
+  the shape and where it is in the tile. If the right picture is blurred or missing at that place, add
+  `right unusable`.
+- Lower the confidence to 1 when the other picture shows the same place clearly and the shape is not there.
+- If neither picture has such a shape, choose the natural class from the clearer picture.
 
 Judge only what is in the tile. Do not guess where the tile is, and do not aim for any share of a class.
