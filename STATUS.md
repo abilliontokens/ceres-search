@@ -2,9 +2,9 @@
 
 | Phase | State | Gate |
 |---|---|---|
-| 0 Setup | done 2026-12-26 | summit 1.7 km from the gazetteer centre (limit 8 km); LAMO frame shift 0.9 px, correlation 0.93 (limits 10 px, 0.8) (`docs/lab_notebook.md`, Phase 0 gate) |
+| 0 Setup | done 2026-12-26 | summit 1.7 km from the gazetteer centre (limit 8 km); LAMO frame shift 0.9 px, correlation 0.93 (limits 10 px, 0.8) (`docs/lab_notebook.md`, Phase 0 gate); disk guard on the server: 46.23 GB used of the 80 GB cap (57.8%) (`docs/lab_notebook.md`, 2026-12-26 server checks); PC side not recorded |
 | 1 Prior work and claims | done 2026-12-26 | no published Ceres-wide artifact search with measured recall, and no test of the three claims (passed) (`docs/prior_work.md`, Gate verdict) |
-| 2 Data | done 2026-12-26 | frame counts after index fixes: 792 in the Ahuna box, 868 in Haulani; 2,063 night frames at 1 km/px or finer, 175 practice (`docs/lab_notebook.md`); sizes and MD5 are checked by `src/fetch.py check` against `data/manifests/*.csv`, but the check result itself is not recorded in a committed file |
+| 2 Data | done 2026-12-26 | frame counts after index fixes: 792 in the Ahuna box, 868 in Haulani; 2,063 night frames at 1 km/px or finer, 175 practice (`docs/lab_notebook.md`); server `src/fetch.py check` 2026-12-26, exit 0: frames 2,050 files, 8.63 GB, 0 bad; index 26 files, 0.14 GB, 0 bad; static 18 files, 12.05 GB, 0 bad (30 files have no published MD5) (`docs/lab_notebook.md`, 2026-12-26 server checks) |
 | 3 Build and practise | nearly done | see the Phase 3 gate list below; the dry run is still open |
 | 4 Freeze | pending, not tagged | tag `prereg-freeze-v1`; blockers listed below |
 | 5 Main runs | pending | every item processed or listed as missing (`preregistration.md` §8) |
