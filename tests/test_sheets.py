@@ -10,23 +10,20 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from fakes import long_side_px  # noqa: E402
-from sheets import (LADDER, _fake_plan, clopper_pearson, ladder_combos, merge_reviews,  # noqa: E402
-                    separate_twins)
+from limits import recall_low  # noqa: E402
+from sheets import LADDER, N_COMBOS, ladder_plan, merge_reviews, separate_twins  # noqa: E402
 
 
-def test_ladder_has_30_per_type_spread_evenly_over_sizes_at_30_percent():
+def test_ladder_has_the_same_count_per_type_and_size_split_evenly_in_sign():
     rows = [{"tile_id": f"t{i}"} for i in range(784)]
-    plan = _fake_plan(rows, 150, ladder_combos(), np.random.default_rng(0))
-    assert len({r["tile_id"] for r, _ in plan}) == 150  # distinct host tiles
-    by_type = Counter(c["type"] for _, c in plan)
-    assert by_type == {t: 30 for t in LADDER}
-    for t, sizes in LADDER.items():
-        combos = [c for _, c in plan if c["type"] == t]
-        assert {abs(c["contrast"]) for c in combos} == {0.3}
-        assert {c["contrast"] for c in combos} == {-0.3, 0.3}
-        per_size = Counter(c["size"] for c in combos)
-        assert set(per_size) == set(sizes)
-        assert max(per_size.values()) - min(per_size.values()) <= 1
+    for n_per_combo in (10, 4):
+        plan = ladder_plan(rows, n_per_combo, np.random.default_rng(0))
+        assert N_COMBOS == 16 and len(plan) == 16 * n_per_combo
+        assert len({r["tile_id"] for r, _ in plan}) == len(plan)  # distinct host tiles
+        per = Counter((c["type"], c["size"]) for _, c in plan)
+        assert per == {(t, s): n_per_combo for t, sizes in LADDER.items() for s in sizes}
+        signs = Counter((c["type"], c["size"], c["contrast"]) for _, c in plan)
+        assert set(signs.values()) == {n_per_combo // 2} and {c["contrast"] for _, c in plan} == {-0.3, 0.3}
     assert {long_side_px(c) for _, c in plan if c["type"] == "block"} == {4, 6, 8, 12, 16}
 
 
@@ -44,12 +41,19 @@ def test_fake_and_its_untouched_tile_never_share_or_neighbour_a_sheet():
     assert len(gaps) == 150 and min(gaps) >= 2
 
 
-def test_clopper_pearson_known_values():
-    assert clopper_pearson(0, 10)[0] == 0.0
-    assert abs(clopper_pearson(0, 10)[1] - 0.3085) < 1e-3
-    lo, hi = clopper_pearson(5, 10)
-    assert abs(lo - 0.1871) < 1e-3 and abs(hi - 0.8129) < 1e-3
-    assert clopper_pearson(10, 10)[1] == 1.0
+def test_merge_limits_come_from_limits_py():
+    key = pd.DataFrame({"blind_id": [f"{a}{a}{a}{b}{b}{b}" for a in "ABCD" for b in "MNPQ"], "sheet": "s1",
+                        "tile_id": [f"t{i}" for i in range(16)], "kind": "fake", "fake_type": "block",
+                        "fake_long_side": [4] * 8 + [12] * 8})
+    # both reviewers find 2 of the 8 small and all 8 large blocks
+    classes = ["artificial-looking" if (i < 2 or i >= 8) else "crater" for i in range(16)]
+    rev = pd.DataFrame({"tile_id": key["blind_id"], "class": classes, "confidence": 2, "note": ""})
+    _, s = merge_reviews(key, {"A": rev, "B": rev})
+    lim = pd.DataFrame(s["limits_both"]).set_index("size")
+    assert lim.loc[4, "found"] == 2 and lim.loc[4, "planted"] == 8
+    assert lim.loc[4, "recall_low95"] == round(recall_low(2, 8), 4)
+    # the small size is limited by its own fakes, not by the easy large ones
+    assert lim.loc[4, "this_size_or_larger"] == lim.loc[4, "text"]
 
 
 def test_merge_candidates_need_both_reviewers_and_recall_has_intervals():
@@ -73,7 +77,31 @@ def test_merge_candidates_need_both_reviewers_and_recall_has_intervals():
     assert s["one_reviewer_only"]["tiles"][0]["artificial_by"] == "A"
     rec = pd.DataFrame(s["fake_recall"]).set_index(["fake_type", "long_side_px", "reviewer"])
     assert rec.loc[("block", 8, "A"), "found"] == 2 and rec.loc[("block", 8, "B"), "found"] == 1
-    assert rec.loc[("block", 8, "both"), "found"] == 1 and rec.loc[("block", 8, "both"), "n"] == 2
+    assert rec.loc[("block", 8, "both"), "found"] == 1 and rec.loc[("block", 8, "both"), "planted"] == 2
     assert rec.loc[("pad", 5, "both"), "recall"] == 0.0
-    lo, hi = rec.loc[("block", 8, "B"), ["ci95_lo", "ci95_hi"]]
-    assert 0.0 < lo < 0.5 < hi < 1.0
+    assert rec.loc[("block", 8, "B"), "recall_low95"] == round(recall_low(1, 2), 4)
+
+
+def test_a_batch_with_an_invented_id_is_void_and_can_be_redone():
+    import pytest
+
+    ids = [f"{a}{b}{a}{b}{a}{b}" for a in "ABCDEF" for b in "MNPQRSTUVW"]  # 60 IDs, 30 per sheet
+    key = pd.DataFrame({"blind_id": ids, "sheet": ["s1"] * 30 + ["s2"] * 30, "tile_id": [f"t{i}" for i in range(60)],
+                        "kind": "real", "fake_type": None, "fake_long_side": None})
+
+    def batch(rows):
+        return pd.DataFrame({"tile_id": rows, "class": "crater", "confidence": 2, "note": ""})
+
+    good = ("b1", batch(ids[:30]))
+    bad = ("b2", batch(ids[30:59] + ["ZZZZZZ"]))  # one invented ID: the whole batch is void
+    with pytest.raises(ValueError, match="b2") as err:
+        merge_reviews(key, {"A": [good, bad], "B": batch(ids)})
+    assert "s2" in str(err.value) and "b1" not in str(err.value)
+    redo = ("b3", batch(ids[30:]))
+    long, s = merge_reviews(key, {"A": [good, bad, redo], "B": batch(ids)})
+    assert len(long) == 120 and long["class"].notna().all()
+    assert s["A"]["batches"]["b2"].startswith("void") and s["A"]["batches"]["b1"].startswith("ok")
+    # a slip is still repaired inside its batch
+    slip = ids[59][:-1] + "9"
+    _, s = merge_reviews(key, {"A": [good, ("b4", batch(ids[30:59] + [slip]))], "B": batch(ids)})
+    assert s["A"]["ids_corrected"] == {slip: ids[59]}

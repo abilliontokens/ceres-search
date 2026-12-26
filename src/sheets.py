@@ -17,15 +17,20 @@ The key (ID -> tile or fake, both panels' Sun, the frame used, the fake's place)
 data/review_keys/<set>.csv, never next to the sheets.
 
 Review sets (no detector scores, no injection results): every tile of the area plus fakes on
-a fixed ladder of sizes at +-30% (LADDER), the same number of each type. A fake is drawn on a
-copy of a tile that is also shown untouched; the two never share a sheet or sit on
-neighbouring sheets. Ahuna box: 784 tiles + 150 fakes; Occator crater box (lat 15..25, lon
-235..245): its tiles + 60 fakes; Ahuna region: the non-overlapping 256 px global tiles within
-300 km of the summit outside the box, single panel, + 150 fakes.
+a fixed ladder of sizes at +-30% (LADDER, 16 type-and-size combinations), the same number for
+every combination, +30% and -30% split evenly. A fake is drawn on a copy of a tile that is also
+shown untouched; the two never share a sheet or sit on neighbouring sheets. Ahuna box: 784
+tiles + 160 fakes (10 per combination); Occator crater box (lat 15..25, lon 235..245): its
+tiles + 64 fakes (4 per combination); Ahuna region: the non-overlapping 256 px global tiles
+within 300 km of the summit outside the box, single panel, + 160 fakes (10 per combination).
+Merge writes the recall per type, size and reviewer and the both-reviewer limits per size
+(limits.py) to results/review/<set>_recall.csv and <set>_limits.csv.
 
 Reviewer CSVs have columns tile_id,class,confidence,note where tile_id is the printed ID. A
 reviewer may work in several batches: --reviews takes NAME=folder+folder+... per reviewer
-(a bare folder is one reviewer named after it). A structure candidate is a real tile every
+(a bare folder is one reviewer named after it), each folder one batch. A batch with an invented
+or repeated ID is void and named in the report so that its sheets can be redone; the other
+batches stand. A structure candidate is a real tile every
 reviewer labels artificial-looking; tiles labelled so by only one are listed, not candidates.
 """
 from __future__ import annotations
@@ -43,6 +48,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from detect import DETECTORS, stretch01
 from fakes import MIN_SUN_EL, fake_combos, height_m, long_side_px, placement, render_fake, seed_for, shadow_length_px
+from limits import limit, size_limits
 from pds import DATA, R_KM, ROOT
 from tiles import REGIONAL_PX, Maps, fill_weak_sun, get_tile, tile_sun
 
@@ -53,10 +59,13 @@ ALPHABET = "".join(c for c in string.ascii_uppercase + string.digits if c not in
 PANELS = ("mosaic", "frame")
 # Review fake ladder at +-30%: block and L-shape long side, pad diameter, road length, grid n x n.
 LADDER = {"block": (4, 6, 8, 12, 16), "pad": (3, 5, 8, 12), "road": (20, 60, 150), "grid": (3, 5), "lshape": (6, 12)}
-# (fakes per type, two panels) per review set
-REVIEW_SETS = {"ahuna": (30, True), "occator": (12, True), "region": (30, False)}
+# (fakes per type-and-size combination of LADDER, two panels) per review set
+REVIEW_SETS = {"ahuna": (10, True), "occator": (4, True), "region": (10, False)}
+N_COMBOS = sum(map(len, LADDER.values()))  # 16
 TWIN_GAP = 2  # a fake and its untouched tile are at least this many sheets apart
 MAX_FRAME_M_PX = 40.0
+# projection folders (data/proj/<name>) whose frames can give an area's second panels
+PROJ_DIRS = {"occator": ("occator", "occatorbox")}
 
 
 def panel(arr: np.ndarray, m_per_px: float, label: str) -> Image.Image:
@@ -175,20 +184,22 @@ def practice_combos() -> dict[str, list[dict]]:
             for t in FAKE_TYPES}
 
 
-def ladder_combos() -> dict[str, list[dict]]:
-    """Review ladder at +-30%, per type ordered size by size round-robin, so that taking the first k
-    (cyclically) spreads them evenly over the sizes and then over the variants (aspect, width, sign)."""
-    out = {}
-    for t in FAKE_TYPES:
-        by_size = [[c for c in fake_combos() if c["type"] == t and abs(c["contrast"]) == 0.3 and c["size"] == s]
-                   for s in LADDER[t]]
-        out[t] = [g[v % len(g)] for v in range(max(map(len, by_size))) for g in by_size]
-    return out
+def ladder_plan(rows: list[dict], n_per_combo: int, rng) -> list[tuple[dict, dict]]:
+    """n_per_combo fakes of every type-and-size combination of LADDER at +-30%, on distinct tiles drawn
+    from rows. Within a combination the variants alternate in fake_combos order (sign first, then
+    aspect or road width), so an even n_per_combo splits +30% and -30% evenly."""
+    combos = []
+    for t, sizes in LADDER.items():
+        for s in sizes:
+            variants = [c for c in fake_combos() if c["type"] == t and abs(c["contrast"]) == 0.3 and c["size"] == s]
+            combos += [variants[v % len(variants)] for v in range(n_per_combo)]
+    hosts = rng.choice(len(rows), size=len(combos), replace=len(combos) > len(rows))
+    return [(rows[i], c) for i, c in zip(hosts, combos)]
 
 
 def _fake_plan(rows: list[dict], n: int, combos: dict[str, list[dict]], rng) -> list[tuple[dict, dict]]:
-    """n (tile row, combo) pairs, types in turn, on distinct tiles; the k-th fake of a type takes that
-    type's combo k (cyclically)."""
+    """Practice rounds: n (tile row, combo) pairs, types in turn, on distinct tiles; the k-th fake of
+    a type takes that type's combo k (cyclically)."""
     base = rng.choice(len(rows), size=n, replace=n > len(rows))
     plan = []
     for k, i in enumerate(base):
@@ -233,11 +244,11 @@ def frame_crops(area: str, rows: list[dict], max_m_px: float = MAX_FRAME_M_PX) -
     with no projected frames gives an empty dict."""
     from frames import index
 
-    proj = DATA / "proj" / area
-    if not (proj / "index.csv").exists():
-        print(f"{area}: no projected frames ({proj / 'index.csv'} missing); second panels stay empty")
+    dirs = [DATA / "proj" / d for d in PROJ_DIRS.get(area, (area,)) if (DATA / "proj" / d / "index.csv").exists()]
+    if not dirs:
+        print(f"{area}: no projected frames under data/proj; second panels stay empty")
         return {}
-    frames = pd.read_csv(proj / "index.csv")
+    frames = pd.concat([pd.read_csv(d / "index.csv").assign(proj=str(d)) for d in dirs], ignore_index=True)
     frames = frames[(frames["status"] == "ok") & (frames["filter"] == 1) & (frames["m_px"] <= max_m_px)]
     geom = index().drop_duplicates("product").set_index("product")
     best: dict[str, dict] = {}
@@ -248,7 +259,7 @@ def frame_crops(area: str, rows: list[dict], max_m_px: float = MAX_FRAME_M_PX) -
                and r["samp0"] < s0 + w and r["samp0"] + REGIONAL_PX > s0]
         if not hit:
             continue
-        with np.load(proj / f"{f['product']}.npz") as z:
+        with np.load(Path(f["proj"]) / f"{f['product']}.npz") as z:
             dn = z["dn"]
         for r in hit:
             crop = np.full((REGIONAL_PX, REGIONAL_PX), np.nan, np.float32)
@@ -276,15 +287,15 @@ def with_sun(rows: pd.DataFrame, maps: Maps) -> list[dict]:
     return fill_weak_sun(rows.reset_index(drop=True)).to_dict("records")
 
 
-def review_items(area: str, picks: list[dict], n_per_type: int, two_panel: bool, rng) -> list[dict]:
-    """Every pick as a real item, plus 5 x n_per_type ladder fakes on copies of picked tiles.
+def review_items(area: str, picks: list[dict], n_per_combo: int, two_panel: bool, rng) -> list[dict]:
+    """Every pick as a real item, plus n_per_combo fakes of each LADDER combination on copies of picked tiles.
 
     Two panels: fakes go on tiles that have a qualifying frame (if fewer than needed, on any tile)."""
     maps = Maps()
     crops = frame_crops(area, picks) if two_panel else {}
     if two_panel:
         print(f"{area}: {sum(r['tile_id'] not in crops for r in picks)} of {len(picks)} tiles without a qualifying frame")
-    n_fake = 5 * n_per_type
+    n_fake = N_COMBOS * n_per_combo
     hosts = [r for r in picks if r["tile_id"] in crops]
     if len(hosts) < n_fake:
         if two_panel:
@@ -311,7 +322,7 @@ def review_items(area: str, picks: list[dict], n_per_type: int, two_panel: bool,
         images, _, info = build(r)
         items.append({"images": images, "m_per_px": r["m_per_px"], "tile_id": r["tile_id"], "kind": "real",
                       "pick": "all", **info})
-    for r, combo in _fake_plan(hosts, n_fake, ladder_combos(), rng):
+    for r, combo in ladder_plan(hosts, n_per_combo, rng):
         images, suns, info = build(r)
         items.append(_fake_item(r, combo, images, suns) | info)
     return items
@@ -338,26 +349,27 @@ def review_rows(area: str) -> pd.DataFrame:
 
 
 def plan_counts(area: str) -> dict:
-    n_per_type, two = REVIEW_SETS[area]
+    n_per_combo, two = REVIEW_SETS[area]
     rows = review_rows(area)
     from run_structures import area_table
 
     total = len(region_rows() if area == "region" else area_table(area))
-    n = len(rows) + 5 * n_per_type
+    n = len(rows) + N_COMBOS * n_per_combo
     per = 8 if two else 16
     return {"area": area, "tiles": len(rows), "tiles_dropped_over_half_missing": total - len(rows),
-            "fakes": 5 * n_per_type, "panels": 2 if two else 1, "per_sheet": per, "sheets": -(-n // per)}
+            "fakes": N_COMBOS * n_per_combo, "fakes_per_type_and_size": n_per_combo, "panels": 2 if two else 1,
+            "per_sheet": per, "sheets": -(-n // per)}
 
 
 def build_review(area: str, seed: int = 26) -> pd.DataFrame:
-    n_per_type, two = REVIEW_SETS[area]
+    n_per_combo, two = REVIEW_SETS[area]
     picks = with_sun(review_rows(area), Maps())
-    return make_sheets(review_items(area, picks, n_per_type, two, np.random.default_rng(seed)), area)
+    return make_sheets(review_items(area, picks, n_per_combo, two, np.random.default_rng(seed)), area)
 
 
-def build_trial(area: str = "haulani", n_real: int = 24, n_per_type: int = 2, seed: int = 26) -> pd.DataFrame:
+def build_trial(area: str = "haulani", n_real: int = 24, n_per_combo: int = 1, seed: int = 26) -> pd.DataFrame:
     """The two-panel review format on a practice area: n_real random tiles that have a qualifying
-    frame, with ladder fakes on copies of some of them."""
+    frame, with n_per_combo fakes of each ladder combination on copies of some of them."""
     from run_structures import area_table
 
     rows = area_table(area)
@@ -367,7 +379,7 @@ def build_trial(area: str = "haulani", n_real: int = 24, n_per_type: int = 2, se
     rows = with_sun(rows, Maps())
     have = frame_crops(area, rows)
     picks = [r for r in rows if r["tile_id"] in have][:n_real]
-    return make_sheets(review_items(area, picks, n_per_type, True, rng), f"{area}_2panel")
+    return make_sheets(review_items(area, picks, n_per_combo, True, rng), f"{area}_2panel")
 
 
 # ---------------------------------------------------------------- merge
@@ -395,35 +407,61 @@ def fix_ids(ids: pd.Series, want: set[str]) -> tuple[pd.Series, dict[str, str]]:
     return ids.replace(fixed), fixed
 
 
-def clopper_pearson(k: int, n: int, level: float = 0.95) -> tuple[float, float]:
-    """Exact binomial interval for k successes in n trials."""
-    from scipy.stats import beta
-
-    a = (1.0 - level) / 2.0
-    lo = 0.0 if k == 0 else float(beta.ppf(a, k, n - k + 1))
-    hi = 1.0 if k == n else float(beta.ppf(1.0 - a, k + 1, n - k))
-    return lo, hi
-
-
-def recall_table(key: pd.DataFrame, art: pd.DataFrame) -> pd.DataFrame:
-    """Fake recall (labelled artificial-looking) per type and long side, for each reviewer and for all
-    of them together, with 95% Clopper-Pearson intervals. art: blind_id x reviewer booleans."""
+def recall_table(key: pd.DataFrame, art: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(per type, long side and reviewer; both-reviewer limits per type and size) for the fakes labelled
+    artificial-looking. Reviewer 'both' means every reviewer. Recall bounds, N_max, 'this size or
+    larger' and the ladder average come from limits.py (limit, size_limits).
+    art: blind_id x reviewer booleans."""
     fakes = key[key["kind"].eq("fake")].set_index("blind_id")
     if fakes.empty:
-        return pd.DataFrame()
+        return pd.DataFrame(), pd.DataFrame()
     flags = art.loc[fakes.index].assign(both=art.loc[fakes.index].all(axis=1))
-    rows = []
-    for (t, size), g in fakes.groupby(["fake_type", "fake_long_side"]):
-        for who in flags.columns:
-            k, n = int(flags.loc[g.index, who].sum()), len(g)
-            lo, hi = clopper_pearson(k, n)
-            rows.append({"fake_type": t, "long_side_px": int(size), "reviewer": who, "found": k, "n": n,
-                         "recall": round(k / n, 4), "ci95_lo": round(lo, 4), "ci95_hi": round(hi, 4)})
-    return pd.DataFrame(rows)
+    rows, pooled = [], []
+    for t, gt in fakes.groupby("fake_type"):
+        both = []
+        for size, g in gt.groupby("fake_long_side"):
+            for who in flags.columns:
+                k, n = int(flags.loc[g.index, who].sum()), len(g)
+                rows.append({"fake_type": t, "long_side_px": int(size), "reviewer": who, **limit(k, n)})
+            both.append((int(size), int(flags.loc[g.index, "both"].sum()), len(g)))
+        pooled += [{"fake_type": t, **r} for r in size_limits(both)]
+    return pd.DataFrame(rows), pd.DataFrame(pooled)
 
 
-def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict]:
-    """reviews: reviewer name -> rows of tile_id (the printed ID), class, confidence, note.
+def check_batches(name: str, batches: list[tuple[str, pd.DataFrame]], key: pd.DataFrame) -> tuple[pd.DataFrame, dict, dict]:
+    """One reviewer's batches -> (rows with repaired IDs, repairs, report per batch).
+
+    Misreads are repaired within each batch against the IDs of the sheets it covers. A batch with an
+    invented ID (not on any sheet after repair) or a repeated ID is void and reported by name, so that
+    its sheets can be redone; the other batches stand. The kept batches together must hold every printed
+    ID exactly once, with at most MAX_CORRECTED of them repaired, or the reviewer cannot be used yet."""
+    want = set(key["blind_id"])
+    sheet_of = dict(zip(key["blind_id"], key["sheet"] if "sheet" in key else ["all"] * len(key)))
+    kept, fixed_all, report = [], {}, {}
+    for bname, df in batches:
+        sheets = sorted({sheet_of[i] for i in df["tile_id"] if i in want})
+        ids, fixed = fix_ids(df["tile_id"], {i for i in want if sheet_of[i] in set(sheets)})
+        invented, repeated = sorted(set(ids) - want), int(ids.duplicated().sum())
+        if invented or repeated:
+            report[bname] = (f"void: {len(invented)} invented IDs {invented[:5]}, {repeated} repeated; "
+                             f"redo sheets {sheets}")
+            continue
+        report[bname] = f"ok: {len(ids)} IDs on {len(sheets)} sheets, {len(fixed)} misread repaired"
+        kept.append(df.assign(tile_id=ids))
+        fixed_all |= fixed
+    rev = pd.concat(kept, ignore_index=True) if kept else pd.DataFrame(columns=["tile_id", "class"])
+    missing = want - set(rev["tile_id"])
+    repeated = int(rev["tile_id"].duplicated().sum())
+    if missing or repeated or len(fixed_all) > MAX_CORRECTED * len(want):
+        void = {b: s for b, s in report.items() if s.startswith("void")}
+        raise ValueError(f"{name}: {len(missing)} IDs missing (sheets {sorted({sheet_of[i] for i in missing})[:12]}), "
+                         f"{repeated} repeated across batches, {len(fixed_all)} misread; void batches {void}")
+    return rev, fixed_all, report
+
+
+def merge_reviews(key: pd.DataFrame, reviews: dict) -> tuple[pd.DataFrame, dict]:
+    """reviews: reviewer name -> rows of tile_id (the printed ID), class, confidence, note; or a list of
+    (batch name, rows) when the reviewer worked in batches (see check_batches).
 
     Every printed ID must be there exactly once: a reviewer who did not look at a sheet tends to
     invent IDs, and those rows would otherwise vanish in the join. Returns the long table (one row
@@ -431,13 +469,8 @@ def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[
     labels artificial-looking), the one-reviewer-only list, and the fake recall table."""
     merged, summary = [], {}
     for name, rev in reviews.items():
-        want = set(key["blind_id"])
-        ids, fixed = fix_ids(rev["tile_id"], want)
-        rev = rev.assign(tile_id=ids)
-        bad = sorted(set(ids) - want)
-        if bad or set(ids) != want or ids.duplicated().any() or len(fixed) > MAX_CORRECTED * len(want):
-            raise ValueError(f"{name}: {len(bad)} IDs not on the sheets {bad[:5]}, {len(want - set(ids))} missing, "
-                             f"{int(ids.duplicated().sum())} repeated, {len(fixed)} misread; do not use this reviewer")
+        batches = [(name, rev)] if isinstance(rev, pd.DataFrame) else list(rev)
+        rev, fixed, report = check_batches(name, batches, key)
         m = key.merge(rev.rename(columns={"tile_id": "blind_id"}), on="blind_id", how="left")
         m["reviewer"] = name
         merged.append(m)
@@ -449,7 +482,7 @@ def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[
             return round(float(flag[sel].mean()), 4) if sel.any() else None
 
         summary[name] = {
-            "labelled": int(m["class"].notna().sum()), "of": len(m), "ids_corrected": fixed,
+            "labelled": int(m["class"].notna().sum()), "of": len(m), "ids_corrected": fixed, "batches": report,
             "artificial_rate_random_real": rate(art, m["pick"].eq("random")) if "pick" in m else None,
             "artificial_rate_all_real": rate(art, m["kind"].eq("real")),
             "candidate_rate_all_real": rate(cand, m["kind"].eq("real")),
@@ -475,23 +508,25 @@ def merge_reviews(key: pd.DataFrame, reviews: dict[str, pd.DataFrame]) -> tuple[
     summary["structure_candidates"] = {"rule": f"real tile labelled {ART} by every reviewer",
                                        "n": int(both.sum()), "tiles": listing(both)}
     summary["one_reviewer_only"] = {"n": int(one.sum()), "tiles": listing(one), "note": "listed, not candidates"}
-    rec = recall_table(key, art)
+    rec, pooled = recall_table(key, art)
     summary["fake_recall"] = rec.to_dict("records")
+    summary["limits_both"] = pooled.to_dict("records")
     return long, summary
 
 
-def _read_reviews(spec: str) -> dict[str, pd.DataFrame]:
+def _read_reviews(spec: str) -> dict[str, list[tuple[str, pd.DataFrame]]]:
     """spec: comma-separated reviewers, each NAME=PATH+PATH+... or one PATH (named after it).
-    A PATH is a folder of CSVs or one CSV file."""
+    Each PATH (a folder of CSVs or one CSV file) is one batch."""
     out = {}
     for part in spec.split(","):
         name, _, paths = part.rpartition("=")
         paths = [Path(p) for p in paths.split("+")]
-        name = name or paths[0].name
-        files = [f for p in paths for f in (sorted(p.glob("*.csv")) if p.is_dir() else [p])]
-        df = pd.concat([pd.read_csv(f, dtype={"tile_id": str}) for f in files], ignore_index=True)
-        df["tile_id"] = df["tile_id"].str.strip().str.upper()  # printed IDs are upper case
-        out[name] = df
+        out[name or paths[0].name] = batches = []
+        for p in paths:
+            files = sorted(p.glob("*.csv")) if p.is_dir() else [p]
+            df = pd.concat([pd.read_csv(f, dtype={"tile_id": str}) for f in files], ignore_index=True)
+            df["tile_id"] = df["tile_id"].str.strip().str.upper()  # printed IDs are upper case
+            batches.append((str(p), df))
     return out
 
 
@@ -507,9 +542,15 @@ def main() -> None:
         merged, summary = merge_reviews(pd.read_csv(a.key, dtype={"blind_id": str}), _read_reviews(a.reviews))
         out = a.key.with_name(a.key.stem + "_merged.csv")
         merged.to_csv(out, index=False)
-        pd.DataFrame(summary["fake_recall"]).to_csv(a.key.with_name(a.key.stem + "_recall.csv"), index=False)
+        res = ROOT / "results" / "review"
+        res.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame(summary["fake_recall"]).to_csv(res / f"{a.key.stem}_recall.csv", index=False)
+        pd.DataFrame(summary["limits_both"]).to_csv(res / f"{a.key.stem}_limits.csv", index=False)
         a.key.with_name(a.key.stem + "_summary.json").write_text(json.dumps(summary, indent=1, default=str))
-        print(json.dumps({k: v for k, v in summary.items() if k != "fake_recall"}, indent=1, default=str))
+        print(json.dumps({k: v for k, v in summary.items() if k not in ("fake_recall", "limits_both")}, indent=1,
+                         default=str))
+        print(pd.DataFrame(summary["limits_both"]).to_string(index=False))
+        print(f"recall and limits -> {res}")
         print("merged ->", out)
         return
     if a.cmd == "plan":

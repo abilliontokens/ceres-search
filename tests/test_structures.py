@@ -128,7 +128,7 @@ def test_merge_rejects_invented_ids():
     key = pd.DataFrame({"blind_id": ["AAAAAA", "BBBBBB"], "kind": "real", "pick": "random", "fake_type": None})
     rev = pd.DataFrame({"tile_id": ["AAAAAA", "BBBBBB"], "class": "crater", "confidence": 2, "note": ""})
     merge_reviews(key, {"honest": rev})
-    with pytest.raises(ValueError, match="1 IDs not on the sheets"):
+    with pytest.raises(ValueError, match="1 invented IDs"):
         merge_reviews(key, {"invented": rev.assign(tile_id=["AAAAAA", "ZZZZZZ"])})
 
 
