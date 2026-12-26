@@ -108,15 +108,24 @@ def one(row: dict) -> dict:
         isis("dawnfc2isis", from_=img, to=a, cwd=work)
         isis("spiceinit", from_=a, web="true", shape="user", model=shape_model("CE_LAMO_L_OCCATOR_EQU_DTM"),
              cwd=work, tries=5)
-        map_file(g, m, (0, g.shape[0], 0, g.shape[1]))
+        # Only the footprint box, with 1 km to spare for pointing error.
+        (y1, y0), (x0, x1) = g.to_pix([row["lat_min"], row["lat_max"]], [row["lon_w"], row["lon_e"]])
+        y0, y1 = max(int(y0) - 200, 0), min(int(y1) + 200, g.shape[0])
+        x0, x1 = max(int(x0) - 200, 0), min(int(x1) + 200, g.shape[1])
+        if y1 - y0 < 400 or x1 - x0 < 400:
+            return rec | {"status": "too little overlap"}
+        map_file(g, m, (y0, y1, x0, x1))
         isis("cam2map", from_=a, map=m, to=c, pixres="map", defaultrange="map", trim="true", cwd=work)
         arr, info = read_cube(c)
         l0, s0 = offset_on(g, info)
-        full = np.full(g.shape, np.nan, np.float32)
-        y0, x0 = max(l0, 0), max(s0, 0)
-        part = arr[0][y0 - l0 : g.shape[0] - l0, x0 - s0 : g.shape[1] - s0]
-        full[y0 : y0 + part.shape[0], x0 : x0 + part.shape[1]] = part
-        sharp = np.load(OUT / "sharp.npy")
+        full = np.full((y1 - y0, x1 - x0), np.nan, np.float32)
+        oy, ox = l0 - y0, s0 - x0
+        part = arr[0][max(-oy, 0) :, max(-ox, 0) :]
+        oy, ox = max(oy, 0), max(ox, 0)
+        part = part[: full.shape[0] - oy, : full.shape[1] - ox]
+        full[oy : oy + part.shape[0], ox : ox + part.shape[1]] = part
+        pia = pia[y0:y1, x0:x1]
+        sharp = np.load(OUT / "sharp.npy", mmap_mode="r")[y0:y1, x0:x1]
         got = fit_affine(full, pia, sharp)
         if got is None:
             return rec | {"status": "could not be aligned"}
@@ -126,8 +135,8 @@ def one(row: dict) -> dict:
         good = ndimage.affine_transform(ok.astype(np.float32), M[:, :2], M[:, 2], order=1, cval=0) > 0.999
         good = ndimage.binary_erosion(good, iterations=6)
         v[~good] = np.nan
-        np.save(OUT / "warped" / f"{row['product']}.npy", v.astype(np.float32))
-        return rec | {"status": "ok", "rms_px": rms, "blocks": n, "corr": corr, "cover": float(good.mean())}
+        np.savez_compressed(OUT / "warped" / f"{row['product']}.npz", v=v.astype(np.float32), at=(y0, x0))
+        return rec | {"status": "ok", "rms_px": rms, "blocks": n, "corr": corr, "mpix": float(good.sum() / 1e6)}
     except Exception as e:  # recorded per frame and printed at the end
         return rec | {"status": f"error: {type(e).__name__}: {e}"[:300]}
     finally:
@@ -140,26 +149,29 @@ def compose(pia: np.ndarray, blur: np.ndarray, table: pd.DataFrame) -> tuple[np.
     left = blur.copy()
     smooth = ndimage.gaussian_filter(pia, 40)
     for k, r in enumerate(table.itertuples(), 1):
-        v = np.load(OUT / "warped" / f"{r.product}.npy")
+        with np.load(OUT / "warped" / f"{r.product}.npz") as z:
+            v, (y, x) = z["v"], z["at"]
+        sl = np.s_[y : y + v.shape[0], x : x + v.shape[1]]
         ok = np.isfinite(v)
-        here = left & ok
+        here = left[sl] & ok
         if here.sum() < 500:
             continue
         w = ndimage.gaussian_filter(ok.astype(np.float32), 40)
         vs = ndimage.gaussian_filter(np.where(ok, v, 0), 40) / np.maximum(w, 1e-3)
         # The mosaic is not linear in radiance: match on a power law, then on the 200 m local mean.
-        ref = ok & ~blur & (pia > 4) & (pia < 250)
+        q = pia[sl]
+        ref = ok & ~blur[sl] & (q > 4) & (q < 250)
         if ref.sum() < 10_000:
-            ref = ok & (pia > 4) & (pia < 250)
-        gam, _ = np.polyfit(np.log(v[ref][::50].clip(1e-9)), np.log(pia[ref][::50]), 1)
+            ref = ok & (q > 4) & (q < 250)
+        gam, _ = np.polyfit(np.log(v[ref][::50].clip(1e-9)), np.log(q[ref][::50]), 1)
         gam = float(np.clip(gam, 0.4, 2.5))
-        t = smooth * (np.maximum(v, 0) / np.maximum(vs, 1e-9)) ** gam
+        t = smooth[sl] * (np.maximum(v, 0) / np.maximum(vs, 1e-9)) ** gam
         # Feather over about 8 px so the seam does not look like an edge.
-        a = np.clip(ndimage.distance_transform_edt(left) / 8.0, 0, 1) * np.clip(
+        a = np.clip(ndimage.distance_transform_edt(left[sl]) / 8.0, 0, 1) * np.clip(
             ndimage.distance_transform_edt(ok) / 8.0, 0, 1)
-        out[here] = ((1 - a) * out + a * np.nan_to_num(t))[here]
-        src[here] = k
-        left &= ~here
+        out[sl][here] = ((1 - a) * out[sl] + a * np.nan_to_num(t))[here]
+        src[sl][here] = k
+        left[sl] &= ~here
     return np.clip(out, 0, 255), src
 
 
