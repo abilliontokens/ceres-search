@@ -327,17 +327,21 @@ def _haulani_windows(a, w):
     return sorted(out, key=lambda t: t[0])
 
 
-def haulani_patches(n_patch=8, flat_km=11.0, flat_fraction=0.05, seed=0):
+def haulani_patches(n_patch=8, flat_km=11.0, flat_fraction=0.05, seed=0, holdout=False):
     """Noise fields of the synthetic grid size from the Haulani DLR DTM.
 
     fine (the gate noise): overlapping Hann-weighted mosaic of the flattest 5 percent
-    of 11 km windows. full (hard series): the flattest 44 km windows, all relief."""
+    of 11 km windows. full (hard series): the flattest 44 km windows, all relief.
+    holdout: instead use the next flattest windows that share no pixel with those."""
     prod = read_map(DATA / "maps" / f"{HAULANI_DTM}.IMG")
     f = int(round(SYN_STEP * 1000 / prod.grid.m_per_px))
     a = block_median(prod.window(0, prod.data.shape[0], 0, prod.data.shape[1]), f)
     w = int(round(flat_km / SYN_STEP)) // 2 * 2
     flat = _haulani_windows(a, w)
-    flat = flat[: max(20, int(flat_fraction * len(flat)))]
+    used = flat[: max(20, int(flat_fraction * len(flat)))]
+    if holdout:
+        flat = [t for t in flat[len(used):] if all(abs(t[1] - u[1]) >= w or abs(t[2] - u[2]) >= w for u in used)]
+    flat = flat[: len(used)]
     hann = np.sin(np.pi * (np.arange(w) + 0.5) / w) ** 2
     weight = np.outer(hann, hann).astype(np.float32)
     rng = np.random.default_rng(seed)
@@ -449,9 +453,9 @@ def _synth_case(task):
 
 
 def run_synth(n_pyr=50, n_dome=50, n_blur=12, n_hard=10, blurs_km=(0.25, 0.5, 1.0, 2.0), n_starts=20,
-              workers=1, seed0=20261226):
+              workers=1, seed0=20261226, holdout=False):
     t0 = time.time()
-    _PATCHES["fine"], _PATCHES["full"], info = haulani_patches()
+    _PATCHES["fine"], _PATCHES["full"], info = haulani_patches(seed=seed0 if holdout else 0, holdout=holdout)
     tasks = [("gate", "pyramid", i, seed0 + i, 0.0, n_starts) for i in range(n_pyr)]
     tasks += [("gate", "dome", i, seed0 + 10000 + i, 0.0, n_starts) for i in range(n_dome)]
     tasks += [("blur", "pyramid", i, seed0 + 20000 + i, b, n_starts) for b in blurs_km for i in range(n_blur)]
@@ -474,6 +478,7 @@ def run_synth(n_pyr=50, n_dome=50, n_blur=12, n_hard=10, blurs_km=(0.25, 0.5, 1.
     pyr, dom = tally("gate", "pyramid"), tally("gate", "dome")
     slopes = [s for c in cases if c["shape"] == "pyramid" for s in c["meta"]["flank_slopes_deg"]]
     return {
+        "seed0": seed0, "holdout_noise_windows": holdout,
         "thresholds": {"cv_improvement": CV_GAIN_MIN, "edge_ratio": EDGE_RATIO_MIN}, "n_starts": n_starts,
         "pyramids": pyr, "domes": dom,
         "gate_pass": bool(pyr["n"] and pyr["flagged"] >= 0.9 * pyr["n"] and dom["flagged"] <= 0.1 * dom["n"]),
@@ -699,7 +704,7 @@ def _map(name):
 
 def cmd_synth(args):
     res = run_synth(workers=args.workers, n_pyr=args.n_pyr, n_dome=args.n_dome, n_blur=args.n_blur,
-                    n_hard=args.n_hard, n_starts=args.starts)
+                    n_hard=args.n_hard, n_starts=args.starts, seed0=args.seed, holdout=args.holdout)
     _write_json(args.out, res)
     print(json.dumps({k: v for k, v in res.items() if k != "cases"}, indent=1))
 
@@ -816,6 +821,8 @@ def main():
     p.add_argument("--n-blur", type=int, default=12)
     p.add_argument("--n-hard", type=int, default=10)
     p.add_argument("--starts", type=int, default=20)
+    p.add_argument("--seed", type=int, default=20261226)
+    p.add_argument("--holdout", action="store_true", help="validation: noise windows never used in tuning")
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--out", type=Path, default=ROOT / "results" / "practice" / "claims.json")
     p.set_defaults(func=cmd_synth)
