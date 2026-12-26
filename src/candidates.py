@@ -438,8 +438,9 @@ def scale_background(n_bg: int, obs: int, area_bg: float, area_tgt: float,
                      exposure_bg: float | None, exposure_tgt: float | None) -> dict:
     """Expected count in the target from n_bg background items, scaled by searched ground (km2) and by
     exposure (sum over used pairs/frames of searched km2). The Poisson probability of at least obs uses
-    the larger expectation. This is the exact computation of the main run; the practice self-test below
-    runs it on two halves of Haulani."""
+    the larger expectation. With no background cases (n_bg = 0) the expectation is 0 and the probability
+    is not defined (None), never 0. This is the exact computation of the main run; the practice self-test
+    below runs it on two halves of Haulani."""
     from scipy.stats import poisson
 
     by_area = n_bg * area_tgt / area_bg
@@ -451,7 +452,8 @@ def scale_background(n_bg: int, obs: int, area_bg: float, area_tgt: float,
             "expected_background": round(exp, 2),
             "expected_from": "the larger of area and exposure" if by_exposure is not None
             else "area only (exposure_km2 missing in stack.py cut-flow)",
-            "poisson_p_at_least": float(poisson.sf(obs - 1, exp)) if exp > 0 else float(obs == 0)}
+            "poisson_p_at_least": None if n_bg == 0 else float(poisson.sf(obs - 1, exp)),
+            "poisson_p_note": "not defined (no practice cases)" if n_bg == 0 else ""}
 
 
 def passed_1_3(df: pd.DataFrame) -> int:
@@ -1491,10 +1493,11 @@ def run_points(stream: str, items: pd.DataFrame, cf: CutFlow, area: str, open_ma
         stack_step_notes(stream, items, cf)
         stats = stack_background(stream, items, area, open_main)
         if open_main:
+            p = stats["poisson_p_at_least"]
             cf.note("expected background passing (1)-(3)", stats["expected_background"],
                     f"Haulani {stats['haulani_pass_1_3']} scaled by area ({stats['expected_by_area']}) and by "
                     f"exposure ({stats['expected_by_exposure']}); Poisson P(at least {stats['pass_1_3']}) = "
-                    f"{stats['poisson_p_at_least']:.3g} at the larger expectation")
+                    + (stats["poisson_p_note"] if p is None else f"{p:.3g} at the larger expectation"))
     if stream in REPEAT:
         obs = int(sum(REPEAT[stream](g, m) for g in parts))
         stats = {"repeat_groups_observed": obs, **{f"chance_{k}": v for k, v in

@@ -182,7 +182,10 @@ def test_scale_background_uses_larger_expectation():
     assert r["expected_background"] == 12.0 and r["poisson_p_at_least"] > 0.99
     r = C.scale_background(6, 4, 100.0, 50.0, None, None)
     assert r["expected_background"] == 3.0 and r["expected_by_exposure"] is None
-    assert C.scale_background(0, 0, 100.0, 50.0, None, None)["poisson_p_at_least"] == 1.0
+    zero = C.scale_background(0, 4, 100.0, 50.0, 1000.0, 2000.0)
+    assert zero["expected_background"] == 0.0 and zero["poisson_p_at_least"] is None
+    assert zero["poisson_p_note"] == "not defined (no practice cases)"
+    assert C.scale_background(0, 0, 100.0, 50.0, None, None)["poisson_p_at_least"] is None
 
 
 def test_gamma_targeted_at_most_tier_b():
