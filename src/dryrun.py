@@ -279,7 +279,6 @@ def cmd_report(a) -> None:
     cand_dir = Path(a.root) / "results" / NAME / "candidates" / AREA
     tiers = pd.read_csv(cand_dir / "tiers_structures.csv", dtype={"blind_id": str})
     cutflow = pd.read_csv(cand_dir / "cutflow_structures.csv")
-    fake = key["kind"].eq("fake")
     m = merged.assign(art=merged["class"].eq("artificial-looking"), unclear=merged["class"].eq("unclear"),
                       side=merged["note"].map(_note_side))
     models = pd.read_csv(a.models)  # reviewer,sheet,model,agent: who labelled each sheet in each slot
@@ -301,6 +300,7 @@ def cmd_report(a) -> None:
     wide = m.pivot(index="blind_id", columns="reviewer", values="art")
     both = wide.all(axis=1)
     k = key.set_index("blind_id")
+    fake = k["kind"].eq("fake")
     t = tiers.set_index("blind_id")
     blocks = []
     for bid, r in k[fake].iterrows():
