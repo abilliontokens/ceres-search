@@ -7,7 +7,8 @@ D2) and the sun azimuths of the practice tiles come from data/scores/practice.cs
 Recipe as written there (scikit-image 0.26.0):
 - tile stretched to 0..1 by its 1st-99th percentiles, missing filled with the tile median (0 if
   nothing is finite); valid = finite pixels eroded by 4 px; Canny sigma 1.5, quantile thresholds
-  0.80/0.95 over the valid pixels, mask = valid set, only if >= 1,000 valid pixels.
+  0.80/0.95 over the valid pixels, mask = valid set, only if >= 1,000 valid pixels; the
+  erosion counts pixels outside the tile as valid (README A1).
 - probabilistic Hough threshold 10, line_length 6, line_gap 1, rng 0; keep the 300 longest;
   seam filter drops segments >= 60 px whose sides (4 px either side, 25 points) differ in mean
   by > 5% of the whole-tile mean with along-line std of the difference < 1% of that mean.

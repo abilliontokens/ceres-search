@@ -68,20 +68,30 @@ def limits(rms_mjy, d_au, f_mhz, b_mhz, vlass: bool) -> dict:
     return {"s_lim_mjy": s, "thermal_mjy": th, "eirp_lim_w": eirp_w(d_au, np.maximum(s - th, 0.0), b_mhz)}
 
 
-def annulus_rms(img: np.ndarray, wcs, ra: float, dec: float, track=None, r_in_arcmin=2.0, r_out_arcmin=6.0) -> tuple[float, int]:
-    """1.4826 x MAD of finite pixels 2-6 arcmin from the track (or from (ra, dec) without one)."""
+def track_sep_arcmin(img: np.ndarray, wcs, track) -> np.ndarray:
+    """Angular distance (arcmin) of every pixel centre from the nearest point of the track."""
     ny, nx = img.shape
     yy, xx = np.mgrid[0:ny, 0:nx]
     pra, pdec = wcs.pixel_to_world_values(xx, yy)
-    pts = track if track is not None else [(ra, dec)]
     sep = np.full(img.shape, np.inf)
     r1, d1 = map(np.radians, (pra, pdec))
-    for a, d in pts:
+    for a, d in track:
         r0, d0 = math.radians(a), math.radians(d)
         cosd = np.sin(d0) * np.sin(d1) + np.cos(d0) * np.cos(d1) * np.cos(r1 - r0)
         sep = np.minimum(sep, np.degrees(np.arccos(np.clip(cosd, -1, 1))) * 60.0)
+    return sep
+
+
+def annulus_rms(img: np.ndarray, sep: np.ndarray, r_in_arcmin=2.0, r_out_arcmin=6.0) -> tuple[float, int]:
+    """1.4826 x MAD about the median of finite pixels 2-6 arcmin from the track."""
     v = img[(sep >= r_in_arcmin) & (sep <= r_out_arcmin) & np.isfinite(img)]
     return float(MAD * np.median(np.abs(v - np.median(v)))), int(v.size)
+
+def track_peak(img: np.ndarray, sep: np.ndarray, beam_arcmin: float) -> float:
+    """Largest finite pixel within one beam (BMAJ) of the track."""
+    v = img[(sep <= beam_arcmin) & np.isfinite(img)]
+    return float(v.max()) if v.size else float("nan")
+
 
 # ------------------------------------------------------------------ commands
 
@@ -152,7 +162,8 @@ def vlass_image_uri(obs_id: str) -> str:
          "JOIN caom2.Artifact a ON p.planeID=a.planeID "
          f"WHERE o.collection='VLASS' AND o.observationID='{obs_id}'")
     rows = pd.read_csv(io.BytesIO(_get(TAP, {"LANG": "ADQL", "FORMAT": "csv", "QUERY": q})))
-    uri = [u for u in rows.uri if u.startswith("nrao:") and u.endswith("tt0.subim.fits")]
+    # Quick Look ("ql") only; some observations also carry a Single Epoch ("se") image.
+    uri = [u for u in rows.uri if u.startswith("nrao:") and ".ql." in u and u.endswith("tt0.subim.fits")]
     if len(uri) != 1:
         raise RuntimeError(f"{obs_id}: {len(uri)} image artifacts")
     return uri[0]
@@ -183,17 +194,22 @@ def cmd_vlass_rms(_):
         img, wcs, hdr = vlass_cutout(uri, s.ra, s.dec)
         t = np.linspace(0, 1, 21)
         track = list(zip(s.ra_start + t * (s.ra_end - s.ra_start), s.dec_start + t * (s.dec_end - s.dec_start)))
-        rms_jy, n = annulus_rms(img, wcs, s.ra, s.dec, track=track)
+        sep = track_sep_arcmin(img, wcs, track)
+        rms_jy, n = annulus_rms(img, sep)
+        bmaj = float(hdr.get("BMAJ", np.nan)) * 3600
+        peak = track_peak(img, sep, bmaj / 60.0) * 1e3
         rms = rms_jy * 1e3
         rows.append({"target": r.target, "obs_id": r.obs_id, "rms_indep_mjy": rms, "rms_committed_mjy": r.rms_mjy,
                      "rel": rms / r.rms_mjy - 1, "n_annulus_px": n,
                      "s_lim_indep_mjy": float(s_lim_mjy(rms, True)), "s_lim_committed_mjy": float(s_lim_mjy(r.rms_mjy, True)),
-                     "bmaj_arcsec": float(hdr.get("BMAJ", np.nan)) * 3600})
+                     "peak_indep_mjy": peak, "peak_committed_mjy": r.peak_mjy, "peak_rel": peak / r.peak_mjy - 1,
+                     "snr_indep": peak / rms, "snr_committed": r.snr, "bmaj_arcsec": bmaj})
         print(rows[-1], flush=True)
     df = pd.DataFrame(rows)
     OUT.mkdir(parents=True, exist_ok=True)
     df.to_csv(OUT / "radio_vlass_rms.csv", index=False)
     summary = {"n": len(df), "max_abs_rel": float(df.rel.abs().max()), "median_rel": float(df.rel.median()),
+               "peak_max_abs_rel": float(df.peak_rel.abs().max()),
                "pass_10pct": bool(df.rel.abs().max() <= 0.10)}
     (OUT / "radio_vlass_rms.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary, indent=1))
