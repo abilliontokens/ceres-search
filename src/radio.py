@@ -6,16 +6,16 @@ Usage (on the server, from the repo root):
     .venv/bin/python src/radio.py catalogue --open-main   # adds Ceres limits and random positions
     .venv/bin/python src/radio.py measure [--open-main]   # image route; needs CASDA_USER, CASDA_PASSWORD in .env
 
-catalogue route: anonymous CASDA TAP tables. VAST DR1 tables list single observations. The RACS
-tables were built from mosaics of neighbouring tiles, so a moving body can be diluted by other
-dates; a snapshot is used only where most nearby components come from the wanted observation.
-measure route: full image for the snapshot itself, 0.25 degree cutouts for reference epochs.
-Flux limit is 5 x local rms minus Ceres' thermal model; EIRP = 4 pi d^2 S B.
+measure route (plan 3.11): full image for the snapshot itself, 0.25 degree cutouts for reference
+epochs; flux limit 5 x local rms minus Ceres' thermal model; EIRP = 4 pi d^2 S B.
+catalogue route: a separate, weaker method on the anonymous single-observation component tables
+(VAST DR1); its limit is the flux of 90% completeness, its outputs are named catalogue_*.
 """
 from __future__ import annotations
 
 import argparse
 import io
+import json
 import os
 import re
 import sys
@@ -188,87 +188,118 @@ def track_sep_arcsec(ra, dec, row) -> np.ndarray:
 
 
 # --- catalogue route --------------------------------------------------------------------------
+# A separate and weaker method than the plan's image limits: Selavy component tables of single
+# observations (VAST DR1 only is anonymous). The RACS tables are mosaics of several dates, which
+# dilute a moving source, so they are not used. Its limit is the flux, in units of the local rms,
+# at which 90% of sources known from the field's other epochs are in that observation's table,
+# at the body's distance from the field centre.
 
 @lru_cache(maxsize=1)
-def vast_tables() -> set[str]:
+def vast_tables() -> tuple[str, ...]:
     t = tap("SELECT table_name FROM TAP_SCHEMA.tables WHERE table_name LIKE 'AS207.vast_extragal_dr1%components%'")
-    return set(t.table_name)
+    return tuple(t.table_name)
 
 
-def source_of(row, snaps_images: pd.DataFrame):
-    """(tables, columns, own-observation test) for one snapshot, or a reason why there is none."""
-    year = Time((row.t_min + row.t_max) / 2, format="mjd").jyear
-    if row.survey == "VAST":
-        tag = row.field[5:9] + ("p" if row.field[9] == "+" else "m") + row.field[10:12]
-        name = f"AS207.vast_extragal_dr1_vast_{tag}_sb{row.sbid}_components_v01"
-        if name not in vast_tables():
-            return "no VAST DR1 table for this observation"
-        return [name], ("ra_deg_cont", "dec_deg_cont", "flux_peak", "rms_image"), "", None
-    basic = ("ra", "dec", "peak_flux", "noise")
-    if abs(row.freq_mhz - 887.5) < 5 and year < 2021.5:
-        tables = [f"AS110.racs_dr1_sources_{p}_v2021_08_v02" for p in ("galacticcut", "galacticregion")]
-        return tables, basic, ", sbid, tile_id AS field", lambda t: (t.sbid == row.sbid) & (t.field == row.field)
-    if abs(row.freq_mhz - 1367.5) < 5:
-        return ["AS110.racs_mid_components_v01"], basic, ", sbid", lambda t: t.sbid == row.sbid
-    # the low2 and high catalogues name only the field: usable when the field was observed once
-    if abs(row.freq_mhz - 887.5) < 5 and 2021.5 <= year < 2022.8:
-        table, window = "AS110.racs_low2_v02", (59400, 59900)
-    elif abs(row.freq_mhz - 1655.5) < 5:
-        table, window = "AS110.racs_high_components_v01", (59400, 59900)
-    else:
-        return "no public catalogue for this survey epoch"
-    same = snaps_images[(snaps_images.field == row.field) & (snaps_images.freq_mhz == row.freq_mhz)
-                        & snaps_images.t_min.between(*window)]
-    if same.sbid.nunique() != 1:
-        return f"catalogue does not say which of {same.sbid.nunique()} observations of the field it used"
-    return [table], basic, ", field_id AS field", lambda t: t.field == row.field
+def field_tables(field: str) -> dict[int, str]:
+    """{sbid: table} of every single-observation catalogue of one VAST field."""
+    tag = field[5:9] + ("p" if field[9] == "+" else "m") + field[10:12]
+    stem = f"AS207.vast_extragal_dr1_vast_{tag}_sb"
+    return {int(t[len(stem):].split("_")[0]): t for t in vast_tables() if t.startswith(stem)}
 
 
-def cone(tables, cols, extra, ra: float, dec: float, radius_deg: float) -> pd.DataFrame:
-    ra_c, dec_c, peak, noise = cols
-    half = radius_deg / np.cos(np.radians(dec))
-    lo, hi = (ra - half) % 360, (ra + half) % 360
-    in_ra = f"{ra_c} BETWEEN {lo} AND {hi}" if lo < hi else f"({ra_c} > {lo} OR {ra_c} < {hi})"
-    parts = [tap(f"SELECT {ra_c} AS ra, {dec_c} AS dec, {peak} AS peak, {noise} AS noise{extra} FROM {t} "
-                 f"WHERE {dec_c} BETWEEN {dec - radius_deg} AND {dec + radius_deg} AND {in_ra}")
-             for t in tables]
-    # empty replies carry text columns, so set the numeric types after joining
-    return pd.concat(parts, ignore_index=True).astype({"ra": float, "dec": float, "peak": float, "noise": float})
+@lru_cache(maxsize=None)
+def components(table: str) -> pd.DataFrame:
+    return tap("SELECT ra_deg_cont AS ra, dec_deg_cont AS dec, flux_peak AS peak, flux_int AS total, "
+               f"rms_image AS noise FROM {table}")
 
 
-def catalogue_one(row, images: pd.DataFrame) -> tuple[dict, pd.DataFrame | None]:
+def plane(ra, dec, ra0: float, dec0: float) -> np.ndarray:
+    """Small-field coordinates in arcsec around (ra0, dec0)."""
+    x = ((np.asarray(ra) - ra0 + 180) % 360 - 180) * np.cos(np.radians(dec0))
+    return np.column_stack([x, np.asarray(dec) - dec0]) * 3600
+
+
+def known_sources(refs: list[pd.DataFrame], ra0: float, dec0: float, match_arcsec: float = 5.0) -> pd.DataFrame:
+    """Point sources seen in at least half of the reference epochs, isolated by 1 arcmin."""
+    from scipy.spatial import cKDTree
+
+    all_ = pd.concat([r.assign(epoch=i) for i, r in enumerate(refs)], ignore_index=True)
+    all_ = all_.sort_values("peak", ascending=False).reset_index(drop=True)
+    xy = plane(all_.ra, all_.dec, ra0, dec0)
+    tree = cKDTree(xy)
+    taken = np.zeros(len(all_), bool)
+    rows = []
+    for i in range(len(all_)):
+        if taken[i]:
+            continue
+        group = [j for j in tree.query_ball_point(xy[i], match_arcsec) if not taken[j]]
+        taken[group] = True
+        g = all_.iloc[group]
+        if g.epoch.nunique() >= max(2, (len(refs) + 1) // 2):
+            rows.append((all_.ra[i], all_.dec[i], g.peak.median(), (g.total / g.peak).median()))
+    src = pd.DataFrame(rows, columns=["ra", "dec", "peak", "extent"])
+    if len(src) > 1:
+        pos = plane(src.ra, src.dec, ra0, dec0)
+        src = src[cKDTree(pos).query(pos, k=2)[0][:, 1] > 60]
+    return src[src.extent < 1.3].reset_index(drop=True)
+
+
+def completeness(row, tables: dict[int, str], beam_arcsec: float) -> dict:
+    """Fraction of known sources in this observation's table against flux / local rms, in the ring
+    0.35 degrees either side of the body's distance from the field centre."""
+    from scipy.spatial import cKDTree
+
+    mine = components(tables[row.sbid])
+    src = known_sources([components(t) for s, t in tables.items() if s != row.sbid], row.s_ra, row.s_dec)
+    src = src[np.abs(sep_deg(src.ra, src.dec, row.s_ra, row.s_dec) - row.sep_deg) <= 0.35]
+    at = plane(src.ra, src.dec, row.s_ra, row.s_dec)
+    tree = cKDTree(plane(mine.ra, mine.dec, row.s_ra, row.s_dec))
+    around = tree.query_ball_point(at, 900)
+    rms = np.array([np.median(mine.noise.to_numpy()[n]) if len(n) >= 5 else np.nan for n in around])
+    found = tree.query(at)[0] <= beam_arcsec
+    ratio = src.peak.to_numpy() / rms
+    ok = np.isfinite(ratio)
+    ratio, found = ratio[ok], found[ok]
+    edges = [3, 4, 5, 6, 7, 8, 10, 14, 20, 40, np.inf]
+    bins = [{"from": lo, "to": hi, "n": int(((ratio >= lo) & (ratio < hi)).sum()),
+             "found": int(found[(ratio >= lo) & (ratio < hi)].sum())} for lo, hi in zip(edges, edges[1:])]
+    # the limit is the lowest bin edge from which every bin with 10 or more sources reaches 90%
+    s90 = None
+    for b in reversed(bins):
+        if b["n"] < 10:
+            if s90 is None:
+                continue
+            break
+        if b["found"] < 0.9 * b["n"]:
+            break
+        s90 = b["from"]
+    return {"k90": s90, "reference_epochs": len(tables) - 1, "known_sources": int(len(ratio)), "bins": bins}
+
+
+def catalogue_one(row) -> tuple[dict, pd.DataFrame | None]:
     out = {"target": row.target, "sbid": row.sbid, "field": row.field, "survey": row.survey,
            "freq_mhz": row.freq_mhz, "mid_utc": row.mid_utc, "sep_deg": row.sep_deg, "delta_au": row.delta_au,
-           "status": "used"}
-    src = source_of(row, images)
-    if isinstance(src, str):
-        return {**out, "status": src}, None
-    tables, cols, extra, own = src
-    comps = cone(tables, cols, extra, row.ra, row.dec, 0.5)
-    if not len(comps):
-        return {**out, "status": "position not covered by the catalogue"}, None
-    mine = own(comps) if own else pd.Series(True, index=comps.index)
-    dist = sep_deg(comps.ra, comps.dec, row.ra, row.dec)
-    near = dist < 0.25
-    fraction = float(mine[near].mean()) if near.any() else 0.0
-    out["own_fraction"] = round(fraction, 2)
-    local = comps[mine & (dist < 0.5)]
-    if fraction < 0.5 or len(local) < 5:
-        return {**out, "status": "catalogue positions there come from another observation"}, None
+           "catalogue_status": "used"}
+    tables = field_tables(row.field) if row.survey == "VAST" else {}
+    if row.sbid not in tables:
+        return {**out, "catalogue_status": "no anonymous single-observation catalogue"}, None
+    comps = components(tables[row.sbid])
+    local = comps[sep_deg(comps.ra, comps.dec, row.ra, row.dec) < 0.25]
+    if len(local) < 5:
+        return {**out, "catalogue_status": "position not covered by the catalogue"}, None
     rms = float(local.noise.median())
     hits = comps[track_sep_arcsec(comps.ra, comps.dec, row) <= row.s_resolution_max]
-    out.update(rms_mjy=round(rms, 3), beam_arcsec=round(row.s_resolution_max, 1),
-               motion_arcsec=row.motion_arcsec,
-               peak_mjy=None, snr=None, offset_arcsec=None)
+    out.update(catalogue_rms_mjy=round(rms, 3), beam_arcsec=round(row.s_resolution_max, 1),
+               catalogue_peak_mjy=None, catalogue_snr=None, offset_arcsec=None)
     if len(hits):
         best = hits.loc[hits.peak.idxmax()]
-        out.update(peak_mjy=round(float(best.peak), 3), snr=round(float(best.peak / rms), 1),
+        out.update(catalogue_peak_mjy=round(float(best.peak), 3), catalogue_snr=round(float(best.peak / rms), 1),
                    offset_arcsec=round(float(track_sep_arcsec(best.ra, best.dec, row)), 1))
-    return out, comps[mine]
+    return out, comps
 
 
 def chance_rate(row, comps: pd.DataFrame, rms: float, rng) -> float:
-    """Fraction of random places (same field, nearby) with a >= 5 sigma component inside one beam."""
+    """Fraction of random places (same observation, nearby) with a >= 5 sigma component inside one beam."""
     r = 0.4 * np.sqrt(rng.uniform(size=N_RANDOM))
     phi = rng.uniform(0, 2 * np.pi, N_RANDOM)
     dec = row.dec + r * np.sin(phi)
@@ -278,44 +309,57 @@ def chance_rate(row, comps: pd.DataFrame, rms: float, rng) -> float:
                           for a, d in zip(ra, dec)]))
 
 
-def limits(row, rms_mjy: float) -> dict:
-    band = row.bandwidth_mhz * 1e6
+def limits(row, s_lim_mjy: float) -> tuple[float, float, float]:
+    """(thermal flux, transmitter flux limit, EIRP limit) for a flux limit on the whole source."""
     thermal = thermal_mjy(row.delta_au, row.freq_mhz)
-    s = max(5 * rms_mjy - thermal, 0.0)
-    return {"s_lim_mjy": round(5 * rms_mjy, 3), "thermal_mjy": round(thermal, 3),
-            "eirp_lim_w": float(f"{eirp_w(row.delta_au, s, band):.3g}")}
+    s = max(s_lim_mjy - thermal, 0.0)
+    return round(thermal, 3), round(s, 3), float(f"{eirp_w(row.delta_au, s, row.bandwidth_mhz * 1e6):.3g}")
 
 
 def catalogue(open_main: bool) -> None:
     snaps = pd.read_csv(SNAPSHOTS)
-    images = observations()
     rng = np.random.default_rng(SEED)
-    controls = []
-    for row in snaps[snaps.target != "Ceres"].itertuples():
-        controls.append(catalogue_one(row, images)[0])
-    controls = pd.DataFrame(controls)
-    used = controls[controls.status == "used"]
+    controls = pd.DataFrame([catalogue_one(row)[0] for row in snaps[snaps.target != "Ceres"].itertuples()])
+    used = controls[controls.catalogue_status == "used"]
     print(used.to_string(index=False))
-    print(controls.groupby(["target", "status"]).size().to_string())
-    # positive controls: the two usable snapshots of each body with the largest predicted disk flux over rms
+    print(controls.groupby(["target", "catalogue_status"]).size().to_string())
+    # gate: every planet snapshot predicted at >= 10 sigma must be there at >= 10 sigma, and there are >= 3
     planets = used[used.target.isin(list(POSITIVE))]
-    expected = [thermal_mjy(r.delta_au, r.freq_mhz, POSITIVE_T_B) * (POSITIVE[r.target] / R_KM) ** 2 / r.rms_mjy
-                for r in planets.itertuples()]
-    controls.loc[planets.index, "expected_snr"] = np.round(expected, 1)
-    chosen = controls.loc[planets.index].sort_values("expected_snr", ascending=False).groupby("target").head(2)
-    controls["positive_control"] = controls.index.isin(chosen.index)
-    print(f"positive controls at >= 10 sigma within one beam: {int((chosen.snr >= 10).sum())} of {len(chosen)}")
+    controls.loc[planets.index, "expected_snr"] = np.round(
+        [thermal_mjy(r.delta_au, r.freq_mhz, POSITIVE_T_B) * (POSITIVE[r.target] / R_KM) ** 2 / r.catalogue_rms_mjy
+         for r in planets.itertuples()], 1)
+    bright = controls[controls.get("expected_snr", pd.Series(dtype=float)) >= 10]
+    gate = bool(len(bright) >= 3 and (bright.catalogue_snr >= 10).all())
+    print(f"catalogue gate: {int((bright.catalogue_snr >= 10).sum())} of {len(bright)} bright planet snapshots "
+          f"at >= 10 sigma within one beam: {'pass' if gate else 'FAIL'}")
     write_csv(controls, RESULTS / "radio_controls_catalogue.csv")
+    ceres, complete = [], {}
+    for row in snaps[snaps.target == "Ceres"].itertuples():
+        out, comps = catalogue_one(row)
+        out.update(image_s_lim_mjy=None, image_eirp_lim_w=None)
+        if comps is not None:
+            c = completeness(row, field_tables(row.field), row.s_resolution_max)
+            complete[str(row.sbid)] = c
+            print(f"SB{row.sbid} completeness: k90 = {c['k90']}, {c['known_sources']} known sources, "
+                  f"{c['reference_epochs']} reference epochs")
+            for b in c["bins"]:
+                print(f"  {b['from']:>4} to {b['to']:>4} x rms: {b['found']}/{b['n']}")
+            if gate and c["k90"]:
+                detected = out["catalogue_snr"] is not None and out["catalogue_snr"] >= 5
+                s90 = c["k90"] * out["catalogue_rms_mjy"]
+                thermal, s_tx, eirp = limits(row, s90)
+                out.update(catalogue_detected=detected, catalogue_s90_mjy=round(s90, 3), thermal_mjy=thermal,
+                           catalogue_s_tx_lim_mjy=s_tx, catalogue_eirp_lim_w=None if detected else eirp,
+                           chance_rate=chance_rate(row, comps, out["catalogue_rms_mjy"], rng))
+            else:
+                out["catalogue_status"] = "no limit: gate or completeness not met"
+        ceres.append(out)
+    path = RESULTS / "radio_catalogue_completeness.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(complete, indent=1).replace("Infinity", "null") + "\n")
+    tmp.replace(path)
     if not open_main:
         return
-    ceres = []
-    for row in snaps[snaps.target == "Ceres"].itertuples():
-        out, comps = catalogue_one(row, images)
-        if comps is not None:
-            out.update(limits(row, out["rms_mjy"]))
-            out["detected_5sigma"] = bool(out["snr"] is not None and out["snr"] >= 5)
-            out["chance_rate"] = chance_rate(row, comps, out["rms_mjy"], rng)
-        ceres.append(out)
     ceres = pd.DataFrame(ceres)
     print(ceres.to_string(index=False))
     write_csv(ceres, RESULTS / "radio_ceres_catalogue.csv")
@@ -474,7 +518,9 @@ def measure(open_main: bool) -> None:
         if out["status"] == "used":
             band = out.get("header_band_mhz", row.bandwidth_mhz)
             if row.target == "Ceres":
-                out.update(limits(row._replace(bandwidth_mhz=band), out["rms_mjy"]))
+                thermal, s_tx, eirp = limits(row._replace(bandwidth_mhz=band), 5 * out["rms_mjy"])
+                out.update(image_s_lim_mjy=round(5 * out["rms_mjy"], 3), thermal_mjy=thermal,
+                           image_s_tx_lim_mjy=s_tx, image_eirp_lim_w=eirp)
             # reference epochs: every other image whose centre is within reach of the same place
             refs = images[(sep_deg(images.s_ra, images.s_dec, row.ra, row.dec) <= 2.0) & (images.sbid != row.sbid)]
             spot = row._replace(ra_start=row.ra, dec_start=row.dec, ra_end=row.ra, dec_end=row.dec, motion_arcsec=0.0)
