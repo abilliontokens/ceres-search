@@ -767,22 +767,25 @@ def tier_a(records: list[dict], hot: dict[str, set[int]], open_main: bool) -> di
         df = df[[not near_hot(int(h.line), int(h.samp), hot[h.camera], 1024) for h in df.itertuples()]]
     m = MATCH["lights"]
     seen_frames = {int(p): len(set(g["frame"])) for p, g in (df.groupby("point") if len(df) else [])}
+    cover_key = {int(p): tuple(sorted(set(g["frame"]))) for p, g in (df.groupby("point") if len(df) else [])}
     out = {"planted_points": int(len(pts)), "points_seen": int(len(seen_frames)), "areas": {}}
     for area, gp in pts.groupby("area"):
         sub = df[df.point.isin(gp.point)] if len(df) else df
+        keys = {}
+        for p in gp.point.astype(int):
+            keys.setdefault(cover_key.get(p, ()), []).append(p)
         by_power = {}
         for power in POWERS:
             s = sub[sub.power == power] if len(sub) else sub
             found = set()
             for point, g in (s.groupby("point") if len(s) else []):
-                if open_main:
-                    ok = light_repeat(g, m) is not None
-                else:
-                    ok = len(match_pairs(g, m)[0]) > 0
+                ok = (light_repeat(g, m) is not None) if open_main else (len(match_pairs(g, m)[0]) > 0)
                 if ok:
                     found.add(int(point))
-            planted = [int(p) for p in gp.point]
-            by_power[str(power)] = limit(len(found), len(planted)) | {"tier_a_points": len(found)}
+            f_c = np.array([sum(p in found for p in ps) for ps in keys.values()], float)
+            n_c = np.array([len(ps) for ps in keys.values()], float)
+            by_power[str(power)] = cluster_limit(f_c, n_c) | {"tier_a_points": len(found),
+                                                             "trial_clusters": len(keys)}
         out["areas"][area] = {"points": int(len(gp)), "by_power": by_power}
     out["rule"] = ("Tier A: matched in >= 2 frames both <= 60 m/px or >= 3 frames all <= 150 m/px "
                    "(k = 4 x coarser pixel, detector separation >= 3 px, night_rule and shadow ray pass)")

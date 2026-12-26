@@ -340,40 +340,42 @@ def tier_a_heat(cubes: list[dict], lo: float, hi: float) -> dict:
         for k in idx:
             i, j = np.unravel_index(k, c["lat"].shape)
             pts.append((ci, k, float(c["lat"][i, j]), float(c["lon"][i, j]), float(c["res"][i, j])))
-    xyz = np.c_[np.cos(np.radians([p[2] for p in pts])) * np.cos(np.radians([p[3] for p in pts])),
-                np.cos(np.radians([p[2] for p in pts])) * np.sin(np.radians([p[3] for p in pts])),
-                np.sin(np.radians([p[2] for p in pts]))] * 470.0
-    pairs = cKDTree(xyz).query_pairs(0.6, output_type="ndarray")
-    parent = list(range(len(pts)))
-
-    def find(a):
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]; a = parent[a]
-        return a
-    for a, b in pairs:
-        ra, rb = find(int(a)), find(int(b))
-        if ra != rb:
-            parent[ra] = rb
-    groups = {}
-    for i in range(len(pts)):
-        groups.setdefault(find(i), []).append(i)
-    covered = {r: g for r, g in groups.items()
-               if len({cubes[pts[i][0]]["product"] for i in g}) >= 2
-               and len({str(cubes[pts[i][0]].get("time", cubes[pts[i][0]]["product"]))[:10] for i in g}) >= 2}
+    u = np.c_[np.cos(np.radians([p[2] for p in pts])) * np.cos(np.radians([p[3] for p in pts])),
+              np.cos(np.radians([p[2] for p in pts])) * np.sin(np.radians([p[3] for p in pts])),
+              np.sin(np.radians([p[2] for p in pts]))]
+    # cluster sampled pixels from different cubes within 2 x the coarser pixel (the Tier A match radius);
+    # a cube contributes at most one pixel to a point, so one hot spot cannot chain a ground point together
+    cluster_of = np.full(len(pts), -1)
+    reps, rep_cube = [], []
+    for i, p in enumerate(pts):
+        hit = -1
+        for ci_, (ru, rres) in enumerate(reps):
+            if p[0] in rep_cube[ci_]:
+                continue
+            if 470.0 * np.arccos(np.clip(u[i] @ ru, -1, 1)) <= 2.0 * max(p[4], rres) / 1000.0:
+                hit = ci_
+                break
+        if hit < 0:
+            reps.append((u[i], p[4])); rep_cube.append({p[0]})
+            hit = len(reps) - 1
+        else:
+            rep_cube[hit].add(p[0])
+        cluster_of[i] = hit
+    dates = [str(c.get("time", ""))[:10] for c in cubes]
+    covered = {}
+    for r in range(len(reps)):
+        mem = np.flatnonzero(cluster_of == r)
+        if len(mem) >= 2 and len({dates[pts[i][0]] for i in mem}) >= 2:
+            covered[r] = mem
     if not covered:
         return {"covered_points": 0, "by_phase": {}}
-    # detections per (T, fill): cube index -> usable-index -> bool, recomputed cube by cube
     area = float(np.median(np.concatenate(
         [c["res"][c["use"]] ** 2 / np.cos(np.radians(c["emi"][c["use"]])) for c in cubes])))
-    member = {}
-    for r, g in covered.items():
-        for i in g:
-            member.setdefault(r, []).append(i)
     found_dt = {}
     for ci, c in enumerate(cubes):
         use_idx = np.flatnonzero(c["use"].ravel())
         pos = {int(u): n for n, u in enumerate(use_idx)}
-        hits = [i for i in range(len(pts)) if pts[i][0] == ci and find(i) in covered]
+        hits = [i for i in range(len(pts)) if pts[i][0] == ci and cluster_of[i] in covered]
         if not hits:
             continue
         for ti, t_hot in enumerate(HOT_K):
@@ -382,15 +384,21 @@ def tier_a_heat(cubes: list[dict], lo: float, hi: float) -> dict:
                 det = (dt > hi) | ((dt > lo) & near_cube[ci])
                 for i in hits:
                     if det[pos[pts[i][1]]]:
-                        found_dt.setdefault((find(i), ti, fj), set()).add(ci)
-    out = {"covered_points": len(covered), "pixel_area_m2": round(area), "by_temperature": {}}
+                        found_dt.setdefault((int(cluster_of[i]), ti, fj), set()).add(ci)
+    # trials: ground points that share the same covering cubes are one cluster
+    keys = {}
+    for r, mem in covered.items():
+        keys.setdefault(tuple(sorted({pts[i][0] for i in mem})), []).append(r)
+    out = {"covered_points": len(covered), "trial_clusters": len(keys), "pixel_area_m2": round(area),
+           "by_temperature": {}}
     for ti, t_hot in enumerate(HOT_K):
         by_fill = {}
         for fj, fill in enumerate(FILL):
-            n_hit = sum(1 for r in covered
-                        if len({str(cubes[ci].get("time", cubes[ci]["product"]))[:10]
-                                for ci in found_dt.get((r, ti, fj), ())}) >= 2)
-            by_fill[f"{fill * area:.3g} m2"] = limit(n_hit, len(covered))
+            def tier_a(r):
+                return len({dates[ci] for ci in found_dt.get((r, ti, fj), ())}) >= 2
+            f_c = np.array([sum(tier_a(r) for r in rs) for rs in keys.values()], float)
+            n_c = np.array([len(rs) for rs in keys.values()], float)
+            by_fill[f"{fill * area:.3g} m2"] = cluster_limit(f_c, n_c)
         out["by_temperature"][str(t_hot)] = by_fill
     return out
 
