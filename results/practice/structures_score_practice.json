@@ -1,12 +1,12 @@
 {
  "area": "practice",
  "tiles": 6170,
- "seconds": 574.7,
- "sun_corr_median": 0.319,
- "sun_corr_below_0.2": 0.196,
+ "seconds": 1056.9,
+ "sun_corr_median": 0.32,
+ "sun_corr_below_0.2": 0.194,
  "review_cut_z": {
-  "d1_z": 3.9812513358745383,
-  "d2_z": 5.373254053362294,
+  "d1_z": 3.982428369663874,
+  "d2_z": 5.632097875837953,
   "d3_z": 12.486350131510115
  }
 }
