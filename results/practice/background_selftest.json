@@ -17,7 +17,8 @@
    "expected_by_exposure": 4.0,
    "expected_background": 4.0,
    "expected_from": "the larger of area and exposure",
-   "poisson_p_at_least": 0.566529879633291
+   "poisson_p_at_least": 0.566529879633291,
+   "poisson_p_note": ""
   },
   "east_two_thirds_as_background": {
    "observed": 2,
@@ -26,7 +27,8 @@
    "expected_by_exposure": 2.0,
    "expected_background": 2.0,
    "expected_from": "the larger of area and exposure",
-   "poisson_p_at_least": 0.5939941502901616
+   "poisson_p_at_least": 0.5939941502901616,
+   "poisson_p_note": ""
   }
  },
  "glints": {
@@ -45,7 +47,8 @@
    "expected_by_exposure": 0.0,
    "expected_background": 0.0,
    "expected_from": "the larger of area and exposure",
-   "poisson_p_at_least": 0.0
+   "poisson_p_at_least": null,
+   "poisson_p_note": "not defined (no practice cases)"
   },
   "east_two_thirds_as_background": {
    "observed": 0,
@@ -54,7 +57,8 @@
    "expected_by_exposure": 2.0,
    "expected_background": 2.0,
    "expected_from": "the larger of area and exposure",
-   "poisson_p_at_least": 1.0
+   "poisson_p_at_least": 1.0,
+   "poisson_p_note": ""
   }
  }
 }
