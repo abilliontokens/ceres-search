@@ -65,9 +65,10 @@ def d3_score(tile: np.ndarray) -> float:
         if mad > 0:
             best = max(best, float(np.max(np.abs(r - med)) / mad))
     return best
-
-
-# ---------------------------------------------------------------- D2
+def d3_score(tile: np.ndarray) -> float:
+    a = _fill(tile)
+    # Flat patches (shadow floor, saturation) would drive the spread of the response to zero.
+    valid = _valid(tile, 4) & (ndimage.maximum_filter(a, 5) != ndimage.minimum_filter(a, 5))
 
 def _seam_keep(segs: np.ndarray, length: np.ndarray, img: np.ndarray) -> np.ndarray:
     """False for segments >= 60 px whose two sides differ by > 5% in mean with std < 1%."""
