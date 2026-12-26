@@ -105,3 +105,22 @@ def test_a_batch_with_an_invented_id_is_void_and_can_be_redone():
     slip = ids[59][:-1] + "9"
     _, s = merge_reviews(key, {"A": [good, ("b4", batch(ids[30:59] + [slip]))], "B": batch(ids)})
     assert s["A"]["ids_corrected"] == {slip: ids[59]}
+
+
+def test_a_batch_over_12_sheets_is_refused():
+    import pytest
+
+    ids = [f"{a}{b}{c}" for a in "ABCDEFGH" for b in "MNPQRST" for c in "2345"][:104]  # 13 sheets of 8
+    assert len(set(ids)) == 104
+    key = pd.DataFrame({"blind_id": ids, "sheet": [f"s{i // 8 + 1}" for i in range(104)],
+                        "tile_id": [f"t{i}" for i in range(104)], "kind": "real",
+                        "fake_type": None, "fake_long_side": None})
+
+    def batch(rows):
+        return pd.DataFrame({"tile_id": rows, "class": "crater", "confidence": 2, "note": ""})
+
+    small_b = [("b1", batch(ids[:96])), ("b2", batch(ids[96:]))]
+    with pytest.raises(ValueError, match="12-sheet"):
+        merge_reviews(key, {"A": [("big", batch(ids))], "B": small_b})
+    long, s = merge_reviews(key, {"A": [("a1", batch(ids[:96])), ("a2", batch(ids[96:]))], "B": small_b})
+    assert len(long) == 208 and s["A"]["batches"]["a1"].startswith("ok: 96 IDs on 12 sheets")

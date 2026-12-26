@@ -428,9 +428,13 @@ def recall_table(key: pd.DataFrame, art: pd.DataFrame) -> tuple[pd.DataFrame, pd
     return pd.DataFrame(rows), pd.DataFrame(pooled)
 
 
+MAX_BATCH_SHEETS = 12  # reviewers work in batches of at most this many sheets
+
+
 def check_batches(name: str, batches: list[tuple[str, pd.DataFrame]], key: pd.DataFrame) -> tuple[pd.DataFrame, dict, dict]:
     """One reviewer's batches -> (rows with repaired IDs, repairs, report per batch).
 
+    A batch spans at most MAX_BATCH_SHEETS sheets; a larger batch is refused outright (ValueError).
     Misreads are repaired within each batch against the IDs of the sheets it covers. A batch with an
     invented ID (not on any sheet after repair) or a repeated ID is void and reported by name, so that
     its sheets can be redone; the other batches stand. The kept batches together must hold every printed
@@ -440,6 +444,10 @@ def check_batches(name: str, batches: list[tuple[str, pd.DataFrame]], key: pd.Da
     kept, fixed_all, report = [], {}, {}
     for bname, df in batches:
         sheets = sorted({sheet_of[i] for i in df["tile_id"] if i in want})
+        if len(sheets) > MAX_BATCH_SHEETS:
+            raise ValueError(f"{name}: batch {bname} spans {len(sheets)} sheets, over the "
+                             f"{MAX_BATCH_SHEETS}-sheet batch limit; split it into batches of at most "
+                             f"{MAX_BATCH_SHEETS} sheets")
         ids, fixed = fix_ids(df["tile_id"], {i for i in want if sheet_of[i] in set(sheets)})
         invented, repeated = sorted(set(ids) - want), int(ids.duplicated().sum())
         if invented or repeated:

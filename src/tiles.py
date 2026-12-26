@@ -305,13 +305,13 @@ def fill_weak_sun(df: pd.DataFrame, min_corr: float = 0.2) -> pd.DataFrame:
 # ---------------------------------------------------------------- polar check
 
 def check_polar() -> dict:
-    """Correlate each polar mosaic with the equatorial one at lat 55-59 through the grid transforms."""
+    """Correlate each polar mosaic with the equatorial one at lat 61-63 (the band polar tiles use) through the grid transforms."""
     maps = Maps()
     equ = maps["global_equ"][0]
     out = {}
     for source, sign in (("global_north", 1.0), ("global_south", -1.0)):
         polar = maps[source][0]
-        lats = sign * np.linspace(55, 59, 200)[:, None] * np.ones((1, 600))
+        lats = sign * np.linspace(61, 63, 200)[:, None] * np.ones((1, 600))
         lons = np.linspace(0, 360, 600, endpoint=False)[None, :] * np.ones((200, 1))
         vals = []
         for prod, dlon in ((equ, 0.0), (polar, 0.0), (polar, 180.0)):
