@@ -39,7 +39,7 @@ from scipy import ndimage
 from fakes import MIN_SUN_EL, SIGMA_PSF, fake_combos, height_m, render_fake, seed_for, shadow_length_px
 from frames import index as geom_index
 from isis_map import save
-from pds import DATA, ROOT
+from pds import DATA, ROOT, read_map
 from sheets import KEY_DIR, _fake_item, frame_crops, make_sheets
 from stack import sun_azimuth_elev
 from tiles import REGIONAL_PX, Maps, get_tile
@@ -176,6 +176,34 @@ def plant_frames(plants: list[dict], f: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(log)
 
 
+def plant_mosaic(plants: list[dict]) -> Path:
+    """Copy of the area's DLR mosaic with the blocks drawn in (data/dryrun/, beside the real map).
+
+    candidates.py picks the feature in the mosaic, so the shadow clone needs the planted mosaic too;
+    the real file is never touched."""
+    src = DATA / "maps" / f"CE_LAMO_L_{AREA.upper()}_EQU_CLR.IMG"
+    out_dir = DATA / "dryrun"
+    out_dir.mkdir(exist_ok=True)
+    out = out_dir / src.name
+    if out.exists():
+        out.unlink()
+    raw = bytearray(src.read_bytes())
+    prod = read_map(src)
+    header = len(raw) - prod.data.nbytes
+    arr = np.frombuffer(memoryview(raw)[header:], prod.data.dtype).reshape(prod.data.shape)
+    miss = np.float32(prod.missing)
+    for p in plants:
+        l0, s0, n = int(p["line0"]), int(p["samp0"]), REGIONAL_PX
+        win = prod.window(l0, l0 + n, s0, s0 + n)
+        done = render_fake(win, p["combo"], p["sun_az"], p["sun_el"], p["m_per_px"], p["seed"])
+        ok = np.isfinite(done)
+        block = arr[l0:l0 + n, s0:s0 + n]
+        block[ok] = done[ok]
+        block[~ok] = miss
+    out.write_bytes(bytes(raw))
+    return out
+
+
 # ---------------------------------------------------------------- commands
 
 def cmd_prepare(a) -> None:
@@ -194,6 +222,7 @@ def cmd_prepare(a) -> None:
         p["combo"], p["seed"] = c, seed_for(p["tile_id"], c)
         p["mask"] = footprint(c, p["seed"])
     log = plant_frames(planted, f)
+    plant_mosaic(planted)
     crops = frame_crops(PLANT_AREA, chosen, MAX_FRAME_M)
     maps = Maps()
     items = []
@@ -237,7 +266,7 @@ def cmd_shadow(a) -> None:
     data.mkdir(exist_ok=True)
     for entry in DATA.iterdir():
         link = data / entry.name
-        if entry.name in ("proj", "stackcache") or link.exists() or link.is_symlink():
+        if entry.name in ("proj", "stackcache", "maps") or link.exists() or link.is_symlink():
             continue
         os.symlink(entry, link)
     (data / "proj").mkdir(exist_ok=True)
@@ -245,7 +274,25 @@ def cmd_shadow(a) -> None:
     if link.is_symlink():
         link.unlink()
     os.symlink(PLANT_DIR, link)
+    (data / "maps").mkdir(exist_ok=True)
+    for entry in (DATA / "maps").iterdir():
+        link = data / "maps" / entry.name
+        if link.exists() or link.is_symlink():
+            link.unlink()
+        os.symlink(DATA / "dryrun" / entry.name if entry.stem.endswith(f"{AREA.upper()}_EQU_CLR") else entry, link)
     print("shadow root", root, "->", sorted(p.name for p in data.iterdir()))
+
+
+def cmd_mosaic(a) -> None:
+    """Planted mosaic on its own, from an existing key (after prepare)."""
+    scores = pd.read_csv(DATA / "scores" / f"{AREA}.csv").set_index("tile_id")
+    plants = []
+    for r in pd.read_csv(KEY_DIR / f"{NAME}.csv").query("kind == 'fake'").to_dict("records"):
+        combo = {"type": r["fake_type"], "size": int(r["fake_size"]), "contrast": float(r["fake_contrast"]),
+                 "aspect": float(r["fake_aspect"]), "width": 0}
+        row = scores.loc[r["tile_id"]].to_dict()
+        plants.append(row | {"combo": combo, "seed": seed_for(r["tile_id"], combo)})
+    print(len(plants), "blocks ->", plant_mosaic(plants))
 
 
 def _note_side(note) -> str:
@@ -363,12 +410,12 @@ def cmd_report(a) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["prepare", "shadow", "report"])
+    ap.add_argument("cmd", choices=["prepare", "mosaic", "shadow", "report"])
     ap.add_argument("--root", default=str(SHADOW_ROOT))
     ap.add_argument("--models", help="report: CSV reviewer,sheet,model,agent (who labelled each sheet per slot)")
     ap.add_argument("--notes", help="text file, one glitch per line (report)")
     a = ap.parse_args()
-    {"prepare": cmd_prepare, "shadow": cmd_shadow, "report": cmd_report}[a.cmd](a)
+    {"prepare": cmd_prepare, "mosaic": cmd_mosaic, "shadow": cmd_shadow, "report": cmd_report}[a.cmd](a)
 
 
 if __name__ == "__main__":
