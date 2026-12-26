@@ -22,3 +22,14 @@
 - **Lights and heat practised.** Lights: 50% recall is reached at 1 kW over all frames; 30 W is found every time in frames finer than 50 m per pixel. Heat: a 400 K spot of 90 m² is found at least half the time in LAMO cubes. Both pass their gate. The 311 practice light sources and 109 flagged heat pixels are false-alarm counts, not examined as candidates.
 - **Structures gate FAILED.** On 6,170 global practice tiles the detectors find 3.7% of 12 px (420 m) blocks at 30% contrast, and 2.5% on Haulani; the gate is 50%. At a cut of 5% of tiles per detector the figure would be 54%, but the 0.22% cut was fixed in the plan and is not loosened. Following the plan, the global automated structure search stops and the result is reported as "Dawn's mosaic, searched this way, does not support a structure limit". The Ahuna box does not depend on the detectors because every one of its 784 tiles is reviewed; it goes ahead if the reviewers pass their own gate.
 - **A blind reviewer invented labels.** The first run of practice reviewer 2 returned 240 rows, but nine sheets (006 to 014) held none of the printed IDs: 144 rows were made up after it loaded all sheets at once. The whole set is discarded and a new reviewer repeats it. The merge step now refuses any reviewer whose IDs do not match the sheets, new sheets avoid the characters 0, O, 1 and I, and the rubric asks for one sheet at a time.
+- **Reviewer gate FAILED twice; the fallback applies.** Gate: at least 80% of fakes of 8 px or more, at most 2% of random real tiles, for each reviewer. All reviewers are AI agents.
+
+| Round | Reviewer | Fakes found | Random real tiles flagged |
+|---|---|---|---|
+| 1 | R1 | 58/80 (72.5%) | 1/80 (1.25%) |
+| 1 | R3 (replaces the discarded R2) | 67/80 (83.8%) | 2/80 (2.5%) |
+| 2, revised rubric, new tiles | R4 | 51/80 (63.8%) | 4/160 (2.5%) |
+| 2, revised rubric, new tiles | R5 | 58/80 (72.5%) | 3/160 (1.9%) |
+
+  Both reviewers of a round agreeing: 55/80 fakes and 0/80 real in round 1, 49/80 (61%) and 2/160 (1.3%) in round 2. The rubric revision did not help. As the plan says, a tile is now a candidate only when both reviewers label it artificial-looking. Round 2 by type, both agreeing: blocks 15/16, grids 14/16, L-shapes 9/16, roads 8/16, disks 3/16.
+- **The two real tiles both reviewers flagged in round 2** were checked in the mosaic: -47.787, 276.298 is a mosaic seam that cuts a crater; at -4.096, 277.808 there is a cluster of small craters and no grid that I can see. The reviewers of each round ran on the same AI model, so their errors are not independent and agreement is weaker evidence than it looks. For the main review the two reviewers must run on different models.
