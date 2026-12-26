@@ -37,7 +37,7 @@ from scipy.spatial import cKDTree
 from skimage.registration import phase_cross_correlation
 
 from diskguard import ensure_room, wait_for_memory
-from frames import AREAS, index as geom_index, select_all
+from frames import AREAS, index as geom_index, select_all, sun_angle
 from isis import IsisError, isis, shape_model
 from isis_map import REGION, block_mean, highpass, load
 from lights import background, psf, source_at
@@ -48,7 +48,10 @@ FACTOR = {"DWNCHFC2_1B": 4, "DWNC2FC2_1B": 4, "DWNC6FC2_1B": 2, "DWNC6FC1_1B": 2
 PLANES = ("dn", "incidence", "emission", "phase", "local_incidence", "local_emission")
 CACHE = DATA / "stackcache"
 MIN_DAYS = 30.0
-GEOM_TOL = 10.0          # degrees, incidence / emission / phase
+GEOM_TOL = 10.0          # degrees, incidence / emission / phase at the frame centres
+SUN_TOL = 3.0            # degrees between the Sun directions in Ceres' frame: moves the shadow edge of a
+                         # 118 m high object by half a 32 m px at 50 degrees incidence
+COVER_PX = 32            # grid px; cell of the coverage count
 RESID_MAX = 0.5          # grid px, for change pairs
 NOISE_TILE = 32          # reduced px; side of the squares the local change noise is measured in
 LOCAL_INC_MAX = 80.0     # degrees; masked out
@@ -203,8 +206,11 @@ def overlaps_block(r: dict, l0: int, l1: int, s0: int, s1: int) -> bool:
 # --- change ---------------------------------------------------------------------------------------
 
 def geometry_close(a: dict, b: dict) -> bool:
+    """The plan's limits, plus nearly the same Sun direction. The plan compares the angles at two frame
+    centres, so shadows at a shared point may still differ, and their slow drift looks like a change."""
     return (max(abs(b[k] - a[k]) for k in ("inc", "emi", "pha")) <= GEOM_TOL
-            and max(a["m_px"], b["m_px"]) / min(a["m_px"], b["m_px"]) <= 1.3)
+            and max(a["m_px"], b["m_px"]) / min(a["m_px"], b["m_px"]) <= 1.3
+            and sun_angle(a["sun_lat"], a["sun_lon"], b["sun_lat"], b["sun_lon"]) <= SUN_TOL)
 
 
 def eligible_pairs(df: pd.DataFrame, shares_ground) -> list[tuple[dict, dict]]:
@@ -351,11 +357,11 @@ def confirm_task(task: tuple) -> dict:
     return c | {"status": verdict, "n_before": len(looks["before"]), "n_after": len(looks["after"]), "n_unclear": unclear}
 
 
-def change_task(task: tuple) -> tuple[list[dict], list[dict]]:
-    """(blobs, one row per pair) for a batch of pairs."""
+def change_task(task: tuple) -> tuple[list[dict], list[dict], set]:
+    """(blobs, one row per pair, coverage cells with a measured change value) for a batch of pairs."""
     area, pairs = task
     wait_for_memory()
-    out, info = [], []
+    out, info, cells = [], [], set()
     for early, late in pairs:
         w = overlap(early, late)
         first = window(area, early, *w)
@@ -367,7 +373,10 @@ def change_task(task: tuple) -> tuple[list[dict], list[dict]]:
                      "valid_px": int(np.isfinite(z).sum()), "blobs": len(found)})
         out += [c | {"line": c["line"] + w[0], "samp": c["samp"] + w[2], "factor": early["factor"],
                      "early": early["product"], "late": late["product"]} for c in found]
-    return out, info
+        n = COVER_PX // early["factor"]
+        ys, xs = np.nonzero(np.isfinite(z[-w[0] % n::n, -w[2] % n::n]))
+        cells |= set(zip(((ys * n + w[0] + -w[0] % n) // n).tolist(), ((xs * n + w[2] + -w[2] % n) // n).tolist()))
+    return out, info, cells
 
 
 def merge_places(hits: pd.DataFrame) -> pd.DataFrame:
@@ -414,6 +423,8 @@ def run_change(area: str) -> tuple[pd.DataFrame, dict]:
                                                     "share_within_1px": round(float((g <= 1).mean()), 3),
                                                     "share_within_0.5px": round(float((g <= 0.5).mean()), 3)}
                                            for f, g in measured.groupby("factor")["offset_before_px"]},
+            "share_of_grid_searched": round(len(set().union(*(p[2] for p in parts)))
+                                            / np.prod([s / COVER_PX for s in grid_of(area).shape]), 3),
             "blobs_per_pair_median": float(used["blobs"].median()) if len(used) else None,
             "blobs": len(hits), "places": len(places), "status": places["status"].value_counts().to_dict()}
     return places, flow

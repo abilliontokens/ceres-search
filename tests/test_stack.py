@@ -91,13 +91,15 @@ def test_sun_azimuth_cardinals():
 def test_pair_selection_rules():
     t0 = pd.Timestamp("2016-01-01")
     rows = [{"product": f"P{i}", "filter": 1, "time": t0 + pd.Timedelta(days=days), "inc": inc, "emi": 10, "pha": 35,
-             "m_px": m, "residual_px": 0.2}
-            for i, (days, inc, m) in enumerate([(0, 40, 35), (10, 40, 35), (40, 45, 35), (50, 70, 35), (60, 40, 150)])]
+             "m_px": m, "residual_px": 0.2, "sun_lat": 0.0, "sun_lon": sun_lon}
+            for i, (days, inc, m, sun_lon) in enumerate([(0, 40, 35, 359), (10, 40, 35, 359), (40, 45, 35, 1),
+                                                         (50, 70, 35, 359), (60, 40, 150, 359), (70, 40, 35, 4)])]
     got = {(a["product"], b["product"]) for a, b in stack.eligible_pairs(pd.DataFrame(rows), lambda a, b: True)}
     assert ("P0", "P2") in got
     assert ("P0", "P1") not in got   # too soon
     assert ("P0", "P3") not in got   # incidence differs by more than 10 degrees
     assert ("P0", "P4") not in got   # resolution ratio over 1.3
+    assert ("P0", "P5") not in got   # Sun direction differs by 5 degrees
 
 
 def test_colour_distance_flags_odd_spectrum():
