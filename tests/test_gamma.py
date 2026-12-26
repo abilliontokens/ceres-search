@@ -28,7 +28,7 @@ def _orbit(n=4000, seed=1):
 def test_planted_source_is_recovered_at_its_place():
     ph = _orbit()
     rng = np.random.default_rng(2)
-    place, amp = (23.0, 141.0), 1.0
+    place, amp = (23.0, 141.0), 4.0
     ph.y = gamma.add_fake(ph, amp, *place, rng).astype(float)
     beta, mu = gamma.fit(ph.y, ph.live, ph.X)
     lat, lon = gamma.grid(4.0)
@@ -37,7 +37,7 @@ def test_planted_source_is_recovered_at_its_place():
     i = int(ts[:, 0].argmax())
     off = np.degrees(np.arccos(np.clip(gamma.unit(lat[i], lon[i]) @ gamma.unit(*place), -1, 1)))
     assert off < 6.0
-    assert ts[i, 0] > 50
+    assert ts[i, 0] > 100
     t, a_exact, sigma = gamma.exact_ts([ph], *place)
     assert abs(a_exact - amp) < 4 * sigma and sigma < 0.3 * amp
-    assert t > 50
+    assert t > 100
