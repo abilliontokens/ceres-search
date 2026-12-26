@@ -6,7 +6,7 @@ Usage (on the server, in the repo root):
   .venv/bin/python src/claims.py synth --n-pyr 100 --n-dome 100 --n-blur 0 --n-hard 0 --seed 914000000 --holdout
   .venv/bin/python src/claims.py c2-controls                control craters only
   .venv/bin/python src/claims.py c3-trial                   C3 frame test and chance control on Haulani
-  .venv/bin/python src/claims.py c1 --open-main [--dtm dlr|hamo]
+  .venv/bin/python src/claims.py c1 --open-main
   .venv/bin/python src/claims.py c2 --open-main
   .venv/bin/python src/claims.py domes --open-main          10 named reference domes
   .venv/bin/python src/claims.py c3 --open-main
@@ -20,10 +20,12 @@ of the lowest cross-validated RMS. Fits run on the DTM block-medianed to 0.25 km
 c1 and domes then test synthetic pyramids of the target's fitted size and slope
 with noise at the target's own roughness: "pyramid-like" if both criteria pass,
 "dome-like" if they fail and at least 90 percent of the matched pyramids pass,
-otherwise "inconclusive".
+otherwise "inconclusive". c1 runs on the DLR 32 m DTM and, as a check, on the
+HAMO DTM; if the two verdicts differ the verdict is "inconclusive".
 
 C2: 64 by 64 fields; S is the largest Pearson r over rotations (5 degree
 steps), mirroring and five scales. c2-controls never opens Ahuna or Crater B.
+c2 also reports the D2 percentiles of Ahuna's and Crater B's global tiles.
 
 C3: D2 percentile of the square's global tile among the practice tiles, and the
 number of Framing Camera frames with different Sun azimuths that show the
@@ -416,6 +418,11 @@ def c1_verdict(flagged, matched_rate):
     return "dome-like" if matched_rate >= MATCH_MIN_RATE else "inconclusive"
 
 
+def combined_verdict(primary, check):
+    """The DLR verdict stands only if the HAMO check agrees."""
+    return primary if primary == check else "inconclusive"
+
+
 def matched_test(extras, workers, n_first=50, n_sweep=30, blurs_km=(0.0, 0.125, 0.25, 0.375, 0.5, 0.75, 1.0),
                  n_starts=20, seed0=731000000):
     """Flagged rate of pyramids matched to the target, with growing edge blur until under 50 percent."""
@@ -746,11 +753,15 @@ def similarity(mountain, crater):
 
 
 def control_craters(craters):
-    """Database craters with 14 <= D <= 24 km, |lat| <= 60, over 40 km from Ahuna, not Crater B."""
+    """(control craters, how many the Ahuna exclusion removed).
+
+    Database craters with 14 <= D <= 24 km and |lat| <= 60, not Crater B, and over 40 km
+    from Ahuna: Ahuna stayed closed before the freeze, and the windows of closer craters
+    would contain the mountain itself."""
     c = craters[(craters["D_km"] >= 14) & (craters["D_km"] <= 24) & (craters["lat"].abs() <= 60)]
+    c = c[gc_km(c["lat"].values, c["lon"].values, *CRATER_B) > 5.0]
     far = gc_km(c["lat"].values, c["lon"].values, *AHUNA_LATLON) > 40.0
-    not_b = gc_km(c["lat"].values, c["lon"].values, *CRATER_B) > 5.0
-    return c[far & not_b].reset_index(drop=True)
+    return c[far].reset_index(drop=True), int((~far).sum())
 
 
 # --- C3 ---------------------------------------------------------------------------------------
@@ -966,7 +977,7 @@ def frame_test(area, square, box, frames, half_km, workdir, workers):
             "frame_status": status, **chance_test(shows, az)}
 
 
-def occator_d2(square, scores_path):
+def tile_d2(point, scores_path):
     """D2 z-score of the global 256 px tile centred nearest the square, and its percentile
     among the practice tiles' D2 z-scores (a hashed 5 percent sample of Ceres)."""
     from detect import band_stats, d2_details
@@ -974,7 +985,7 @@ def occator_d2(square, scores_path):
 
     table = load_table("global")
     table = table[table["source"] == "global_equ"].reset_index(drop=True)
-    dist = gc_km(table["lat_c"].to_numpy(), table["lon_c"].to_numpy(), *square)
+    dist = gc_km(table["lat_c"].to_numpy(), table["lon_c"].to_numpy(), *point)
     near = table.iloc[np.argsort(dist)[:25]].reset_index(drop=True)  # neighbours fill a weak Sun direction
     maps = Maps()
     sun = [tile_sun(row, get_tile(row, maps), maps) for row in near.to_dict("records")]
@@ -1037,7 +1048,7 @@ def cmd_synth(args):
 def cmd_c2_controls(args):
     t0 = time.time()
     prod = _map(HAMO_DTM)
-    cand = control_craters(read_craters())
+    cand, n_near = control_craters(read_craters())
     fields, vols = {}, {}
     for row in cand.itertuples():
         field, vol = crater_field(prod, row.lat, row.lon, row.D_km)
@@ -1054,19 +1065,25 @@ def cmd_c2_controls(args):
     t1 = time.time()
     similarity(a, b)
     per_s = time.time() - t1
-    res = {"dtm": HAMO_DTM, "n_candidates": len(cand), "n_valid": len(fields), "volumes_m_km2": vols,
+    res = {"dtm": HAMO_DTM, "n_candidates": len(cand), "n_valid": len(fields),
+           "n_removed_within_40km_of_ahuna": n_near, "volumes_m_km2": vols,
            "extract_s": t_fields, "seconds_per_similarity": per_s, "estimated_c2_run_s": per_s * len(fields) + 30}
     _write_json(args.out, res)
     print({k: v for k, v in res.items() if k != "volumes_m_km2"})
 
 
 def cmd_c1(args):
-    name = AHUNA_DTM if args.dtm == "dlr" else HAMO_DTM
-    res = c1_on_target(_map(name), *AHUNA_LATLON, args.workers, crater_b=CRATER_B, seed=1) | {"dtm": name}
-    _write_json(args.out, res)
-    m = res["matched"]
-    print(res["verdict"], f"cv improvement {res['cv_improvement']:.2f}, edge ratio {res['edge_laplacian_ratio']:.2f}, "
-          f"matched pyramids {m['flagged'][0]}, under 90% at {m['edge_width_below_90pct_km']} km edge blur")
+    runs = {key: c1_on_target(_map(name), *AHUNA_LATLON, args.workers, crater_b=CRATER_B, seed=1) | {"dtm": name}
+            for key, name in (("dlr", AHUNA_DTM), ("hamo_check", HAMO_DTM))}
+    verdicts = {key: r["verdict"] for key, r in runs.items()}
+    out = {"verdict": combined_verdict(verdicts["dlr"], verdicts["hamo_check"]), "verdict_by_dtm": verdicts, **runs}
+    _write_json(args.out, out)
+    for key, r in runs.items():
+        m = r["matched"]
+        print(key, r["verdict"], f"cv improvement {r['cv_improvement']:.2f}, edge ratio "
+              f"{r['edge_laplacian_ratio']:.2f}, matched pyramids {m['flagged'][0]}, "
+              f"under 90% at {m['edge_width_below_90pct_km']} km edge blur")
+    print("verdict:", out["verdict"])
 
 
 def cmd_c2(args):
@@ -1095,6 +1112,9 @@ def cmd_c2(args):
                      for _ in range(200)]
             out["smoothed_noise_S_percentiles_50_95_100"] = [float(v) for v in np.percentile(noise, [50, 95, 100])]
     out["verdict"] = "unusual" if out["p_value"] <= 0.05 else "not unusual"
+    out["d2_tiles"] = {"ahuna": tile_d2(out["hamo"]["summit_latlon"], args.d2_scores),
+                       "crater_B": tile_d2((b["lat"], b["lon"]), args.d2_scores)}
+    print({k: round(v["d2_percentile"], 2) for k, v in out["d2_tiles"].items()}, "D2 percentile")
     _write_json(args.out, out)
     print(f"S_B {out['hamo']['S_B']:.3f}, p {out['p_value']:.3f}: {out['verdict']}")
     print("S of Ahuna against smoothed noise (3 px), median/95th/max:", out["smoothed_noise_S_percentiles_50_95_100"])
@@ -1118,7 +1138,7 @@ def cmd_domes(args):
 def cmd_c3(args):
     r = pd.read_csv(ROOT / "docs" / "occator_square.csv").iloc[0]
     square, half_km = (float(r["lat"]), float(r["lon"])), float(r["size_m"]) / 1000.0
-    d2 = occator_d2(square, args.d2_scores)
+    d2 = tile_d2(square, args.d2_scores)
     frames = select_all()
     frames = frames[frames["area"] == "occator"]
     from tiles import OCCATOR_BOX
@@ -1176,13 +1196,13 @@ def main():
         p.add_argument("--open-main", action="store_true")
         p.add_argument("--out", type=Path, default=ROOT / "results" / "claims" / f"{name}.json")
         p.set_defaults(func=func)
-    sub.choices["c1"].add_argument("--dtm", choices=["dlr", "hamo"], default="dlr")
     p = sub.choices["c2"]
     p.add_argument("--fields", type=Path, default=fields)
     p.add_argument("--controls", type=Path, default=controls)
     for name in ("c1", "domes", "c3"):
         sub.choices[name].add_argument("--workers", type=int, default=4)
-    sub.choices["c3"].add_argument("--d2-scores", type=Path, default=DATA / "scores" / "practice.csv")
+    for name in ("c2", "c3"):
+        sub.choices[name].add_argument("--d2-scores", type=Path, default=DATA / "scores" / "practice.csv")
 
     args = ap.parse_args()
     if args.cmd in main_cmds and not args.open_main:

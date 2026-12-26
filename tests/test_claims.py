@@ -83,6 +83,8 @@ def test_three_way_verdict_and_edge_width():
     assert claims.c1_verdict(True, 0.0) == "pyramid-like"
     assert claims.c1_verdict(False, 0.92) == "dome-like"
     assert claims.c1_verdict(False, 0.5) == "inconclusive"
+    assert claims.combined_verdict("dome-like", "dome-like") == "dome-like"
+    assert claims.combined_verdict("dome-like", "pyramid-like") == "inconclusive"
     assert claims.width_at([0.0, 0.25, 0.5], [1.0, 1.0, 0.0], 0.5) == 0.375
     assert claims.width_at([0.0, 0.25], [0.4, 0.0], 0.9) == 0.0
     assert claims.width_at([0.0, 0.25], [1.0, 1.0], 0.9) is None
