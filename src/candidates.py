@@ -596,7 +596,7 @@ def gamma_practice(cf: CutFlow) -> tuple[pd.DataFrame, tuple[str, str], float]:
               for k, s in enumerate((slice(0, h), slice(h, None)))]
     peaks = pd.DataFrame(G.candidates(lat, lon, ts, a, thr, halves))
     cf.start("peaks above the practice threshold", len(peaks),
-             f"HAMO scan outside the closed areas, TS > {thr} (practice shuffles)")
+             f"HAMO scan outside the closed areas, TS > {thr} (practice shuffles); highest TS {ts.max():.1f}")
     return peaks.rename(columns={"lon_e": "lon"}), ("CSH1", "CSH2"), thr
 
 
