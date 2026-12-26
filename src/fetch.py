@@ -100,7 +100,10 @@ def download(url: str, dest: Path, md5: str = "", tries: int = 5) -> int:
     for k in range(tries):
         try:
             have = part.stat().st_size if part.exists() else 0
-            with session().get(url, headers={"Range": f"bytes={have}-"} if have else {}, stream=True,
+            headers = {"Accept-Encoding": "identity"}
+            if have:
+                headers["Range"] = f"bytes={have}-"
+            with session().get(url, headers=headers, stream=True,
                                timeout=(30, 120)) as r:
                 if r.status_code == 404:
                     raise FileNotFoundError(url)
@@ -110,13 +113,16 @@ def download(url: str, dest: Path, md5: str = "", tries: int = 5) -> int:
                 r.raise_for_status()
                 if have and r.status_code != 206:
                     have = 0
-                total = have + int(r.headers["Content-Length"])
-                ensure_free(total - have)
+                # Text files come chunked without a length; their size is whatever arrives.
+                n = r.headers.get("Content-Length")
+                total = have + int(n) if n else None
+                ensure_free(int(n or 0))
                 with open(part, "ab" if have else "wb") as f:
                     for chunk in r.iter_content(1 << 20):
                         f.write(chunk)
-            if part.stat().st_size != total:
-                raise OSError(f"{part.stat().st_size} of {total} bytes")
+            size = part.stat().st_size
+            if total is not None and size != total:
+                raise OSError(f"{size} of {total} bytes")
             if md5:
                 h = hashlib.md5()
                 with open(part, "rb") as f:
@@ -126,10 +132,10 @@ def download(url: str, dest: Path, md5: str = "", tries: int = 5) -> int:
                     part.unlink()
                     raise OSError("MD5 mismatch")
             part.replace(dest)
-            return total
+            return size
         except FileNotFoundError:
             raise
-        except (requests.RequestException, OSError, KeyError) as e:
+        except (requests.RequestException, OSError) as e:
             err = e
             time.sleep(5 * 2**k)
     raise RuntimeError(f"{url}: {err}")
