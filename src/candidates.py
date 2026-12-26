@@ -27,7 +27,12 @@ Tiers (plan Phase 7 as decided for the freeze, with the reviewer-gate fallback o
        raw frame in >= 2 frames at one ground point, (2) not a permanent bright spot (other frames within
        2 sigma), (3) detector positions >= 3 px apart. Both: (4) score above the strongest Haulani item
        passing (1)-(3) (results/practice/stack_bars.json); passing (1)-(3) only is 'B, as strong as the
-       practice background'. A test that lacks frames gives 'B, not testable'.
+       practice background'. A test that lacks frames gives 'B, not testable'. On Haulani itself the Tier A
+       count of both streams is zero by construction (nothing beats its own maximum); the informative
+       practice numbers are the counts passing (1)-(3). Their expected number in a main area is the Haulani
+       count scaled by searched ground and by exposure (pairs/frames times km2); both are printed and the
+       Poisson probability uses the larger. Change dossiers are written only for places passing (1) and
+       (2), plus step-untestable ones; the rest stay table rows (counted in the cut-flow).
     B  the same evidence seen once (one usable frame), smaller than 3 px, heights not measurable,
        adjudicator 'unclear' or missing, or a check that could not be done. Structures seen in sharp
        (<= 40 m/px) usable frames of >= 2 dates under one Sun, with no usable frame under another Sun,
@@ -396,7 +401,8 @@ def stack_step_notes(stream: str, items: pd.DataFrame, cf: CutFlow) -> None:
         cf.note(f"passing {label}", int(keep.sum()), "items stay in the table; failures are tiered B or C")
     bar = stack_bar(stream)
     cf.note("passing (4) score above the Haulani bar", int((keep & (items["score"].to_numpy(float) > bar)).sum()),
-            f"bar {bar:.3g} = strongest Haulani item passing (1)-(3)")
+            f"bar {bar:.3g} = strongest Haulani item passing (1)-(3); on Haulani itself this count is zero "
+            "by construction, so the informative practice number is the count passing (1)-(3)")
 
 
 def stack_tier(stream: str, r: dict, bar: float) -> tuple[str, str]:
@@ -429,26 +435,42 @@ def stack_tier(stream: str, r: dict, bar: float) -> tuple[str, str]:
 
 
 def stack_background(stream: str, items: pd.DataFrame, area: str, open_main: bool) -> dict:
-    """Items passing (1)-(3) here against the Haulani count scaled by the searched ground area; Poisson
-    probability of at least the observed number."""
+    """Items passing (1)-(3) here against the Haulani count scaled two ways: by searched ground (km2)
+    and by exposure (sum over used pairs/frames of searched km2, from stack.py's cut-flow JSON).
+    The Poisson probability of at least the observed number uses the larger expectation."""
     from scipy.stats import poisson
 
     kind = {"glints": "glint"}.get(stream, stream)
     def passed(df: pd.DataFrame) -> int:
         return int(df["pass_all"].astype(str).str.lower().isin(["true", "1"]).sum())
-    def searched(files: list[Path]) -> float:
-        return sum(float(json.loads(p.with_name(p.stem + "_cutflow.json").read_text())["searched_km2"])
-                   for p in files)
+    def key_sum(files: list[Path], key: str) -> float | None:
+        vals = [json.loads(p.with_name(p.stem + "_cutflow.json").read_text()).get(key) for p in files]
+        return None if any(v is None for v in vals) else float(sum(vals))
     obs = passed(items)
-    out = {"pass_1_3": obs, "searched_km2": round(searched([p for p in stack_file(kind, area, open_main)
-                                                               if p.exists()]), 1)}
+    here = [p for p in stack_file(kind, area, open_main) if p.exists()]
+    out = {"pass_1_3": obs, "searched_km2": round(key_sum(here, "searched_km2"), 1),
+           "exposure_km2": key_sum(here, "exposure_km2")}
     if open_main:
         prac = [p for p in stack_file(kind, "haulani", False) if p.exists()]
         n_h = passed(pd.concat([pd.read_csv(p) for p in prac], ignore_index=True))
-        exp = n_h * out["searched_km2"] / searched(prac)
-        out |= {"haulani_pass_1_3": n_h, "expected_background": round(exp, 2),
+        by_area = n_h * out["searched_km2"] / key_sum(prac, "searched_km2")
+        exp_h = key_sum(prac, "exposure_km2")
+        by_exposure = None if (out["exposure_km2"] is None or not exp_h) \
+            else n_h * out["exposure_km2"] / exp_h
+        exp = max(v for v in (by_area, by_exposure) if v is not None)
+        out |= {"haulani_pass_1_3": n_h, "expected_by_area": round(by_area, 2),
+                "expected_by_exposure": None if by_exposure is None else round(by_exposure, 2),
+                "expected_background": round(exp, 2), "expected_from": "the larger of area and exposure"
+                if by_exposure is not None else "area only (exposure_km2 missing in stack.py cut-flow)",
                 "poisson_p_at_least": float(poisson.sf(obs - 1, exp)) if exp > 0 else float(obs == 0)}
     return out
+
+
+def change_dossier(r) -> bool:
+    """A change place gets a dossier only when it passes steps (1) and (2), or its step test cannot run
+    (the other thousands of places stay table rows with tier and reason)."""
+    yes = lambda k: str(r[k]).strip().lower() in ("true", "1")
+    return yes("pass_third") and (yes("pass_step") or not yes("step_testable"))
 
 
 # --- tiers --------------------------------------------------------------------------------------------
@@ -1412,6 +1434,11 @@ def run_points(stream: str, items: pd.DataFrame, cf: CutFlow, area: str, open_ma
     if stream in STACK_STEPS:
         stack_step_notes(stream, items, cf)
         stats = stack_background(stream, items, area, open_main)
+        if open_main:
+            cf.note("expected background passing (1)-(3)", stats["expected_background"],
+                    f"Haulani {stats['haulani_pass_1_3']} scaled by area ({stats['expected_by_area']}) and by "
+                    f"exposure ({stats['expected_by_exposure']}); Poisson P(at least {stats['pass_1_3']}) = "
+                    f"{stats['poisson_p_at_least']:.3g} at the larger expectation")
     if stream in REPEAT:
         obs = int(sum(REPEAT[stream](g, m) for g in parts))
         stats = {"repeat_groups_observed": obs, **{f"chance_{k}": v for k, v in
@@ -1443,9 +1470,16 @@ def main_run(stream: str, a, out: Path, dossier: Dossier | None) -> dict:
         stats["match"] = m.__dict__
         if dossier:
             order = {"A": 0, "B": 1, "C": 2}
+            skipped = 0
             for c in sorted(cands, key=lambda c: order[c["tier"][0]]) + practice:
+                if stream == "change" and not change_dossier(c["_items"].iloc[0]):
+                    c["dossier"], skipped = "", skipped + 1
+                    continue
                 dossier.write(stream, c["id"], c["lat"], c["lon"], c["_items"])
                 c["dossier"] = os.path.relpath(dossier.root / stream / c["id"], ROOT)
+            if skipped:
+                cf.note("candidates without a dossier", skipped,
+                        "change: dossiers only for places passing steps (1) and (2), plus step-untestable ones")
         if a.open_main:
             pd.DataFrame([{k: v for k, v in c.items() if k != "_items"} for c in practice]).to_csv(
                 out / f"practice_items_{stream}.csv", index=False)
