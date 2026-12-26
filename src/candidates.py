@@ -48,8 +48,9 @@ shifting every frame's items by its own random offset (TRIALS times) and countin
 
 Each candidate gets a dossier folder in data/dossiers/<set>/<area>/<stream>/<id>/: covering frames from
 the index with the sun azimuth at the point, stack.py cutouts where frames are projected, mosaic and DTM
-relief, shadow heights and the single-frame seam check (structures), colour clusters, VIR cubes, and
-verdict.txt, which a reviewer fills in and this script never overwrites.
+relief, shadow heights and the single-frame seam check (structures), colour clusters, VIR cubes and the
+spectrum of a 1 km spot against its surroundings (spectra.py, --max-spectra budget), and verdict.txt,
+which a reviewer fills in and this script never overwrites.
 
 Usage (on the server, from the repo root):
     .venv/bin/python src/candidates.py lights --area global
@@ -901,11 +902,12 @@ def tile_rows(tile_ids) -> pd.DataFrame:
 class Dossier:
     """Writes the evidence folder of one candidate."""
 
-    def __init__(self, root: Path, open_main: bool, max_cutouts: int):
+    def __init__(self, root: Path, open_main: bool, max_cutouts: int, max_spectra: int = 40):
         from tiles import Maps
 
         self.root, self.open_main, self.maps = root, open_main, Maps()
         self.cutouts_left = max_cutouts
+        self.spectra_left = max_spectra
         self._index = self._vir = self._resid = None
         self._colour: dict[str, pd.DataFrame] = {}
 
@@ -1029,6 +1031,23 @@ class Dossier:
             rows.append(out)
         return pd.DataFrame(rows, columns=["product", "volume", "time", "distance_km", "T_b", "dT", "pixel_m"])
 
+    def spectra(self, folder: Path, lat: float, lon: float, radius_km: float = 1.0) -> dict | str:
+        """VIR spectrum of a 1 km spot against its surroundings (spectra.py), written to spectra.json.
+        Spectra itself refuses blind points unless this run is --open-main."""
+        cmd = f"spectra.py spot {lat:.5f} {lon:.5f} {radius_km:g}" + (" --open-main" if self.open_main else "")
+        if self.spectra_left <= 0:
+            return f"skipped (--max-spectra reached): {cmd}"
+        self.spectra_left -= 1
+        from spectra import spot
+
+        try:
+            out = spot(lat, lon, radius_km, open_main=self.open_main)
+        except (Exception, SystemExit) as e:  # a failed spectrum never changes a tier; the reason is recorded
+            return f"spectra.py failed: {e}"
+        (folder / "spectra.json").write_text(json.dumps(out, indent=1, default=str))
+        return {"radius_km": radius_km, "cubes_measured": out["cubes_measured"],
+                "cubes_flagged": out["cubes_flagged"], "by_phase": out["by_phase"]}
+
     def write(self, stream: str, cid: str, lat: float, lon: float, items: pd.DataFrame) -> Path:
         folder = self.root / stream / cid
         folder.mkdir(parents=True, exist_ok=True)
@@ -1042,6 +1061,7 @@ class Dossier:
             v.to_csv(folder / "vir_cubes.csv", index=False)
             info["vir"] = {"cubes": len(v), "with_dT": int(v["dT"].notna().sum()),
                            "dT_max": None if v["dT"].isna().all() else float(v["dT"].max())}
+            info["spectra"] = self.spectra(folder, lat, lon)
         (folder / "dossier.json").write_text(json.dumps(info, indent=1, default=str))
         if not (folder / "verdict.txt").exists():
             (folder / "verdict.txt").write_text(VERDICT_TEMPLATE.format(cid=cid))
@@ -1546,6 +1566,8 @@ def main() -> None:
     ap.add_argument("--no-dossiers", action="store_true")
     ap.add_argument("--max-cutouts", type=int, default=40,
                     help="stack.py cutouts per run (about 45 s each), Tier A first; the rest get the command")
+    ap.add_argument("--max-spectra", type=int, default=40,
+                    help="VIR spot spectra per run (about 25 s each), Tier A first; the rest get the command")
     ap.add_argument("--set-name", help="output folder name instead of practice/main (e.g. dryrun)")
     a = ap.parse_args()
     if a.area in CLOSED and not a.open_main:
@@ -1560,7 +1582,8 @@ def main() -> None:
     kind = a.set_name or set_name(a.open_main)
     out = ROOT / "results" / kind / "candidates" / a.area
     out.mkdir(parents=True, exist_ok=True)
-    dossier = None if a.no_dossiers else Dossier(DATA / "dossiers" / kind / a.area, a.open_main, a.max_cutouts)
+    dossier = None if a.no_dossiers else Dossier(DATA / "dossiers" / kind / a.area, a.open_main, a.max_cutouts,
+                                                  a.max_spectra)
     summary_path = out / "summary.json"
     summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
     for stream in (STREAMS if a.stream == "all" else (a.stream,)):
