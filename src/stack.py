@@ -223,8 +223,12 @@ def geometry_close(a: dict, b: dict) -> bool:
 
 
 def eligible_pairs(df: pd.DataFrame, shares_ground) -> list[tuple[dict, dict]]:
-    """Clear-filter pairs >=30 days apart, within the geometry limits, for which shares_ground(a, b)."""
-    f = df[(df["filter"] == 1) & (df["residual_px"] <= RESID_MAX)].sort_values("time")
+    """Clear-filter pairs >=30 days apart, within the geometry limits, for which shares_ground(a, b).
+
+    Whether two frames agree well enough is measured on the pair itself (align, in change_task),
+    not from the index's residual_px: that number re-correlates the same mosaic pair whose shift
+    was chosen to make it small, so it says nothing about two frames from different days."""
+    f = df[(df["filter"] == 1)].sort_values("time")
     rows = f.to_dict("records")
     return [(a, b) for i, a in enumerate(rows) for b in rows[i + 1:]
             if (b["time"] - a["time"]).days >= MIN_DAYS and geometry_close(a, b) and shares_ground(a, b)]
@@ -495,7 +499,7 @@ def merge_places(hits: pd.DataFrame) -> pd.DataFrame:
 
 def run_change(area: str) -> tuple[pd.DataFrame, dict]:
     df = cached_index(area)
-    rows = df[(df["filter"] == 1) & (df["residual_px"] <= RESID_MAX)].to_dict("records")
+    rows = df[df["filter"] == 1].to_dict("records")
     pairs = eligible_pairs(df, same_scale_overlap)
     print(f"{area}: {len(pairs)} pairs", flush=True)
     with ProcessPoolExecutor(WORKERS) as ex:
@@ -1086,7 +1090,7 @@ def full_sensitivity(area: str, trials: int = 60) -> pd.DataFrame:
     bars = json.loads(BARS.read_text())
     df = cached_index(area)
     clear = df[df["filter"] == 1]
-    rows = clear[clear["residual_px"] <= RESID_MAX].to_dict("records")
+    rows = clear.to_dict("records")
     pairs = eligible_pairs(df, same_scale_overlap)
     changes, glints = [], []
     for size in (2, 3, 4, 6, 8, 12):
@@ -1125,6 +1129,14 @@ def cmd_register_summary(a) -> None:
            "corr_median": round(float(reg["corr"].median()), 3), "corr_min": round(float(reg["corr"].min()), 3),
            "corr_missing": int(reg["corr"].isna().sum()), "corr_below_0.3": int((reg["corr"] < 0.3).sum()),
            "shift_px_median": round(float(shift.median()), 2), "shift_px_95th": round(float(shift.quantile(0.95)), 2)}
+    pairs = CACHE / a.area / "change_pairs.csv"
+    if pairs.exists():  # the registration of a frame against a frame, per phase
+        q = pd.read_csv(pairs).join(reg.set_index("product")["volume"], on="early").dropna(subset=["offset_before_px"])
+        out["pair_cross_residual_px"] = {str(k): {"pairs": len(g), "median": round(float(g.median()), 3),
+                                                  "p90": round(float(g.quantile(0.9)), 3), "max": round(float(g.max()), 3),
+                                                  "share_within_1px": round(float((g <= 1).mean()), 3),
+                                                  "share_over_0.5px": round(float((g > 0.5).mean()), 3)}
+                                         for k, g in q.groupby(q["early"].map(VOLUME_SET.get))["offset_before_px"] if k}
     print(json.dumps(out, indent=1))
     (results_dir(a.area) / f"stack_register_{a.area}.json").write_text(json.dumps(out, indent=1))
     print(reg.assign(ok=ok).groupby(["volume", "filter"]).ok.agg(["size", "mean"]).to_string())
