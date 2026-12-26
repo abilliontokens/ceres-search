@@ -1,11 +1,12 @@
 """Project Framing Camera frames onto a regional DLR grid and co-register them to the DLR mosaic.
 
-    python src/isis_map.py --area ahuna|haulani|occator [--workers 4] [--only PRODUCT]
+    python src/isis_map.py --area ahuna|haulani|occator|occatorbox [--workers 4] [--only PRODUCT]
 
 Per frame: dawnfc2isis -> spiceinit (web SPICE, DLR DTM as shape) -> cam2map.
 Output data/proj/<area>/<product>.npz: dn (radiance, rounded to 12 significant bits, under 0.025%
 error against about 1% pixel noise), line0, samp0 on the DLR grid; shift (registration, applied);
-residual_px; corr. load() adds phase, emission, incidence, local emission and local incidence,
+residual_px (what the same correlation still finds after the shift: a convergence check, not an
+accuracy); corr. load() adds phase, emission, incidence, local emission and local incidence,
 recomputed with geometry.py from the frame's index row. data/proj/<area>/index.csv has one row per
 frame with a status.
 """
@@ -30,7 +31,8 @@ from geometry import angles, region_surface
 from isis import IsisError, isis, map_file, offset_on, read_cube, shape_model
 from pds import DATA, read_map
 
-REGION = {"ahuna": "AHUNAMONS", "haulani": "HAULANI", "occator": "OCCATOR", "ikapati": "IKAPATI"}
+REGION = {"ahuna": "AHUNAMONS", "haulani": "HAULANI", "occator": "OCCATOR", "occatorbox": "OCCATOR",
+          "ikapati": "IKAPATI"}
 BANDS = ("dn", "phase", "emission", "incidence", "local_emission", "local_incidence")
 MAX_SHIFT = 12.0
 
@@ -207,7 +209,7 @@ def load(area: str, product: str, with_angles: bool = True) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--area", required=True, choices=["ahuna", "haulani", "occator"])
+    ap.add_argument("--area", required=True, choices=["ahuna", "haulani", "occator", "occatorbox"])
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--only")
     a = ap.parse_args()
