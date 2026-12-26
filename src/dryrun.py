@@ -10,7 +10,7 @@ Usage (server, real checkout):
     python src/sheets.py merge --key data/review_keys/dryrun.csv --reviews A=<a1>+<a2>,B=<b1>+<b2>
     (cd /tmp/cs-dryrun && <venv python> src/candidates.py structures --area haulani --with-fakes \
         --set-name dryrun --reviews data/review_keys/dryrun_merged.csv)
-    python src/dryrun.py report --models '{"A": ..., "B": ...}' [--notes notes.txt]  # results/practice/dryrun.json
+    python src/dryrun.py report --models models.csv [--notes notes.txt]  # results/practice/dryrun.json
 
 candidates.py runs on the planted frames because the clone's data/proj/haulani is the planted set;
 --with-fakes lets the planted tiles flow as candidates.
@@ -282,16 +282,22 @@ def cmd_report(a) -> None:
     fake = key["kind"].eq("fake")
     m = merged.assign(art=merged["class"].eq("artificial-looking"), unclear=merged["class"].eq("unclear"),
                       side=merged["note"].map(_note_side))
-    per = {}
-    for rv, g in m.groupby("reviewer"):
+    models = pd.read_csv(a.models)  # reviewer,sheet,model,agent: who labelled each sheet in each slot
+    m = m.merge(models, on=["reviewer", "sheet"], how="left")
+
+    def stats(g: pd.DataFrame) -> dict:
         gf, gr = g[g["kind"] == "fake"], g[g["kind"] == "real"]
         art = g[g["art"]]
-        per[rv] = {"model": a.models.get(rv), "planted": len(gf), "planted_artificial": int(gf["art"].sum()),
-                   "planted_unclear": int(gf["unclear"].sum()), "untouched": len(gr),
-                   "untouched_artificial": int(gr["art"].sum()), "untouched_unclear": int(gr["unclear"].sum()),
-                   "planted_classes": gf.loc[~gf["art"], "class"].value_counts().to_dict(),
-                   "artificial_note_side": art["side"].value_counts().to_dict(),
-                   "artificial_confidence": art["confidence"].value_counts().sort_index().to_dict()}
+        return {"sheets": int(g["sheet"].nunique()), "planted": len(gf), "planted_artificial": int(gf["art"].sum()),
+                "planted_unclear": int(gf["unclear"].sum()), "untouched": len(gr),
+                "untouched_artificial": int(gr["art"].sum()), "untouched_unclear": int(gr["unclear"].sum()),
+                "planted_classes_when_missed": gf.loc[~gf["art"], "class"].value_counts().to_dict(),
+                "artificial_note_side": art["side"].value_counts().to_dict(),
+                "artificial_confidence": art["confidence"].value_counts().sort_index().to_dict()}
+
+    per = {rv: stats(g) | {"models_by_sheets": g.groupby("model")["sheet"].nunique().to_dict()}
+           for rv, g in m.groupby("reviewer")}
+    per_model = {md: stats(g) for md, g in m.groupby("model")}
     wide = m.pivot(index="blind_id", columns="reviewer", values="art")
     both = wide.all(axis=1)
     k = key.set_index("blind_id")
@@ -306,19 +312,20 @@ def cmd_report(a) -> None:
             lost = "review: " + "; ".join(f"{rv} {c}" for rv, c in rows["class"].items() if c != "artificial-looking")
         elif tier is None:
             lost = "candidate checks: not in the tier table"
-        elif tier == "C":
+        elif tier.startswith("C"):
             lost = f"candidate checks: Tier C ({t.loc[bid, 'reason']})"
         else:
             lost = ""
         b = {"blind_id": bid, "sheet": r["sheet"], "contrast": r["fake_contrast"], "aspect": r["fake_aspect"],
-             "frame_sun_az_diff": r.get("sun_az_diff"), "labels": rows[["class", "confidence", "note"]].to_dict("index"),
+             "frame_sun_az_diff": r.get("sun_az_diff"),
+             "labels": rows[["model", "class", "confidence", "note"]].to_dict("index"),
              "tier": tier, "tier_reason": t.loc[bid, "reason"] if tier else None, "lost_at": lost,
              "frames_with_block": len(pl), "close_up_clear_frames_with_block": len(close),
              "close_up_az_spread_deg": round(az_spread(close["sun_az"].tolist()), 1)}
         if tier and isinstance(t.loc[bid, "dossier"], str):
             b["auto_checks"] = _auto_checks(Path(a.root) / t.loc[bid, "dossier"], r)
         blocks.append(b)
-    reached = [b for b in blocks if b["tier"] in ("A", "B")]
+    reached = [b for b in blocks if b["tier"] and b["tier"][:1] in ("A", "B")]
     real_t = t[t.index.isin(k.index[~fake])]
     out = {
         "date": pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d %H:%M UTC"),
@@ -331,6 +338,7 @@ def cmd_report(a) -> None:
         "tiers_of_planted": pd.Series([b["tier"] for b in blocks], dtype=object).fillna("none").value_counts().to_dict(),
         "passed": len(reached) >= 10,
         "reviewers": per,
+        "models": per_model,
         "both_artificial": {"planted": int(both.reindex(k.index[fake]).sum()),
                             "untouched": int(both.reindex(k.index[~fake]).fillna(False).sum())},
         "untouched_in_candidate_table": real_t["tier"].value_counts().to_dict(),
@@ -342,7 +350,8 @@ def cmd_report(a) -> None:
     path = ROOT / "results" / "practice" / "dryrun.json"
     path.write_text(json.dumps(out, indent=1, default=str) + "\n")
     print(json.dumps({k2: out[k2] for k2 in ("reached_tier_b_or_better", "tiers_of_planted", "passed", "reviewers",
-                                             "both_artificial", "untouched_in_candidate_table")}, indent=1, default=str))
+                                             "models", "both_artificial", "untouched_in_candidate_table")},
+                     indent=1, default=str))
     print("->", path)
 
 
@@ -350,7 +359,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["prepare", "shadow", "report"])
     ap.add_argument("--root", default=str(SHADOW_ROOT))
-    ap.add_argument("--models", type=json.loads, default={}, help='report: {"A": "model", "B": "model"}')
+    ap.add_argument("--models", help="report: CSV reviewer,sheet,model,agent (who labelled each sheet per slot)")
     ap.add_argument("--notes", help="text file, one glitch per line (report)")
     a = ap.parse_args()
     {"prepare": cmd_prepare, "shadow": cmd_shadow, "report": cmd_report}[a.cmd](a)
