@@ -1,0 +1,23 @@
+{
+ "square_latlon": [
+  5.0,
+  11.5
+ ],
+ "edge_dirs_deg": [
+  94.5,
+  114.5
+ ],
+ "half_km": 0.47,
+ "frame_status": {
+  "ok": 215
+ },
+ "n_frames_usable": 24,
+ "n_frames_showing": 6,
+ "n_distinct_sun_azimuths_showing": 1,
+ "n_control_spots": 200,
+ "spots_at_least_as_strong": 132,
+ "p_chance": 0.6616915422885572,
+ "median_shared_frames": 19.0,
+ "control_show_rate": 0.0868279569892473,
+ "persists": false
+}

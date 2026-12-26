@@ -2,6 +2,7 @@
  "dtm": "CE_HAMO_G_00N_180E_EQU_DTM",
  "n_candidates": 401,
  "n_valid": 393,
+ "n_removed_within_40km_of_ahuna": 1,
  "volumes_m_km2": {
   "0898-598": 150045.9210019753,
   "3117-593": 126201.16807052857,
@@ -397,7 +398,7 @@
   "0075593": 196711.11314766054,
   "3127593": 159747.802737976
  },
- "extract_s": 2.202512502670288,
- "seconds_per_similarity": 0.5499892234802246,
- "estimated_c2_run_s": 246.14576482772827
+ "extract_s": 2.4115030765533447,
+ "seconds_per_similarity": 0.5369770526885986,
+ "estimated_c2_run_s": 241.03198170661926
 }
