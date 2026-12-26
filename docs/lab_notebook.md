@@ -2,7 +2,7 @@
 
 ## 2026-12-26
 
-- **Frame counts.** The XMO1 and HAMO geometry indexes list every image twice (FITS and IMG), and frames that straddle longitude 0 are listed as 0 to 360 degrees. After removing both effects the Ahuna box has 892 frames, not the 1,930 in the plan, and Haulani 868. Night frames past the terminator at Ahuna number 15 in XMO1, not 30.
+- **Frame counts.** The XMO1 and HAMO geometry indexes list every image twice (FITS and IMG), and frames that straddle longitude 0 are listed as 0 to 360 degrees. After removing both effects the Ahuna box has 792 frames, not the 1,930 in the plan, and Haulani 868. Night frames past the terminator at Ahuna number 15 in XMO1, not 30.
 - **Phase 0 gate.** DTM summit at -10.332, 316.055, 1.7 km from the gazetteer centre. LAMO frame FC21B0052858 needs a shift of 0.9 px and correlates at 0.93 with the DLR mosaic.
 - **Angles.** Computed from the DTM and the index instead of ISIS phocube (40 s per frame). Against phocube on one frame the local incidence differs by -0.03 degree in the median and 1.2 degrees at the 95th percentile.
 - **Occator square located** at 20.079 N, 242.042 E, about 470 m across, by matching PIA21925 to the DLR mosaic (r = 0.82).
