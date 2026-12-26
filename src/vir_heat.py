@@ -400,12 +400,22 @@ def chance_tier_a(flags: list[dict], cubes: list[dict]) -> dict:
     (candidates.chance_repeats), recounting groups flagged on >= 2 dates."""
     if not flags:
         return {"expected": 0.0}
-    from candidates import MATCH, REPEAT, chance_repeats, spots_heat
+    from candidates import MATCH, REPEAT, chance_repeats
 
-    spots = spots_heat(pd.DataFrame(flags))
+    df = pd.DataFrame(flags)
+    out = []
+    for _, g in df.groupby("product"):
+        ln, sm = g["line"].to_numpy(), g["samp"].to_numpy()
+        img = np.zeros((ln.max() - ln.min() + 1, sm.max() - sm.min() + 1), bool)
+        img[ln - ln.min(), sm - sm.min()] = True
+        lab = ndimage.label(img, structure=np.ones((3, 3)))[0][ln - ln.min(), sm - sm.min()]
+        for u in np.unique(lab):
+            s = g[lab == u]
+            out.append(s.loc[s["dT"].idxmax()].to_dict())
+    spots = pd.DataFrame(out)
     times = {c["product"]: c.get("time", "") for c in cubes}
     spots = spots.assign(frame=spots["product"], time=spots["product"].map(times))
-    return chance_repeats(spots, MATCH["heat"], REPEAT["heat"])
+    return chance_repeats(spots, MATCH["heat"], REPEAT["heat"]) | {"spots": len(spots)}
 
 
 def summary(cubes: list[dict], lo: float, hi: float) -> tuple[dict, list[dict], list[dict]]:
