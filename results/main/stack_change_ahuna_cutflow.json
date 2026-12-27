@@ -1,0 +1,43 @@
+{
+ "clear_frames": 327,
+ "clear_frames_residual_ok": 327,
+ "pairs_sharing_ground": 551,
+ "pairs_with_too_little_overlap": 98,
+ "pairs_over_0.5_px_after_alignment": 0,
+ "pairs_searched": 453,
+ "offset_before_px_by_factor": {
+  "1": {
+   "pairs": 452,
+   "median": 0.112,
+   "p90": 0.25,
+   "max": 0.354,
+   "share_within_1px": 1.0,
+   "share_within_0.5px": 1.0
+  },
+  "4": {
+   "pairs": 1,
+   "median": 0.447,
+   "p90": 0.447,
+   "max": 0.447,
+   "share_within_1px": 1.0,
+   "share_within_0.5px": 1.0
+  }
+ },
+ "share_of_grid_searched": 0.954,
+ "searched_km2": 12373.4,
+ "exposure_km2": 113649.9,
+ "share_of_grid_on_slope_breaks": 0.113,
+ "blobs_per_pair_median": 8.0,
+ "blobs": 9042,
+ "places": 3887,
+ "status": {
+  "one side only": 1278,
+  "unclear in further frames": 1001,
+  "refuted": 985,
+  "confirmed": 623
+ },
+ "1_confirmed_in_further_frames": 623,
+ "1_of_these_step_not_testable": 9,
+ "2_and_step_over_all_frames": 156,
+ "3_and_not_relief": 8
+}

@@ -1,0 +1,38 @@
+{
+ "clear_frames": 327,
+ "blocks": 290,
+ "px_seen_and_px_in_5_frames_by_factor": {
+  "1": [
+   12822932,
+   12800291
+  ],
+  "2": [
+   2324309,
+   1021882
+  ],
+  "4": [
+   802814,
+   802427
+  ]
+ },
+ "searched_km2_by_factor": {
+  "1": 12911.0,
+  "2": 4155.8,
+  "4": 12950.0
+ },
+ "searched_km2": 12950.0,
+ "exposure_km2": 462045.3,
+ "excess_blobs": 775,
+ "frames_with_compact_blobs": 97,
+ "frames_over_raw_limit": 0,
+ "raw": {
+  "cosmic ray or extended": 748,
+  "point source": 25,
+  "over 16 px": 2
+ },
+ "spots_with_a_point_source": 24,
+ "1_point_like_in_2_frames": 0,
+ "1_of_these_background_not_testable": 0,
+ "2_and_quiet_in_other_frames": 0,
+ "3_and_detector_positions_apart": 0
+}

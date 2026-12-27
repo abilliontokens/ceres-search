@@ -1,0 +1,35 @@
+{
+ "clear_frames": 106,
+ "clear_frames_residual_ok": 106,
+ "pairs_sharing_ground": 62,
+ "pairs_with_too_little_overlap": 0,
+ "pairs_over_0.5_px_after_alignment": 0,
+ "pairs_searched": 62,
+ "offset_before_px_by_factor": {
+  "1": {
+   "pairs": 62,
+   "median": 0.071,
+   "p90": 0.112,
+   "max": 0.18,
+   "share_within_1px": 1.0,
+   "share_within_0.5px": 1.0
+  }
+ },
+ "share_of_grid_searched": 0.001,
+ "searched_km2": 63.2,
+ "exposure_km2": 2024.5,
+ "share_of_grid_on_slope_breaks": 0.102,
+ "blobs_per_pair_median": 4.0,
+ "blobs": 465,
+ "places": 73,
+ "status": {
+  "one side only": 32,
+  "refuted": 19,
+  "confirmed": 18,
+  "unclear in further frames": 4
+ },
+ "1_confirmed_in_further_frames": 18,
+ "1_of_these_step_not_testable": 0,
+ "2_and_step_over_all_frames": 0,
+ "3_and_not_relief": 0
+}

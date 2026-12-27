@@ -1,0 +1,12 @@
+target,sbid,field,survey,freq_mhz,mid_utc,sep_deg,delta_au,catalogue_status,image_s_lim_mjy,image_eirp_lim_w,catalogue_rms_mjy,beam_arcsec,catalogue_peak_mjy,catalogue_snr,offset_arcsec,catalogue_detected,catalogue_s90_mjy,thermal_mjy,catalogue_s_tx_lim_mjy,catalogue_eirp_lim_w,chance_rate
+Ceres,10469,RACS_1739-25A,RACS,887.5,2019-11-08 04:14,1.778,3.54801,no anonymous single-observation catalogue,,,,,,,,,,,,,
+Ceres,21383,RACS_2327-14,RACS,1367.5,2021-01-16 08:11,0.935,3.47028,no anonymous single-observation catalogue,,,,,,,,,,,,,
+Ceres,35404,RACS_0356+18,RACS,1655.5,2022-01-06 13:49,2.944,1.95601,no anonymous single-observation catalogue,,,,,,,,,,,,,
+Ceres,35463,RACS_0333+18,RACS,1655.5,2022-01-07 13:19,2.478,1.96531,no anonymous single-observation catalogue,,,,,,,,,,,,,
+Ceres,38875,RACS_0458+25,RACS,887.5,2022-04-04 08:51,2.126,3.00378,no anonymous single-observation catalogue,,,,,,,,,,,,,
+Ceres,40280,RACS_0553+25,RACS,887.5,2022-05-06 06:33,2.679,3.30579,no anonymous single-observation catalogue,,,,,,,,,,,,,
+Ceres,51199,VAST_1237+06,VAST,887.5,2023-07-05 11:09,2.669,2.58787,used,,,0.234,14.6,,,,False,1.404,0.02,1.384,7510.0,0.005
+Ceres,67309,RACS_1924-28,RACS,1367.5,2024-10-30 09:36,1.691,3.13673,no anonymous single-observation catalogue,,,,,,,,,,,,,
+Ceres,68363,RACS_1948-28,RACS,1367.5,2024-11-22 08:31,0.723,3.42592,no anonymous single-observation catalogue,,,,,,,,,,,,,
+Ceres,74563,VAST_0102-06,VAST,887.5,2025-06-26 22:21,1.334,2.8971,no anonymous single-observation catalogue,,,,,,,,,,,,,
+Ceres,81743,VAST_0102+00,VAST,887.5,2026-02-04 09:36,1.847,3.20841,no anonymous single-observation catalogue,,,,,,,,,,,,,

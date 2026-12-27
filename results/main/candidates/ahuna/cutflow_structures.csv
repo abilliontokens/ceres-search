@@ -1,0 +1,9 @@
+stream,kind,step,n_in,removed,n_out,reason
+structures,start,reviewed tiles,944.0,0.0,944,reviewers A and B
+structures,cut,fakes,944.0,160.0,784,planted fakes measure recall; they are not candidates
+structures,note,one reviewer only,,,12,"artificial-looking or unclear by one reviewer, or unclear by both; listed in one_reviewer_structures.csv, never candidates (the plan's either-reviewer rule is replaced)"
+structures,cut,both reviewers artificial-looking,784.0,784.0,0,gate fallback (lab notebook 2026-12-26): both reviewers must label it artificial-looking
+structures,cut,area ahuna,0.0,0.0,0,outside the area (Ahuna box and the 300 km region)
+structures,tier,Tier A,0.0,,0,
+structures,tier,Tier B,0.0,,0,
+structures,tier,Tier C,0.0,,0,

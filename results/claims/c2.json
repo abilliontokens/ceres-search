@@ -1,0 +1,71 @@
+{
+ "crater_B": {
+  "id": "3153-084",
+  "lat": -8.47,
+  "lon": 315.3,
+  "D_km": 19.0
+ },
+ "hamo": {
+  "S_B": 0.909614933935366,
+  "config": {
+   "mirror": false,
+   "rotation_deg": 285,
+   "scale": 1.1
+  },
+  "ahuna_volume_m_km2": 1148428.592529427,
+  "crater_B_volume_m_km2": 253257.84689375482,
+  "volume_ratio": 4.534621953929857,
+  "summit_latlon": [
+   -10.35,
+   316.05
+  ]
+ },
+ "n_controls": 401,
+ "p_value": 0.582089552238806,
+ "control_S_percentiles_50_95_100": [
+  0.9182422148911259,
+  0.962219530083532,
+  0.9732849421193208
+ ],
+ "ahuna_volume_percentile_among_control_cavities": 100.0,
+ "smoothed_noise_S_percentiles_50_95_100": [
+  0.33172068813447686,
+  0.5754952807131349,
+  0.6873362179429896
+ ],
+ "dlr_check": {
+  "S_B": 0.9007013017517537,
+  "config": {
+   "mirror": false,
+   "rotation_deg": 285,
+   "scale": 1.1
+  },
+  "ahuna_volume_m_km2": 1155908.878921347,
+  "crater_B_volume_m_km2": 255976.22644152708,
+  "volume_ratio": 4.515688409780478,
+  "summit_latlon": [
+   -10.33203125,
+   316.0546875
+  ]
+ },
+ "verdict": "not unusual",
+ "selection_caveat": "p is conditional on Crater B having been picked for looking similar to Ahuna: a low p is weaker evidence than it seems; a high p is unaffected.",
+ "d2_tiles": {
+  "ahuna": {
+   "tile_id": "-10.104_316.179",
+   "d2": 0.29559878344928797,
+   "d2_z": 1.527431555278095,
+   "d2_percentile": 89.01134521880064,
+   "n_practice_tiles": 6170,
+   "percentile_step": 0.01620745542949757
+  },
+  "crater_B": {
+   "tile_id": "-08.465_315.276",
+   "d2": 0.1520571842539411,
+   "d2_z": 0.002034520073514605,
+   "d2_percentile": 50.38897893030794,
+   "n_practice_tiles": 6170,
+   "percentile_step": 0.01620745542949757
+  }
+ }
+}

@@ -1,0 +1,80 @@
+{
+ "lights": {
+  "candidates": 1968,
+  "tiers": {
+   "A": 0,
+   "B": 1968,
+   "C": 0
+  },
+  "repeat_groups_observed": 0,
+  "chance_expected": 0.03,
+  "chance_p95": 0.0,
+  "chance_trials": 200,
+  "chance_offset_km": [
+   3.95,
+   39.55
+  ],
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 4.0,
+   "height_km": 2.0,
+   "min_det_sep_px": 3.0
+  },
+  "practice_items": {
+   "B": 248
+  }
+ },
+ "gamma": {
+  "candidates": 0,
+  "tiers": {
+   "A": 0,
+   "B": 0,
+   "C": 0
+  },
+  "threshold_ts": 384.95,
+  "halves": [
+   "CSL",
+   "CXL"
+  ],
+  "targeted": {
+   "name": "Ahuna",
+   "lat": -10.4778,
+   "lon": 316.1996,
+   "ts": -130.7330436706543,
+   "passes_ts_9": false
+  }
+ },
+ "radio": {
+  "candidates": 0,
+  "tiers": {
+   "A": 0,
+   "B": 0,
+   "C": 0
+  }
+ },
+ "heat": {
+  "candidates": 1577,
+  "tiers": {
+   "A": 23,
+   "B": 1554,
+   "C": 0
+  },
+  "repeat_groups_observed": 23,
+  "chance_expected": 0.84,
+  "chance_p95": 3.0,
+  "chance_trials": 200,
+  "chance_offset_km": [
+   0.2,
+   1.95
+  ],
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 2.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  },
+  "practice_items": {
+   "B": 32
+  }
+ }
+}

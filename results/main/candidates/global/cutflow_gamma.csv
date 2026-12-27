@@ -1,0 +1,6 @@
+stream,kind,step,n_in,removed,n_out,reason
+gamma,start,peaks above the global threshold,0.0,0.0,0,TS > 384.95 (99th percentile of 200 time shifts)
+gamma,note,targeted excess at Ahuna,,,0,"fixed position TS -130.7 (TS >= 9 gives Tier B at most, never Tier A)"
+gamma,tier,Tier A,0.0,,0,
+gamma,tier,Tier B,0.0,,0,
+gamma,tier,Tier C,0.0,,0,

@@ -1,0 +1,7 @@
+stream,kind,step,n_in,removed,n_out,reason
+colour,start,colour clusters,121,0.0,121,>= 4 px above the Haulani 99.99th percentile of the distance
+colour,cut,area ahuna,121,0.0,121,outside the area (Ahuna box and the 300 km region)
+colour,group,same ground point,121,0.0,121,items of different frames within 0 km + 2 px
+colour,tier,Tier A,121,,0,
+colour,tier,Tier B,121,,121,
+colour,tier,Tier C,121,,0,

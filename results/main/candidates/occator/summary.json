@@ -1,0 +1,73 @@
+{
+ "change": {
+  "candidates": 54,
+  "tiers": {
+   "A": 0,
+   "B": 54,
+   "C": 0
+  },
+  "pass_1_3_items": 0,
+  "pass_1_3_places": 0,
+  "place_merge_km": 1.0,
+  "searched_km2": 63.2,
+  "exposure_km2": 2024.5,
+  "haulani_pass_1_3_items": 6,
+  "haulani_pass_1_3_places": 6,
+  "observed": 0,
+  "background_count": 6,
+  "expected_by_area": 0.02,
+  "expected_by_exposure": 0.13,
+  "expected_background": 0.13,
+  "expected_from": "the larger of area and exposure",
+  "poisson_p_at_least": 1.0,
+  "poisson_p_note": "",
+  "places_1_3": [],
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 0.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  },
+  "practice_items": {}
+ },
+ "glints": {
+  "candidates": 2,
+  "tiers": {
+   "A": 0,
+   "B": 2,
+   "C": 0
+  },
+  "pass_1_3_items": 0,
+  "pass_1_3_places": 0,
+  "place_merge_km": 1.0,
+  "searched_km2": 64.1,
+  "exposure_km2": 4105.8,
+  "haulani_pass_1_3_items": 4,
+  "haulani_pass_1_3_places": 2,
+  "observed": 0,
+  "background_count": 2,
+  "expected_by_area": 0.0,
+  "expected_by_exposure": 0.01,
+  "expected_background": 0.01,
+  "expected_from": "the larger of area and exposure",
+  "poisson_p_at_least": 1.0,
+  "poisson_p_note": "",
+  "places_1_3": [],
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 0.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  },
+  "practice_items": {}
+ },
+ "structures": {
+  "candidates": 1,
+  "tiers": {
+   "A": 0,
+   "B": 1,
+   "C": 0
+  },
+  "lighting_limited": 0
+ }
+}

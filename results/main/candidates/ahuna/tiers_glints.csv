@@ -1,0 +1,25 @@
+id,stream,zone,lat,lon,n_items,n_frames,frames,first,tier,reason,place_independent_pairs,dossier
+glints_-07.0488_316.7148,glints,ahuna box,-7.0488,316.7148,1,1,FC21B0078122_16209230158F1I,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-07.0488_316.7148
+glints_-05.9772_320.8411,glints,ahuna box,-5.9772,320.8411,1,1,FC21B0056161_16041162451F1C,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-05.9772_320.8411
+glints_-09.0195_308.6719,glints,ahuna box,-9.0195,308.6719,1,1,FC21B0074525_16189221657F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-09.0195_308.6719
+glints_-06.2773_314.4453,glints,ahuna box,-6.2773,314.4453,1,1,FC21B0078474_16211022433F1I,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-06.2773_314.4453
+glints_-07.8711_316.0312,glints,ahuna box,-7.8711,316.0312,1,1,FC21B0061796_16104020918F1B,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-07.8711_316.0312
+glints_-10.5547_311.9453,glints,ahuna box,-10.5547,311.9453,1,1,FC21B0078475_16211022653F1I,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-10.5547_311.9453
+glints_-11.6426_311.3008,glints,ahuna box,-11.6426,311.3008,1,1,FC21B0078475_16211022653F1I,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-11.6426_311.3008
+glints_-12.7031_313.4336,glints,ahuna box,-12.7031,313.4336,1,1,FC21B0078124_16209230638F1I,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-12.7031_313.4336
+glints_-10.2409_317.8477,glints,ahuna box,-10.2409,317.8477,1,1,FC21B0060191_16080152435F1C,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-10.2409_317.8477
+glints_-14.9102_313.1406,glints,ahuna box,-14.9102,313.1406,1,1,FC21B0078126_16209231118F1I,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-14.9102_313.1406
+glints_-10.4629_313.2910,glints,ahuna box,-10.4629,313.291,1,1,FC11B0002327_18136064310F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-10.4629_313.2910
+glints_-08.2520_308.2158,glints,ahuna box,-8.252,308.2158,1,1,FC11B0002327_18136064310F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-08.2520_308.2158
+glints_-06.3379_310.6191,glints,ahuna box,-6.3379,310.6191,1,1,FC11B0002327_18136064310F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-06.3379_310.6191
+glints_-10.1999_312.2533,glints,ahuna box,-10.1999,312.2533,1,1,FC11B0002327_18136064310F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-10.1999_312.2533
+glints_-09.6621_314.0449,glints,ahuna box,-9.6621,314.0449,1,1,FC11B0002327_18136064310F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-09.6621_314.0449
+glints_-03.6309_309.2441,glints,ahuna box,-3.6309,309.2441,1,1,FC11B0002335_18136064709F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-03.6309_309.2441
+glints_-04.6816_314.1973,glints,ahuna box,-4.6816,314.1973,1,1,FC11B0002335_18136064709F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-04.6816_314.1973
+glints_-04.9004_308.2129,glints,ahuna box,-4.9004,308.2129,1,1,FC11B0002343_18136065108F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-04.9004_308.2129
+glints_-10.1191_311.4238,glints,ahuna box,-10.1191,311.4238,1,1,FC11B0002319_18136063908F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-10.1191_311.4238
+glints_-07.3105_309.3574,glints,ahuna box,-7.3105,309.3574,1,1,FC11B0002319_18136063908F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-07.3105_309.3574
+glints_-09.4770_311.4699,glints,ahuna box,-9.477,311.4699,1,1,FC11B0002311_18136063505F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-09.4770_311.4699
+glints_-06.3066_315.6367,glints,ahuna box,-6.3066,315.6367,1,1,FC11B0002311_18136063505F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-06.3066_315.6367
+glints_-07.1660_313.6230,glints,ahuna box,-7.166,313.623,1,1,FC11B0002311_18136063505F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-07.1660_313.6230
+glints_-07.8223_311.0150,glints,ahuna box,-7.8223,311.015,1,1,FC21B0089725_18136064237F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/ahuna/glints/glints_-07.8223_311.0150

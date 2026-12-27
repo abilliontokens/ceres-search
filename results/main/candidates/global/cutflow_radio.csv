@@ -1,0 +1,7 @@
+stream,kind,step,n_in,removed,n_out,reason
+radio,start,snapshot measurements,16,0.0,16,"Ceres; inputs present: radio_ceres_catalogue.csv, radio_vlass_measured.csv, radio_racsmid_all.csv"
+radio,cut,measured,16,10.0,6,no image (CASDA login) or no usable catalogue
+radio,cut,5 sigma,6,6.0,0,below 5 sigma at the target
+radio,tier,Tier A,0,,0,
+radio,tier,Tier B,0,,0,
+radio,tier,Tier C,0,,0,

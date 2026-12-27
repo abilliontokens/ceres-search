@@ -1,0 +1,17 @@
+stream,kind,step,n_in,removed,n_out,reason
+glints,start,"excesses over the stack fit (z >= 8, <= 16 px)",775.0,0.0,775.0,stack.py glint
+glints,cut,stack.py: cosmic ray or extended,775.0,748.0,27.0,left out of the stack table (raw = cosmic ray or extended)
+glints,cut,stack.py: over 16 px,27.0,2.0,25.0,left out of the stack table (raw = over 16 px)
+glints,group,ground spots (stack.py),25.0,1.0,24.0,detections of one ground spot merged
+glints,cut,raw-frame rule,24.0,0.0,24.0,no detection point-like in the raw frame (lights.py rule: cosmic ray or extended)
+glints,cut,area ahuna,24.0,0.0,24.0,outside the area (Ahuna box and the 300 km region)
+glints,group,same ground point,24.0,0.0,24.0,items of different frames within 0 km + 0 px
+glints,note,passing (1) point-like in the raw frame in >= 2 frames,,,0.0,items stay in the table; failures are tiered B or C
+glints,note,passing (2) not a permanent bright spot (other frames within 2 sigma),,,0.0,items stay in the table; failures are tiered B or C
+glints,note,passing (3) detector positions >= 3 px apart,,,0.0,items stay in the table; failures are tiered B or C
+glints,note,passing (4) score above the Haulani bar,,,0.0,"bar 21.6 = strongest Haulani item passing (1)-(3); on Haulani itself this count is zero by construction, so the informative practice number is the count passing (1)-(3)"
+glints,note,"places passing (1)-(3), single-linkage merge within 1 km",,,0.0,"from 0 items; the merge is used only for the background count (tiers, bar and dossiers stay per item)"
+glints,note,expected background places passing (1)-(3),,,1.37,Haulani 2 places (4 items) scaled by area (0.98) and by exposure (1.37); Poisson P(at least 0 places) = 1 at the larger expectation
+glints,tier,Tier A,24.0,,0.0,
+glints,tier,Tier B,24.0,,24.0,
+glints,tier,Tier C,24.0,,0.0,

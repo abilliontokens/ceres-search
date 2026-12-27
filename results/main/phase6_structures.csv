@@ -1,0 +1,49 @@
+fake_type,size,found,planted,recall,recall_low95,n_max,n_max_point,text,this_size_or_larger,ladder_average,area
+block,4,1,10,0.1,0.0051,,30.0,not limited,not limited,fewer than 5.4,ahuna
+block,6,6,10,0.6,0.3035,9.88,5.0,fewer than 9.9,fewer than 9.9,fewer than 4.3,ahuna
+block,8,8,10,0.8,0.4931,6.08,3.75,fewer than 6.1,fewer than 6.1,fewer than 3.9,ahuna
+block,12,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0,fewer than 5.0,fewer than 3.8,ahuna
+block,16,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0,fewer than 4.0,fewer than 4.0,ahuna
+grid,10,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0,fewer than 4.0,fewer than 3.5,ahuna
+grid,18,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0,fewer than 4.0,fewer than 4.0,ahuna
+lshape,6,2,10,0.2,0.0368,,15.0,not limited,not limited,fewer than 13.8,ahuna
+lshape,12,6,10,0.6,0.3035,9.88,5.0,fewer than 9.9,fewer than 9.9,fewer than 9.9,ahuna
+pad,3,0,10,0.0,0.0,,,not limited,not limited,fewer than 13.3,ahuna
+pad,5,0,10,0.0,0.0,,,not limited,not limited,fewer than 9.7,ahuna
+pad,8,5,10,0.5,0.2224,13.49,6.0,fewer than 13.5,fewer than 13.5,fewer than 6.1,ahuna
+pad,12,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0,fewer than 5.0,fewer than 5.0,ahuna
+road,20,7,10,0.7,0.3934,7.63,4.29,fewer than 7.6,fewer than 7.6,fewer than 4.4,ahuna
+road,60,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0,fewer than 5.0,fewer than 4.2,ahuna
+road,150,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0,fewer than 5.0,fewer than 5.0,ahuna
+block,4,0,4,0.0,0.0,,,not limited,not limited,fewer than 7.6,occator
+block,6,1,4,0.25,0.0127,,12.0,not limited,not limited,fewer than 5.8,occator
+block,8,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1,fewer than 12.1,fewer than 4.5,occator
+block,12,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 4.4,occator
+block,16,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3,occator
+grid,10,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 4.4,occator
+grid,18,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3,occator
+lshape,6,1,4,0.25,0.0127,,12.0,not limited,not limited,fewer than 10.4,occator
+lshape,12,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3,occator
+pad,3,0,4,0.0,0.0,,,not limited,not limited,fewer than 16.9,occator
+pad,5,0,4,0.0,0.0,,,not limited,not limited,fewer than 12.2,occator
+pad,8,2,4,0.5,0.0976,,6.0,not limited,not limited,fewer than 7.5,occator
+pad,12,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3,occator
+road,20,1,4,0.25,0.0127,,12.0,not limited,not limited,fewer than 12.2,occator
+road,60,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1,not limited,fewer than 10.4,occator
+road,150,2,4,0.5,0.0976,,6.0,not limited,not limited,not limited,occator
+block,4,0,10,0.0,0.0,,,not limited,not limited,fewer than 12.1,region
+block,6,0,10,0.0,0.0,,,not limited,not limited,fewer than 9.5,region
+block,8,2,10,0.2,0.0368,,15.0,not limited,not limited,fewer than 6.9,region
+block,12,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0,fewer than 7.6,fewer than 5.0,region
+block,16,7,10,0.7,0.3934,7.63,4.29,fewer than 7.6,fewer than 7.6,fewer than 7.6,region
+grid,10,3,10,0.3,0.0873,,10.0,not limited,not limited,fewer than 6.8,region
+grid,18,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0,fewer than 4.0,fewer than 4.0,region
+lshape,6,0,10,0.0,0.0,,,not limited,not limited,not limited,region
+lshape,12,2,10,0.2,0.0368,,15.0,not limited,not limited,not limited,region
+pad,3,0,10,0.0,0.0,,,not limited,not limited,not limited,region
+pad,5,0,10,0.0,0.0,,,not limited,not limited,fewer than 26.1,region
+pad,8,1,10,0.1,0.0051,,30.0,not limited,not limited,fewer than 16.9,region
+pad,12,6,10,0.6,0.3035,9.88,5.0,fewer than 9.9,fewer than 9.9,fewer than 9.9,region
+road,20,2,10,0.2,0.0368,,15.0,not limited,not limited,not limited,region
+road,60,1,10,0.1,0.0051,,30.0,not limited,not limited,not limited,region
+road,150,3,10,0.3,0.0873,,10.0,not limited,not limited,not limited,region

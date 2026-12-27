@@ -1,0 +1,18 @@
+blind_id,tile_id,kind,pick,n_art,n_cand,classes,notes
+5PMNSF,-19.388_280.707,real,all,0,1,unclear | crater chain or pits,rough mottled ground | mottled dark and bright pits no single feature clear
+87FEL9,-33.588_343.607,real,all,0,1,unclear | crater chain or pits,small dark ring upper left ~400 m; may be a small crater | many small craters
+9TE3CJ,-11.742_288.000,real,all,1,1,artificial-looking | image artifact,diamond outline of dark troughs with straight sides and corners left of centre; probably a polygonal crater | diamond-shaped seam lines centre left
+A5XF24,-29.218_328.070,real,all,1,1,artificial-looking | image artifact,triangular outline with straight sides and corners in upper right; likely natural or a map patch | rectangular seam upper right
+DW8TS3,-07.373_281.835,real,all,1,1,artificial-looking | crater,small bright roughly rectangular patch with striped texture centre right below middle; could be natural | prominent crater centre left
+E8MAZB,+01.365_287.344,real,all,1,1,artificial-looking | crater chain or pits,small dark rectangle with straight sides and corners bottom left above scale bar; could be missing data | many small pits; small black missing patch bottom left
+ERXP3Q,+13.380_307.769,real,all,1,1,artificial-looking | crater,"flat even grey disk with clean edge, left of centre below the dark crater | large dark-shadow crater top left"
+EVGK8F,-27.034_285.792,real,all,0,1,unclear | crater,smooth flat grey areas in a depression | large smooth crater floor centre
+H8TCPD,-20.480_290.097,real,all,0,1,crater | unclear,large degraded crater with shadowed wall | broad bright and dark slope no clear feature
+JBA3W9,+09.011_347.281,real,all,1,1,artificial-looking | image artifact,faint thin straight bright line near the top; possibly an image artifact | faint horizontal seam upper tile
+JJLZ8N,-31.403_297.975,real,all,1,1,artificial-looking | crater chain or pits,tiny checkered mark right of centre; near size limit | many small dark pits
+MAWUTV,-21.572_281.305,real,all,0,1,shadow effect | unclear,dark shaded wall against bright slope | large dark diagonal shadow on blurred slope
+RXM84A,-15.019_292.747,real,all,0,1,crater | unclear,crater at top on broad bright ridge | mottled bright and dark patches no clear shape
+S7DNW2,+18.842_302.308,real,all,1,1,artificial-looking | crater chain or pits,"small square raised outline with central pit, upper centre; may be a polygonal crater | many small pits and crater at top edge"
+SC7JGA,-00.819_347.436,real,all,0,1,image artifact | unclear,blurred smooth band across upper half; looks like a different image piece | blurry bright and dark patches with faint round shapes
+SS89WK,-24.849_295.585,real,all,0,1,crater chain or pits | unclear,small pits on rough slopes with strong shading | blurry ground with dark diagonal band centre
+VE8H4Q,-22.665_328.026,real,all,1,1,artificial-looking | crater,even bright patch with straight edges and corners at top centre; may be a saturated image block | large round crater left centre

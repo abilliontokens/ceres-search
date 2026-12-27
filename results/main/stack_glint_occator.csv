@@ -1,0 +1,3 @@
+spot,line,samp,npix,factor,products,n_flagged,n_point_like,pass_repeat,background_testable,n_other,other_median_z,pass_background,det_positions,pass_detector,score,pass_all,lat,lon
+0,4145.0,4872.0,1,1,FC21B0095308_18187182934F1E,1,1,False,True,41,1.287877826457053,True,"455,456",False,,False,19.8086,242.0312
+1,4166.0,4979.0,1,1,FC21B0096788_18199023646F1C,1,1,False,True,40,0.6268770656553782,True,"888,467",False,,False,19.7266,242.4492

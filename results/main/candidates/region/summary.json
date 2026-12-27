@@ -1,0 +1,11 @@
+{
+ "structures": {
+  "candidates": 1,
+  "tiers": {
+   "A": 0,
+   "B": 0,
+   "C": 1
+  },
+  "lighting_limited": 0
+ }
+}

@@ -1,0 +1,9 @@
+stream,kind,step,n_in,removed,n_out,reason
+heat,start,flagged pixels,12395.0,0.0,12395,"dT above the 99.99th percentile in >= 2 touching pixels, or the 99.999th"
+heat,group,pixels to spots,12395.0,10761.0,1634,touching pixels of one cube
+heat,cut,practice frames or cubes,1634.0,32.0,1602,"reported separately in practice_items_heat.csv, cannot reach Tier A"
+heat,group,same ground point,1602.0,25.0,1577,items of different frames within 0 km + 2 px
+heat,note,Tier A repeats at one ground point,,,23,"expected by chance 0.84 (95th percentile 3.0, 200 random shifts of [0.2, 1.95] km per frame)"
+heat,tier,Tier A,1577.0,,23,
+heat,tier,Tier B,1577.0,,1554,
+heat,tier,Tier C,1577.0,,0,

@@ -1,0 +1,43 @@
+{
+ "tile_id": "+19.934_242.129",
+ "d2": 0.2526455763199557,
+ "d2_z": 1.3281197840512156,
+ "d2_percentile": 86.44246353322528,
+ "n_practice_tiles": 6170,
+ "percentile_step": 0.01620745542949757,
+ "square_latlon": [
+  20.0788,
+  242.0421
+ ],
+ "edge_dirs_deg": [
+  80.5,
+  170.5
+ ],
+ "half_km": 0.47,
+ "controls": {
+  "square_edge_density": 0.06555555555555556,
+  "n_candidates_with_valid_window": 8000,
+  "edge_density_band": 0.2,
+  "n_density_qualified": 3234
+ },
+ "frame_status": {
+  "ok": 325,
+  "no overlap with the grid": 26,
+  "registration failed: no match (correlation under 0.4)": 23,
+  "registration failed: shift over 25 px": 1
+ },
+ "n_frames_usable": 139,
+ "n_frames_showing": 2,
+ "n_distinct_sun_azimuths_showing": 1,
+ "n_control_spots": 198,
+ "spots_at_least_as_strong": 198,
+ "p_chance": 1.0,
+ "median_shared_frames": 99.0,
+ "control_show_rate": 0.14410582588676005,
+ "persists": false,
+ "relief_range_m": {
+  "80.5": 11.7565762113767,
+  "170.5": 9.341913712465464
+ },
+ "verdict": "not an outlier"
+}

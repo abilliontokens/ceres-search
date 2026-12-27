@@ -1,0 +1,3 @@
+id,stream,zone,lat,lon,n_items,n_frames,frames,first,tier,reason,place_independent_pairs,dossier
+glints_+19.8086_242.0312,glints,occator,19.8086,242.0312,1,1,FC21B0095308_18187182934F1E,,B,point-like in 1 raw frame(s),0,data/dossiers/main/occator/glints/glints_+19.8086_242.0312
+glints_+19.7266_242.4492,glints,occator,19.7266,242.4492,1,1,FC21B0096788_18199023646F1C,,B,point-like in 1 raw frame(s),0,data/dossiers/main/occator/glints/glints_+19.7266_242.4492

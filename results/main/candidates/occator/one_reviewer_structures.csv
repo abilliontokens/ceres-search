@@ -1,0 +1,14 @@
+blind_id,tile_id,kind,pick,n_art,n_cand,classes,notes
+6VVMH3,+19.750_237.754,real,all,0,1,"fracture, graben or ridge | unclear",troughs and ridges cutting rough ground | rough mottled streaky ground hard to classify
+7KGHZ9,+19.250_239.754,real,all,1,1,artificial-looking | image artifact,"both: short straight bright bar with dark sides, upper left of centre | right picture overexposed/saturated; mottled dark ground"
+8Z222S,+22.250_239.254,real,all,1,1,artificial-looking | crater,"both: even black patch with a clean edge and no rim, below and left of centre | single dark pit left of centre"
+BF3V2F,+20.250_242.754,real,all,0,1,"fracture, graben or ridge | unclear",cracks and ridges in dim light | bright forked patch at top over dark mottled ground
+DFLPAJ,+16.750_241.754,real,all,1,1,artificial-looking | crater chain or pits,both: straight-edged L-shaped outline with corner lower centre-left | many small pits and craters
+EERUA6,+15.750_238.254,real,all,0,1,shadow effect | unclear,shadowed slope lower left | rough pitted slope with dark patches difficult to classify
+ETH5MK,+20.250_239.754,real,all,1,1,artificial-looking | shadow effect,both: even-grey straight-edged triangular patch lower centre-left; may be shadow | mostly shadowed slope with bright patches at bottom
+LL322L,+19.750_240.254,real,all,0,1,bright deposit | unclear,ragged bright patches on dark ground | both: dark shadowed rough ground hard to interpret
+N6NPFW,+19.750_241.754,real,all,0,2,unclear | unclear,dark rough terrain hard to read | dark mottled pitted ground hard to tell
+Q9VJ2X,+21.250_242.254,real,all,1,1,"fracture, graben or ridge | artificial-looking",thin groove running diagonally | both: faint straight line crossing tile diagonally
+Z6MJSD,+17.250_238.754,real,all,1,1,"artificial-looking | fracture, graben or ridge","both: short straight-sided vertical grey bar left of centre, below a short dark trough; may be natural relief | thin cracks crossing tile horizontally"
+ZKBN8G,+20.250_235.754,real,all,1,1,"fracture, graben or ridge | artificial-looking",troughs and a line of pits | both: straight dark line of near-constant width upper right
+ZQ6XDV,+18.750_237.254,real,all,0,1,"fracture, graben or ridge | unclear",dense network of ridges and troughs | tangled rough ridges and grooves throughout

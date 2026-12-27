@@ -1,0 +1,137 @@
+{
+ "change": {
+  "candidates": 2901,
+  "tiers": {
+   "A": 1,
+   "B": 2752,
+   "C": 148
+  },
+  "pass_1_3_items": 8,
+  "pass_1_3_places": 8,
+  "place_merge_km": 1.0,
+  "searched_km2": 12373.4,
+  "exposure_km2": 113649.9,
+  "haulani_pass_1_3_items": 6,
+  "haulani_pass_1_3_places": 6,
+  "observed": 8,
+  "background_count": 6,
+  "expected_by_area": 3.39,
+  "expected_by_exposure": 7.27,
+  "expected_background": 7.27,
+  "expected_from": "the larger of area and exposure",
+  "poisson_p_at_least": 0.4419892659817951,
+  "poisson_p_note": "",
+  "places_1_3": [
+   {
+    "place": 0,
+    "lat": -3.4564,
+    "lon": 309.1055,
+    "items": 1
+   },
+   {
+    "place": 1,
+    "lat": -9.268,
+    "lon": 312.6102,
+    "items": 1
+   },
+   {
+    "place": 2,
+    "lat": -7.5508,
+    "lon": 312.2471,
+    "items": 1
+   },
+   {
+    "place": 3,
+    "lat": -10.5859,
+    "lon": 308.0918,
+    "items": 1
+   },
+   {
+    "place": 4,
+    "lat": -5.9963,
+    "lon": 308.7906,
+    "items": 1
+   },
+   {
+    "place": 5,
+    "lat": -7.2598,
+    "lon": 308.291,
+    "items": 1
+   },
+   {
+    "place": 6,
+    "lat": -7.4734,
+    "lon": 309.343,
+    "items": 1
+   },
+   {
+    "place": 7,
+    "lat": -8.0439,
+    "lon": 309.29,
+    "items": 1
+   }
+  ],
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 0.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  },
+  "practice_items": {}
+ },
+ "glints": {
+  "candidates": 24,
+  "tiers": {
+   "A": 0,
+   "B": 24,
+   "C": 0
+  },
+  "pass_1_3_items": 0,
+  "pass_1_3_places": 0,
+  "place_merge_km": 1.0,
+  "searched_km2": 12950.0,
+  "exposure_km2": 462045.3,
+  "haulani_pass_1_3_items": 4,
+  "haulani_pass_1_3_places": 2,
+  "observed": 0,
+  "background_count": 2,
+  "expected_by_area": 0.98,
+  "expected_by_exposure": 1.37,
+  "expected_background": 1.37,
+  "expected_from": "the larger of area and exposure",
+  "poisson_p_at_least": 1.0,
+  "poisson_p_note": "",
+  "places_1_3": [],
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 0.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  },
+  "practice_items": {}
+ },
+ "structures": {
+  "candidates": 0,
+  "tiers": {
+   "A": 0,
+   "B": 0,
+   "C": 0
+  },
+  "lighting_limited": 0
+ },
+ "colour": {
+  "candidates": 121,
+  "tiers": {
+   "A": 0,
+   "B": 121,
+   "C": 0
+  },
+  "match": {
+   "radius_km": 0.0,
+   "radius_px": 2.0,
+   "height_km": 0.0,
+   "min_det_sep_px": 0.0
+  },
+  "practice_items": {}
+ }
+}

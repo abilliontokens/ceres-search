@@ -1,0 +1,2 @@
+id,stream,zone,lat,lon,blind_id,kind,classes,notes,seam,frames_projected,size_px,tier,reason,dossier
+structures_+16.750_235.754,structures,occator,16.75,235.75390625,CT8ZTK,real,artificial-looking | artificial-looking,both: bright box with straight sides and corners at top left | both: even-shade diamond patch with straight edges at top centre,no frame lit within 30 deg of the mosaic,0,,B,size not measured,data/dossiers/main/occator/structures/structures_+16.750_235.754
