@@ -1,0 +1,263 @@
+{
+ "input": "results/radio_vlass_measured.csv",
+ "vlass": [
+  {
+   "obs_id": "VLASS2.1.T04t34.J222404-243000",
+   "epoch": 2.1,
+   "rms_source": "committed rms",
+   "rms_mjy": 0.149,
+   "delta_au": 2.4053,
+   "band_mhz": 2072,
+   "thermal_mjy_indep": 0.26677378396963985,
+   "thermal_mjy_committed": 0.267,
+   "thermal_mjy_rel": -0.0008472510500380226,
+   "s_lim_mjy_indep": 0.8764705882352941,
+   "s_lim_mjy_committed": 0.876,
+   "s_lim_mjy_rel": 0.0005372011818425282,
+   "eirp_lim_w_indep": 20554.308019033608,
+   "eirp_lim_w_committed": 20600.0,
+   "eirp_lim_w_rel": -0.0022180573284656946,
+   "s_lim_raw_mjy_indep": 0.745,
+   "s_lim_raw_mjy_rel": 0.0,
+   "s_tx_lim_mjy_indep": 0.6096968042656543,
+   "s_tx_lim_mjy_rel": -0.000497042187451946,
+   "max_abs_rel_slim_eirp": 0.0022180573284656946,
+   "pass_10pct": true
+  },
+  {
+   "obs_id": "VLASS2.2.T15t06.J042818+163000",
+   "epoch": 2.2,
+   "rms_source": "committed rms",
+   "rms_mjy": 0.126,
+   "delta_au": 1.80307,
+   "band_mhz": 2072,
+   "thermal_mjy_indep": 0.4747407116284735,
+   "thermal_mjy_committed": 0.475,
+   "thermal_mjy_rel": -0.0005458702558452933,
+   "s_lim_mjy_indep": 0.7411764705882353,
+   "s_lim_mjy_committed": 0.741,
+   "s_lim_mjy_rel": 0.00023815194093845804,
+   "eirp_lim_w_indep": 5047.404682882517,
+   "eirp_lim_w_committed": 5050.0,
+   "eirp_lim_w_rel": -0.0005139241816798368,
+   "s_lim_raw_mjy_indep": 0.63,
+   "s_lim_raw_mjy_rel": 0.0,
+   "s_tx_lim_mjy_indep": 0.26643575895976185,
+   "s_tx_lim_mjy_rel": 0.0016381915780521172,
+   "max_abs_rel_slim_eirp": 0.0005139241816798368,
+   "pass_10pct": true
+  },
+  {
+   "obs_id": "VLASS4.1.T08t02.J005009-103000",
+   "epoch": 4.1,
+   "rms_source": "committed rms",
+   "rms_mjy": 0.153,
+   "delta_au": 1.96572,
+   "band_mhz": 2072,
+   "thermal_mjy_indep": 0.39942784642367885,
+   "thermal_mjy_committed": 0.399,
+   "thermal_mjy_rel": 0.0010722968012000234,
+   "s_lim_mjy_indep": 0.9,
+   "s_lim_mjy_committed": 0.9,
+   "s_lim_mjy_rel": 0.0,
+   "eirp_lim_w_indep": 11270.947800221182,
+   "eirp_lim_w_committed": 11300.0,
+   "eirp_lim_w_rel": -0.0025709911308688937,
+   "s_lim_raw_mjy_indep": 0.765,
+   "s_lim_raw_mjy_rel": 0.0,
+   "s_tx_lim_mjy_indep": 0.5005721535763212,
+   "s_tx_lim_mjy_rel": -0.000853984877602354,
+   "max_abs_rel_slim_eirp": 0.0025709911308688937,
+   "pass_10pct": true
+  },
+  {
+   "obs_id": "VLASS4.1.T09t01.J003013-073000",
+   "epoch": 4.1,
+   "rms_source": "committed rms",
+   "rms_mjy": 0.169,
+   "delta_au": 2.53839,
+   "band_mhz": 2072,
+   "thermal_mjy_indep": 0.23953278011873347,
+   "thermal_mjy_committed": 0.24,
+   "thermal_mjy_rel": -0.0019467495052771788,
+   "s_lim_mjy_indep": 0.9941176470588237,
+   "s_lim_mjy_committed": 0.994,
+   "s_lim_mjy_rel": 0.00011835720203579037,
+   "eirp_lim_w_indep": 28331.869115500453,
+   "eirp_lim_w_committed": 28300.0,
+   "eirp_lim_w_rel": 0.001126117155493045,
+   "s_lim_raw_mjy_indep": 0.8450000000000001,
+   "s_lim_raw_mjy_rel": 2.220446049250313e-16,
+   "s_tx_lim_mjy_indep": 0.7545848669400902,
+   "s_tx_lim_mjy_rel": -0.0005498451124633652,
+   "max_abs_rel_slim_eirp": 0.001126117155493045,
+   "pass_10pct": true
+  },
+  {
+   "obs_id": "VLASS2.1.T04t34.J222404-243000",
+   "epoch": 2.1,
+   "rms_source": "re-measured rms (CADC cutout)",
+   "rms_mjy": 0.14904296797976713,
+   "delta_au": 2.4053,
+   "band_mhz": 2072,
+   "thermal_mjy_indep": 0.26677378396963985,
+   "thermal_mjy_committed": 0.267,
+   "thermal_mjy_rel": -0.0008472510500380226,
+   "s_lim_mjy_indep": 0.8767233410574538,
+   "s_lim_mjy_committed": 0.876,
+   "s_lim_mjy_rel": 0.0008257318007462988,
+   "eirp_lim_w_indep": 20562.828908962838,
+   "eirp_lim_w_committed": 20600.0,
+   "eirp_lim_w_rel": -0.0018044218950078461,
+   "s_lim_raw_mjy_indep": 0.7452148398988356,
+   "s_lim_raw_mjy_rel": 0.00028837570313511307,
+   "s_tx_lim_mjy_indep": 0.609949557087814,
+   "s_tx_lim_mjy_rel": -8.269329866561481e-05,
+   "max_abs_rel_slim_eirp": 0.0018044218950078461,
+   "pass_10pct": true
+  },
+  {
+   "obs_id": "VLASS2.2.T15t06.J042818+163000",
+   "epoch": 2.2,
+   "rms_source": "re-measured rms (CADC cutout)",
+   "rms_mjy": 0.12555322802116392,
+   "delta_au": 1.80307,
+   "band_mhz": 2072,
+   "thermal_mjy_indep": 0.4747407116284735,
+   "thermal_mjy_committed": 0.475,
+   "thermal_mjy_rel": -0.0005458702558452933,
+   "s_lim_mjy_indep": 0.7385484001244937,
+   "s_lim_mjy_committed": 0.741,
+   "s_lim_mjy_rel": -0.00330850185628373,
+   "eirp_lim_w_indep": 4997.618065585257,
+   "eirp_lim_w_committed": 5050.0,
+   "eirp_lim_w_rel": -0.010372660280147161,
+   "s_lim_raw_mjy_indep": 0.6277661401058197,
+   "s_lim_raw_mjy_rel": -0.0035458093558418113,
+   "s_tx_lim_mjy_indep": 0.26380768849602027,
+   "s_tx_lim_mjy_rel": -0.00824177257135239,
+   "max_abs_rel_slim_eirp": 0.010372660280147161,
+   "pass_10pct": true
+  },
+  {
+   "obs_id": "VLASS4.1.T08t02.J005009-103000",
+   "epoch": 4.1,
+   "rms_source": "re-measured rms (CADC cutout)",
+   "rms_mjy": 0.15308700338004538,
+   "delta_au": 1.96572,
+   "band_mhz": 2072,
+   "thermal_mjy_indep": 0.39942784642367885,
+   "thermal_mjy_committed": 0.399,
+   "thermal_mjy_rel": 0.0010722968012000234,
+   "s_lim_mjy_indep": 0.9005117845885022,
+   "s_lim_mjy_committed": 0.9,
+   "s_lim_mjy_rel": 0.0005686495427801308,
+   "eirp_lim_w_indep": 11282.471208666404,
+   "eirp_lim_w_committed": 11300.0,
+   "eirp_lim_w_rel": -0.0015512204719996259,
+   "s_lim_raw_mjy_indep": 0.7654350169002269,
+   "s_lim_raw_mjy_rel": 0.0005686495427801308,
+   "s_tx_lim_mjy_indep": 0.5010839381648233,
+   "s_tx_lim_mjy_rel": 0.00016754124715245844,
+   "max_abs_rel_slim_eirp": 0.0015512204719996259,
+   "pass_10pct": true
+  },
+  {
+   "obs_id": "VLASS4.1.T09t01.J003013-073000",
+   "epoch": 4.1,
+   "rms_source": "re-measured rms (CADC cutout)",
+   "rms_mjy": 0.1690854157822656,
+   "delta_au": 2.53839,
+   "band_mhz": 2072,
+   "thermal_mjy_indep": 0.23953278011873347,
+   "thermal_mjy_committed": 0.24,
+   "thermal_mjy_rel": -0.0019467495052771788,
+   "s_lim_mjy_indep": 0.9946200928368566,
+   "s_lim_mjy_committed": 0.994,
+   "s_lim_mjy_rel": 0.0006238358519683462,
+   "eirp_lim_w_indep": 28350.73409496736,
+   "eirp_lim_w_committed": 28300.0,
+   "eirp_lim_w_rel": 0.0017927242037936164,
+   "s_lim_raw_mjy_indep": 0.8454270789113281,
+   "s_lim_raw_mjy_rel": 0.0005054188299740137,
+   "s_tx_lim_mjy_indep": 0.7550873127181231,
+   "s_tx_lim_mjy_rel": 0.0001156459842690527,
+   "max_abs_rel_slim_eirp": 0.0017927242037936164,
+   "pass_10pct": true
+  }
+ ],
+ "vlass_delta_au_max_rel_vs_snapshots_csv": 0.0,
+ "vlass_max_abs_rel_slim_eirp": 0.010372660280147161,
+ "vlass_pass_10pct": true,
+ "catalogue": [
+  {
+   "sbid": 51199,
+   "k90_indep": 6,
+   "k90_committed": 6,
+   "s90_mjy_indep": 1.4040000000000001,
+   "s90_mjy_committed": 1.404,
+   "s90_rel": 2.220446049250313e-16,
+   "thermal_mjy_indep": 0.020169305929836283,
+   "thermal_mjy_committed": 0.02,
+   "thermal_rel": 0.008465296491814156,
+   "eirp_lim_w_indep": 7506.2158205268,
+   "eirp_lim_w_committed": 7510.0,
+   "eirp_rel": -0.0005038854158722073,
+   "band_mhz": 288.0,
+   "detected_committed": false,
+   "pass_10pct": true
+  }
+ ],
+ "catalogue_not_used": [
+  {
+   "sbid": 10469,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  },
+  {
+   "sbid": 21383,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  },
+  {
+   "sbid": 35404,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  },
+  {
+   "sbid": 35463,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  },
+  {
+   "sbid": 38875,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  },
+  {
+   "sbid": 40280,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  },
+  {
+   "sbid": 67309,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  },
+  {
+   "sbid": 68363,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  },
+  {
+   "sbid": 74563,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  },
+  {
+   "sbid": 81743,
+   "catalogue_status": "no anonymous single-observation catalogue"
+  }
+ ],
+ "racsmid": [
+  {
+   "sbid": 21383,
+   "status": "used",
+   "noise_mjy": 0.162,
+   "five_sigma_mjy": 0.81,
+   "peak_mjy": NaN,
+   "component_on_track": false
+  }
+ ]
+}

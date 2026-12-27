@@ -21,7 +21,11 @@ Run on the server from the repo root (`nice -n 15`, one thread):
 ```
 
 After the tag `prereg-freeze-v1`: `c2.py run --open-main`, `d2.py region --open-main`,
-`radio_limits.py limits --rms-csv FILE --open-main`. Each refuses to run before the tag exists.
+`radio_limits.py vlass-rms --open-main` (re-measures the 4 Ceres VLASS rows from CADC) and
+`radio_limits.py limits --rms-csv results/radio_vlass_measured.csv --open-main
+--remeasured independent/results/radio_vlass_rms_ceres.csv`. Each refuses to run before the tag exists.
+`limits` reads the main run's `radio_vlass_measured.csv` as it is (Ceres rows: `rms_mjy`, `delta_au`,
+`band_mhz`); no derived rms file is needed.
 
 ## Results before the freeze (practice and control data only)
 
@@ -117,3 +121,81 @@ Run `c2.py run --open-main` (S_B, p, 50 random controls, DLR check), `d2.py regi
 (784 Ahuna-box tiles) and, once rms at Ceres exists, `radio_limits.py limits`. Compare with the
 committed main outputs: C2 p within ±0.02 and the same verdict, S_lim within 10%, D2 top-50
 overlap ≥ 80%.
+
+## Results after the freeze
+
+Inputs as found in the server checkout on 2026-12-27, written by the Phase 5 radio steps before they
+were committed. The committed `results/radio_vlass_measured.csv`, last changed in `69a20ae`, holds
+control rows only; the Phase 5 file adds the Ceres rows. `results/radio_ceres_catalogue.csv` and
+`results/radio_racsmid_all.csv` were not yet committed. If any of them changes before it is
+committed, rerun `limits`.
+Outputs (in `independent/results/`): `radio_limits_main.json` / `.csv`, `radio_vlass_rms_ceres.json`
+/ `.csv`, `d2_ahuna.json` / `.csv`.
+
+### Radio, VLASS, 4 Ceres snapshots
+
+Formulas from 6.11 only: thermal = 2kT_bΩ/λ² (180 K, 470 km, 3000 MHz); S_lim = 5 × rms / 0.85;
+EIRP_lim = 4π d² × max(S_lim − thermal, 0) × B, with d and B (2072 MHz) from the committed row. The
+committed values are rounded (S_lim to 0.001 mJy, EIRP to 3 figures), so differences below 0.3% are
+rounding. "Indep. rms" uses the rms re-measured here from the CADC Quick Look cutout (0.11°,
+1.4826 × MAD, 2 to 6′ from the track), the same way `vlass-rms` does for the controls.
+
+| Snapshot | rms committed / re-measured (mJy) | S_lim indep. (committed rms / indep. rms) | S_lim committed | EIRP indep. (committed rms / indep. rms) | EIRP committed | Largest difference | 10% |
+|---|---|---|---|---|---|---|---|
+| V1 VLASS2.1.T04t34.J222404-243000 | 0.149 / 0.1490 | 0.8765 / 0.8767 mJy | 0.876 | 2.055 / 2.056 × 10⁴ W | 2.06 × 10⁴ | −0.22% | pass |
+| V2 VLASS2.2.T15t06.J042818+163000 | 0.126 / 0.1256 | 0.7412 / 0.7385 mJy | 0.741 | 5,047 / 4,998 W | 5,050 | −1.04% (EIRP, indep. rms) | pass |
+| V3 VLASS4.1.T08t02.J005009-103000 | 0.153 / 0.1531 | 0.9000 / 0.9005 mJy | 0.900 | 1.127 / 1.128 × 10⁴ W | 1.13 × 10⁴ | −0.26% | pass |
+| V4 VLASS4.1.T09t01.J003013-073000 | 0.169 / 0.1691 | 0.9941 / 0.9946 mJy | 0.994 | 2.833 / 2.835 × 10⁴ W | 2.83 × 10⁴ | +0.18% | pass |
+
+- Thermal flux: within 0.2% of the committed `thermal_mjy` in all 4 (0.240 to 0.475 mJy).
+- Re-measured rms: within 0.35% of the committed rms (largest V2, −0.35%); peaks within 0.13%;
+  all 4 below 3σ (2.3 to 2.4σ), as committed. The cutout headers give a FREQ step of 2071.6 to
+  2072.0 MHz, matching the committed B of 2072 MHz.
+- `delta_au` in the measured file equals that in `radio_vlass_snapshots.csv` (both come from
+  the same Horizons query; distances were not re-queried here).
+
+### Radio, other routes
+
+- **ASKAP image route: not checked.** It has no rms at Ceres, because no CASDA login exists and no
+  ASKAP image was ever measured, so there is no S_lim or EIRP to recompute or compare.
+- **Catalogue route** (VAST DR1, SB51199, the only `used` row; the other 10 snapshots have no
+  anonymous single-observation catalogue): k90 recomputed from the committed completeness bins in
+  `results/radio_catalogue_completeness.json` by the 6.11 rule = 6 (committed 6); S90 = 6 × 0.234
+  = 1.404 mJy (committed 1.404); thermal 0.0202 mJy at 887.5 MHz (committed 0.02); EIRP over
+  288 MHz 7,506 W (committed 7,510, −0.05%). Pass. The completeness bins themselves (from the
+  CASDA component tables) were not re-derived.
+- **RACS-mid1** (SB21383): 6.11 defines no limit for this route ("may give a detection but no
+  limit"). The committed row has no component on the track (no detection); noise 0.162 mJy. There
+  is no number to recompute.
+
+### D2, Ahuna box (784 tiles, `d2.py region --open-main`)
+
+- **No committed comparison exists.** The detectors were dropped (12, item 1) and the main run
+  scored no Ahuna-box tiles with D2 (`data/scores/` has only practice and Haulani), so the
+  planned top-50 overlap (≥ 80%) cannot be computed.
+- Independent result: 521 of 784 tiles have D2 = 0 (no right-angle or parallel pair); max 1.315
+  (`-09.750_316.254`), then 0.714, 0.674, 0.557. Top 50 by raw D2 in `results/d2_ahuna.json`.
+- **A9, z-score undefined on the box.** Both latitude bands (−2 and −1, 392 tiles each) have
+  median 0 and MAD 0, so the 6.3 z = (D2 − median) / (1.4826 × MAD) divides by zero; the code
+  here sets z = 0 for every tile. Any ranking of box tiles by z needs a pinned rule (for example
+  rank by raw D2, or z against the practice bands).
+- **D2 numbers the main run did commit** (global tiles in `results/claims/c2.json`, `c3.json`),
+  scored here, z against this folder's own practice scores:
+
+| Tile | D2 indep. / committed | z indep. / committed | percentile indep. / committed |
+|---|---|---|---|
+| C2 Ahuna `-10.104_316.179` | 0.2956 / 0.2956 | 1.527 / 1.527 | 89.30 / 89.01 |
+| C2 Crater B `-08.465_315.276` | 0.1521 / 0.1521 | 0.002 / 0.002 | 50.65 / 50.39 |
+| C3 Occator square `+19.934_242.129` | 0.2526 / 0.2526 | 1.318 / 1.328 | 86.42 / 86.44 |
+
+  D2 is identical for all three; the percentile differences (≤ 0.3 points) are probably from the
+  50 practice tiles that differ by one pair (A4), which shift the practice z distribution (not
+  traced tile by tile). No verdict changes (C3 needs ≥ 99.9).
+
+### Not checked
+
+- ASKAP image S_lim and EIRP (no rms; no CASDA login).
+- Catalogue completeness bins and RACS-mid component noise (need the CASDA / CSIRO tables; taken
+  as committed).
+- Ceres distances (taken from the committed Horizons columns).
+- D2 top-50 overlap on the Ahuna box (no committed D2 for the box).

@@ -208,15 +208,53 @@ def _require_freeze():
         raise SystemExit("prereg-freeze-v1 does not exist: the Ahuna box stays closed")
 
 
+def _practice_band_z(tile: pd.Series, prac: pd.DataFrame) -> float:
+    """z of one tile in its 10-degree band of the practice tiles (band_z rule, practice as reference)."""
+    band = np.floor(prac.lat_c / 10.0)
+    part = prac.d2[band == math.floor(tile.lat_c / 10.0)]
+    if len(part) < 20:
+        part = prac.d2
+    med = part.median()
+    mad = 1.4826 * np.median(np.abs(part - med))
+    return float((tile.d2 - med) / mad) if mad > 0 else 0.0
+
+
 def cmd_region(a):
     if not a.open_main:
         raise SystemExit("needs --open-main")
     _require_freeze()
-    tab = T.load_table("ahuna")
-    mine = _score_rows(tab, T.Maps())
+    mine = _score_rows(T.load_table("ahuna"), T.Maps())
     OUT.mkdir(parents=True, exist_ok=True)
     mine.to_csv(OUT / "d2_ahuna.csv", index=False)
-    print(mine.nlargest(50, "d2_z")[["tile_id", "d2", "d2_z", "n_segments"]].to_string())
+    band = np.floor(mine.lat_c / 10.0)
+    bands = {str(int(b)): {"n": int(len(p)), "median": float(p.median()),
+                           "mad_x1.4826": float(1.4826 * np.median(np.abs(p - p.median())))}
+             for b, p in mine.d2.groupby(band)}
+    top = mine.nlargest(50, "d2")
+    res = {"n_tiles": len(mine), "n_d2_zero": int((mine.d2 == 0).sum()), "d2_max": float(mine.d2.max()),
+           "z_bands": bands, "z_all_zero": bool((mine.d2_z == 0).all()),
+           "top50_by_raw_d2": top[["tile_id", "lat_c", "d2", "n_segments", "n_right", "n_parallel"]].to_dict("records")}
+
+    # The D2 numbers the main run did commit: the global tiles of C2 (Ahuna, Crater B) and C3.
+    prac = pd.read_csv(OUT / "d2_practice.csv")
+    c2 = json.loads((ROOT / "results" / "claims" / "c2.json").read_text())["d2_tiles"]
+    c3 = json.loads((ROOT / "results" / "claims" / "c3.json").read_text())
+    ref = {"C2 ahuna": c2["ahuna"], "C2 crater_B": c2["crater_B"], "C3 occator_square": c3}
+    glob = T.load_table("global").set_index("tile_id").loc[[v["tile_id"] for v in ref.values()]].reset_index()
+    scored = _score_rows(glob, T.Maps()).set_index("tile_id")
+    claims = []
+    for name, v in ref.items():
+        t = scored.loc[v["tile_id"]]
+        z = _practice_band_z(t, prac)
+        claims.append({"tile": name, "tile_id": v["tile_id"], "d2_indep": float(t.d2), "d2_committed": v["d2"],
+                       "d2_z_indep": z, "d2_z_committed": v["d2_z"],
+                       "percentile_lt_indep": float(100 * (prac.d2_z < z).mean()),
+                       "percentile_le_indep": float(100 * (prac.d2_z <= z).mean()),
+                       "percentile_committed": v["d2_percentile"]})
+    res["claims_tiles"] = claims
+    (OUT / "d2_ahuna.json").write_text(json.dumps(res, indent=1))
+    print(json.dumps({k: res[k] for k in ("n_tiles", "n_d2_zero", "d2_max", "z_bands", "z_all_zero", "claims_tiles")}, indent=1))
+    print(top[["tile_id", "d2", "n_segments"]].head(10).to_string())
 
 
 def main():

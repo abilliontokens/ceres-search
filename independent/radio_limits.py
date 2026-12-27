@@ -16,7 +16,10 @@ Commands (server, repo root):
   .venv/bin/python independent/radio_limits.py selftest      # plan test values
   .venv/bin/python independent/radio_limits.py check         # committed CSV rows and prereg numbers
   .venv/bin/python independent/radio_limits.py vlass-rms     # re-measure VLASS control rms from CADC cutouts
-  .venv/bin/python independent/radio_limits.py limits --rms-csv FILE --open-main   # after the freeze
+  # after the freeze:
+  .venv/bin/python independent/radio_limits.py vlass-rms --open-main   # re-measure the Ceres rows
+  .venv/bin/python independent/radio_limits.py limits --rms-csv results/radio_vlass_measured.csv --open-main \
+      [--remeasured independent/results/radio_vlass_rms_ceres.csv]
 """
 from __future__ import annotations
 
@@ -186,14 +189,26 @@ def vlass_cutout(uri: str, ra: float, dec: float, r_deg=0.11):
         return img, wcs, dict(hdu.header)
 
 
-def cmd_vlass_rms(_):
-    """Re-measure rms at every committed VLASS control row (no Ceres rows exist before the freeze)."""
+def _freq_width_mhz(hdr: dict) -> float:
+    """|CDELT| of the FREQ axis (axis 3 or 4) in MHz, NaN if the cutout header has none."""
+    for i in (3, 4):
+        if str(hdr.get(f"CTYPE{i}", "")).strip().upper() == "FREQ":
+            return abs(float(hdr[f"CDELT{i}"])) / 1e6
+    return float("nan")
+
+
+def cmd_vlass_rms(a):
+    """Re-measure rms (and peak) at the committed VLASS rows: controls by default; with --open-main
+    (after the freeze) the Ceres rows only."""
     meas = pd.read_csv(ROOT / "results" / "radio_vlass_measured.csv")
     snaps = pd.read_csv(ROOT / "results" / "radio_vlass_snapshots.csv").set_index("obs_id")
+    if a.open_main:
+        _require_freeze()
+        meas, tag = meas[meas.target == "Ceres"], "_ceres"
+    else:
+        meas, tag = meas[meas.target != "Ceres"], ""
     rows = []
     for r in meas.itertuples():
-        if r.target == "Ceres":
-            raise SystemExit("Ceres row present: run only after the freeze, with limits --open-main")
         s = snaps.loc[r.obs_id]
         uri = vlass_image_uri(r.obs_id)
         img, wcs, hdr = vlass_cutout(uri, s.ra, s.dec)
@@ -208,15 +223,16 @@ def cmd_vlass_rms(_):
                      "rel": rms / r.rms_mjy - 1, "n_annulus_px": n,
                      "s_lim_indep_mjy": float(s_lim_mjy(rms, True)), "s_lim_committed_mjy": float(s_lim_mjy(r.rms_mjy, True)),
                      "peak_indep_mjy": peak, "peak_committed_mjy": r.peak_mjy, "peak_rel": peak / r.peak_mjy - 1,
-                     "snr_indep": peak / rms, "snr_committed": r.snr, "bmaj_arcsec": bmaj})
+                     "snr_indep": peak / rms, "snr_committed": r.snr, "bmaj_arcsec": bmaj,
+                     "band_header_mhz": _freq_width_mhz(hdr), "band_committed_mhz": r.band_mhz})
         print(rows[-1], flush=True)
     df = pd.DataFrame(rows)
     OUT.mkdir(parents=True, exist_ok=True)
-    df.to_csv(OUT / "radio_vlass_rms.csv", index=False)
+    df.to_csv(OUT / f"radio_vlass_rms{tag}.csv", index=False)
     summary = {"n": len(df), "max_abs_rel": float(df.rel.abs().max()), "median_rel": float(df.rel.median()),
                "peak_max_abs_rel": float(df.peak_rel.abs().max()),
                "pass_10pct": bool(df.rel.abs().max() <= 0.10)}
-    (OUT / "radio_vlass_rms.json").write_text(json.dumps(summary, indent=1))
+    (OUT / f"radio_vlass_rms{tag}.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps(summary, indent=1))
 
 
@@ -228,27 +244,83 @@ def _require_freeze():
         raise SystemExit("prereg-freeze-v1 does not exist: main-sample radio limits stay closed")
 
 
-def cmd_limits(a):
-    """After the freeze: S_lim and EIRP from a CSV of measured rms at Ceres.
+def _vlass_rows(m: pd.DataFrame, rms: pd.Series, source: str) -> list[dict]:
+    """Independent thermal, S_lim, EIRP for VLASS Ceres rows, against the committed columns."""
+    lim = limits(rms, m.delta_au, VLASS_F_MHZ, m.band_mhz, vlass=True)
+    out = []
+    for i, r in enumerate(m.itertuples()):
+        row = {"obs_id": r.obs_id, "epoch": r.epoch, "rms_source": source, "rms_mjy": float(rms.iloc[i]),
+               "delta_au": r.delta_au, "band_mhz": r.band_mhz}
+        for k in ("thermal_mjy", "s_lim_mjy", "eirp_lim_w"):
+            row[k + "_indep"] = float(lim[k][i])
+            row[k + "_committed"] = float(getattr(r, k))
+            row[k + "_rel"] = rel(row[k + "_indep"], row[k + "_committed"])
+        row["s_lim_raw_mjy_indep"] = float(5.0 * rms.iloc[i])
+        row["s_lim_raw_mjy_rel"] = rel(row["s_lim_raw_mjy_indep"], r.s_lim_raw_mjy)
+        row["s_tx_lim_mjy_indep"] = float(max(lim["s_lim_mjy"][i] - lim["thermal_mjy"][i], 0.0))
+        row["s_tx_lim_mjy_rel"] = rel(row["s_tx_lim_mjy_indep"], r.s_tx_lim_mjy)
+        row["max_abs_rel_slim_eirp"] = max(abs(row["s_lim_mjy_rel"]), abs(row["eirp_lim_w_rel"]))
+        row["pass_10pct"] = bool(row["max_abs_rel_slim_eirp"] <= 0.10)
+        out.append(row)
+    return out
 
-    The CSV needs columns route (askap or vlass), id, rms_mjy, delta_au, freq_mhz, band_mhz."""
+
+def _catalogue_rows() -> tuple[list[dict], list[dict]]:
+    """Catalogue route (6.11): k90 = lowest flux/rms bin edge from which every bin with >= 10 sources
+    is >= 90% complete; limit = k90 x local rms; thermal subtracted; EIRP over the snapshot bandwidth."""
+    cat = pd.read_csv(ROOT / "results" / "radio_ceres_catalogue.csv")
+    comp = json.loads((ROOT / "results" / "radio_catalogue_completeness.json").read_text())
+    snaps = pd.read_csv(ROOT / "results" / "radio_snapshots.csv").set_index("sbid")
+    out = []
+    for r in cat[cat.catalogue_status == "used"].itertuples():
+        bins = comp[str(r.sbid)]["bins"]
+        k90 = next(b["from"] for i, b in enumerate(bins)
+                   if all(x["found"] / x["n"] >= 0.9 for x in bins[i:] if x["n"] >= 10))
+        b_mhz = float(snaps.loc[r.sbid, "bandwidth_mhz"])
+        s90 = k90 * r.catalogue_rms_mjy
+        th = float(thermal_mjy(r.delta_au, r.freq_mhz))
+        e = float(eirp_w(r.delta_au, max(s90 - th, 0.0), b_mhz))
+        out.append({"sbid": int(r.sbid), "k90_indep": k90, "k90_committed": comp[str(r.sbid)]["k90"],
+                    "s90_mjy_indep": s90, "s90_mjy_committed": r.catalogue_s90_mjy, "s90_rel": rel(s90, r.catalogue_s90_mjy),
+                    "thermal_mjy_indep": th, "thermal_mjy_committed": r.thermal_mjy, "thermal_rel": rel(th, r.thermal_mjy),
+                    "eirp_lim_w_indep": e, "eirp_lim_w_committed": r.catalogue_eirp_lim_w, "eirp_rel": rel(e, r.catalogue_eirp_lim_w),
+                    "band_mhz": b_mhz, "detected_committed": bool(r.catalogue_detected),
+                    "pass_10pct": bool(max(abs(rel(s90, r.catalogue_s90_mjy)), abs(rel(e, r.catalogue_eirp_lim_w))) <= 0.10)})
+    skipped = cat[cat.catalogue_status != "used"][["sbid", "catalogue_status"]].to_dict("records")
+    return out, skipped
+
+
+def cmd_limits(a):
+    """After the freeze: Ceres VLASS S_lim and EIRP from the committed results/radio_vlass_measured.csv,
+    read as it is (Ceres rows; rms_mjy, delta_au, band_mhz), with the formulas of preregistration 6.11
+    only; optionally also from re-measured rms (output of `vlass-rms --open-main`). Plus the catalogue
+    route row and the RACS-mid row as far as 6.11 defines a number."""
     if not a.open_main:
         raise SystemExit("needs --open-main")
     _require_freeze()
-    df = pd.read_csv(a.rms_csv)
-    vl = df.route.str.lower().eq("vlass")
-    out = []
-    for flag in (False, True):
-        part = df[vl == flag].copy()
-        if len(part):
-            lim = limits(part.rms_mjy, part.delta_au, part.freq_mhz, part.band_mhz, flag)
-            for k, v in lim.items():
-                part[k] = v
-            out.append(part)
-    res = pd.concat(out)
+    m = pd.read_csv(a.rms_csv)
+    m = m[m.target == "Ceres"].reset_index(drop=True)
+    snaps = pd.read_csv(ROOT / "results" / "radio_vlass_snapshots.csv").set_index("obs_id")
+    d_rel = (m.delta_au / snaps.loc[m.obs_id, "delta_au"].to_numpy() - 1).abs().max()
+    rows = _vlass_rows(m, m.rms_mjy, "committed rms")
+    if a.remeasured:
+        rm = pd.read_csv(a.remeasured).set_index("obs_id").loc[m.obs_id]
+        rows += _vlass_rows(m, rm.rms_indep_mjy.reset_index(drop=True), "re-measured rms (CADC cutout)")
+    cat, cat_skipped = _catalogue_rows()
+    rx = pd.read_csv(ROOT / "results" / "radio_racsmid_all.csv")
+    rx = rx[rx.target == "Ceres"]
+    res = {"input": str(a.rms_csv), "vlass": rows,
+           "vlass_delta_au_max_rel_vs_snapshots_csv": float(d_rel),
+           "vlass_max_abs_rel_slim_eirp": max(r["max_abs_rel_slim_eirp"] for r in rows),
+           "vlass_pass_10pct": all(r["pass_10pct"] for r in rows),
+           "catalogue": cat, "catalogue_not_used": cat_skipped,
+           "racsmid": [{"sbid": int(r.sbid), "status": r.status, "noise_mjy": r.noise_mjy,
+                        "five_sigma_mjy": 5 * r.noise_mjy, "peak_mjy": r.peak_mjy,
+                        "component_on_track": bool(np.isfinite(r.peak_mjy))} for r in rx.itertuples()]}
     OUT.mkdir(parents=True, exist_ok=True)
-    res.to_csv(OUT / "radio_limits_main.csv", index=False)
-    print(res.to_string())
+    pd.DataFrame(rows).to_csv(OUT / "radio_limits_main.csv", index=False)
+    (OUT / "radio_limits_main.json").write_text(json.dumps(res, indent=1, default=float))
+    print(json.dumps(res, indent=1, default=float))
 
 
 def main():
@@ -256,10 +328,12 @@ def main():
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("selftest")
     sub.add_parser("check")
-    sub.add_parser("vlass-rms")
+    q = sub.add_parser("vlass-rms")
+    q.add_argument("--open-main", action="store_true")
     q = sub.add_parser("limits")
     q.add_argument("--rms-csv", required=True)
     q.add_argument("--open-main", action="store_true")
+    q.add_argument("--remeasured", help="re-measured Ceres rms CSV (vlass-rms --open-main output)")
     a = p.parse_args()
     {"selftest": cmd_selftest, "check": cmd_check, "vlass-rms": cmd_vlass_rms, "limits": cmd_limits}[a.cmd](a)
 
