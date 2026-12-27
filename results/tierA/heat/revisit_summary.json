@@ -1,0 +1,37 @@
+{
+ "spots": 1602,
+ "spots_seen_by_another_date": 1193,
+ "pairs_other_date": 1906,
+ "similar geometry (|d inc_local| <= 5 deg and |d local time| <= 1 h)": {
+  "pairs": 160,
+  "spots": 141,
+  "repeat_spot_within_limit": 34,
+  "repeat_share": 0.2125,
+  "dT_b_median": 8.36,
+  "dT_b_over_10K_share": 0.4
+ },
+ "different geometry": {
+  "pairs": 1746,
+  "spots": 1142,
+  "repeat_spot_within_limit": 2,
+  "repeat_share": 0.0011,
+  "dT_b_median": 2.27,
+  "dT_b_over_10K_share": 0.044
+ },
+ "other cube has inc_local < 50 deg": {
+  "pairs": 1464,
+  "spots": 1004,
+  "repeat_spot_within_limit": 0,
+  "repeat_share": 0.0,
+  "dT_b_median": 1.95,
+  "dT_b_over_10K_share": 0.013
+ },
+ "other cube has inc_local >= 55 deg": {
+  "pairs": 280,
+  "spots": 224,
+  "repeat_spot_within_limit": 36,
+  "repeat_share": 0.1286,
+  "dT_b_median": 7.04,
+  "dT_b_over_10K_share": 0.364
+ }
+}

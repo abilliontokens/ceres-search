@@ -1,0 +1,139 @@
+{
+ "spots": 1602,
+ "frozen_chance_repeats_rerun": {
+  "expected": 0.84,
+  "p95": 3.0,
+  "trials": 200,
+  "offset_km": [
+   0.2,
+   1.95
+  ]
+ },
+ "offset_km": [
+  0.195,
+  1.951
+ ],
+ "trials": 200,
+ "seed": 20261226,
+ "groups": {
+  "observed": 23,
+  "expected": 0.845,
+  "p95": 3.0,
+  "max": 4,
+  "trials_at_or_above_observed": 0,
+  "poisson_p_at_least_observed": 3.579105443264225e-25
+ },
+ "cube_pairs": {
+  "observed": 21,
+  "expected": 0.785,
+  "p95": 2.0,
+  "max": 4,
+  "trials_at_or_above_observed": 0,
+  "poisson_p_at_least_observed": 5.737882690693553e-23
+ },
+ "date_pairs": {
+  "observed": 18,
+  "expected": 0.775,
+  "p95": 2.0,
+  "max": 4,
+  "trials_at_or_above_observed": 0,
+  "poisson_p_at_least_observed": 7.630597060549949e-19
+ },
+ "cube_clusters": {
+  "observed": 16,
+  "expected": 0.78,
+  "p95": 2.0,
+  "max": 4,
+  "trials_at_or_above_observed": 0,
+  "poisson_p_at_least_observed": 4.3100985609951956e-16
+ },
+ "observed_cube_pairs": [
+  [
+   "VIR_IR_1B_1_494666307_1",
+   "VIR_IR_1B_1_512211954_1"
+  ],
+  [
+   "VIR_IR_1B_1_503749066_1",
+   "VIR_IR_1B_1_511068087_1"
+  ],
+  [
+   "VIR_IR_1B_1_504184854_1",
+   "VIR_IR_1B_1_508236346_1"
+  ],
+  [
+   "VIR_IR_1B_1_504185206_1",
+   "VIR_IR_1B_1_508236698_1"
+  ],
+  [
+   "VIR_IR_1B_1_505956266_1",
+   "VIR_IR_1B_1_512981908_1"
+  ],
+  [
+   "VIR_IR_1B_1_508138328_1",
+   "VIR_IR_1B_1_587503042_1"
+  ],
+  [
+   "VIR_IR_1B_1_508295135_1",
+   "VIR_IR_1B_1_513489918_1"
+  ],
+  [
+   "VIR_IR_1B_1_509295431_1",
+   "VIR_IR_1B_1_512661493_1"
+  ],
+  [
+   "VIR_IR_1B_1_510556795_1",
+   "VIR_IR_1B_1_512190490_1"
+  ],
+  [
+   "VIR_IR_1B_1_513389802_1",
+   "VIR_IR_1B_1_517049731_1"
+  ],
+  [
+   "VIR_IR_1B_1_582016289_1",
+   "VIR_IR_1B_1_582114358_1"
+  ],
+  [
+   "VIR_IR_1B_1_582114358_1",
+   "VIR_IR_1B_1_582212664_1"
+  ],
+  [
+   "VIR_IR_1B_1_582310479_1",
+   "VIR_IR_1B_1_582996919_1"
+  ],
+  [
+   "VIR_IR_1B_1_586231009_1",
+   "VIR_IR_1B_1_586524949_1"
+  ],
+  [
+   "VIR_IR_1B_1_586328810_1",
+   "VIR_IR_1B_1_586524949_1"
+  ],
+  [
+   "VIR_IR_1B_1_588682040_1",
+   "VIR_IR_1B_1_588780159_1"
+  ],
+  [
+   "VIR_IR_1B_1_588877479_1",
+   "VIR_IR_1B_1_589074708_1"
+  ],
+  [
+   "VIR_IR_1B_1_589172734_1",
+   "VIR_IR_1B_1_589270800_1"
+  ],
+  [
+   "VIR_IR_1B_1_589173531_1",
+   "VIR_IR_1B_1_589270800_1"
+  ],
+  [
+   "VIR_IR_1B_1_589173531_1",
+   "VIR_IR_1B_1_589271597_1"
+  ],
+  [
+   "VIR_IR_1B_1_589271597_1",
+   "VIR_IR_1B_1_589369707_1"
+  ]
+ ],
+ "trials_with_any_repeat": 112,
+ "groups_per_cube_pair_in_trials_with_repeats": 1.076,
+ "groups_per_cube_pair_observed": 1.095
+}

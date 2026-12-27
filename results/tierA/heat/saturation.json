@@ -1,0 +1,30 @@
+{
+ "saturated_daytime_pixels_main": 228965,
+ "by_phase": {
+  "HAMO": 148062,
+  "LAMO": 43257,
+  "XMO6": 19456,
+  "XMO7": 18190
+ },
+ "top_samples": {
+  "249": 83096,
+  "108": 8550,
+  "139": 3915,
+  "59": 3607,
+  "191": 3426,
+  "78": 3103,
+  "15": 2207,
+  "18": 2053
+ },
+ "share_sample_249": 0.363,
+ "share_sample_108": 0.037,
+ "practice_cubes_with_sat_array": 0,
+ "practice_cubes": 111,
+ "main_flagged_px": 12286,
+ "main_flagged_px_next_to_sat": 334,
+ "main_usable_px": 21317555,
+ "main_usable_px_next_to_sat": 278018,
+ "tierA_spot_pixels_with_sat_in_3x3": 0,
+ "tierA_spot_pixels_with_sat_in_5x5": 2,
+ "tierA_spot_pixels": 48
+}
