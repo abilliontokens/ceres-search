@@ -57,4 +57,4 @@ Practice changed the plan. The computer search found only 3.8% of planted buildi
 
 So "no artificial object found" holds only with these limits attached: for the areas, sizes, powers and moments listed above, and nowhere else.
 
-*Full paper: `paper/main.pdf`. Code, rules and lab notebook: github.com/abilliontokens/ceres-search.*
+*Full paper: `paper/main.pdf`. Code, rules and lab notebook: github.com/abilliontokens/ceres-search. Review sheets and candidate dossiers: doi:10.5281/zenodo.25676753.*

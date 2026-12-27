@@ -190,7 +190,7 @@
   #v(0.1em)
   #text(size: 9pt)[Independent Researcher \ #link("mailto:james@909s.click")[james\@909s.click]]
   #v(0.1em)
-  #text(size: 9pt)[#link("https://github.com/abilliontokens/ceres-search")]
+  #text(size: 9pt)[#link("https://github.com/abilliontokens/ceres-search") \ Data archive: #link("https://doi.org/10.5281/zenodo.25676753")[doi:10.5281/zenodo.25676753]]
   #v(0.3em)
   #text(size: 9pt, fill: luma(90))[#datetime(year: 2026, month: 12, day: 27).display("[day padding:none] [month repr:long] [year]"). Pre-registered study, frozen at the tag prereg-freeze-v1. Not peer reviewed.]
 ]
@@ -1174,7 +1174,8 @@ No artificial object was found in any searched area, but that sentence means onl
 = Data and code availability
 
 - *Code, plan and pre-registration:* `github.com/abilliontokens/ceres-search`. The pre-registration is `preregistration.md`, frozen by the tag `prereg-freeze-v1` on commit `bd6b1fd`, with the dated amendments A1 to A4 in its §15. The lab notebook (`docs/lab_notebook.md`) records each decision, correction and failed gate; `docs/facts.md` holds the instrument facts with their sources, and `docs/prior_work.md` the literature check. Figures are made by `src/figures.py`, which also writes the counts it uses to `results/paper_numbers.json`. The code may be reused under the Apache License 2.0 (`LICENSE`).
-- *Results:* the `results/` tables quoted here are in the repository, under CC BY 4.0, together with the review merge notes and the per-sheet reviewer models (`results/review/`) and the independent check (`independent/`, `results/phase9/`). No separate archive was made; larger intermediate products (`data/`, dossiers) stay on the analysis server and can be regenerated from the archives below with the commands in `preregistration.md` §14.
+- *Results:* the `results/` tables quoted here are in the repository, under CC BY 4.0, together with the review merge notes and the per-sheet reviewer models (`results/review/`) and the independent check (`independent/`, `results/phase9/`).
+- *Archive on Zenodo* (doi:10.5281/zenodo.25676753, CC BY 4.0): this paper; every review sheet of the Ahuna box, the Ahuna region, the Occator crater box, practice and the dry run, with the blind keys that map sheet IDs to tiles and fakes and the reviewers' batch replies and adjudications; and the main-run candidate dossiers (frames, cutouts, spectra, checks and `verdict.txt` for every candidate, including the 24 Tier A items). Other intermediate products (`data/`) stay on the analysis server and can be regenerated with the commands in `preregistration.md` §14.
 - *Dawn data:* NASA PDS Small Bodies Node @pds_dawn: the Framing Camera, VIR and GRaND volumes named in `src/fetch.py`, including the DLR regional DTMs and mosaics @roatsch2016 @roatsch2017; the crater database of Zeilnhofer and Barlow from USGS Astrogeology @zeilnhofer2021; feature names from the Gazetteer of Planetary Nomenclature @gazetteer.
 - *Radio:* RACS and VAST component tables from CSIRO's ASKAP Science Data Archive @casda; the RACS-mid1 per-observation component table from the CSIRO Data Access Portal, collection 60982 @racsmid_td; VLASS Quick Look images from the Canadian Astronomy Data Centre @cadc; positions from JPL Horizons @horizons. The snapshot lists are `results/radio_snapshots.csv` and `results/radio_vlass_snapshots.csv`.
 - *Reproduction:* every step runs through `src/jobs.sh` on one Linux server; the command for each stream is in `preregistration.md` §14 and its module's docstring.

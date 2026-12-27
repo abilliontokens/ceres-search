@@ -1,0 +1,31 @@
+{
+ "title": "Ceres search: a pre-registered search of NASA Dawn data for technology on Ceres (paper, review sheets, blind keys and candidate dossiers)",
+ "upload_type": "dataset",
+ "access_right": "open",
+ "creators": [
+  {
+   "name": "Munson, Jimmy",
+   "affiliation": "Independent Researcher"
+  }
+ ],
+ "description": "<p>This archive goes with the paper <i>A pre-registered search of NASA Dawn data for technology on Ceres, centred on Ahuna Mons</i> (included as <code>ceres_search_paper.pdf</code>; not peer reviewed). Code, the pre-registration (frozen at the tag <code>prereg-freeze-v1</code>), the lab notebook and every result table are at https://github.com/abilliontokens/ceres-search.</p><p><b>What was done.</b> Planted fakes measured how large or bright an artificial object on Ceres would have to be for the Dawn data to show it. The automatic detectors found only 3.8% of planted 420 m blocks, so instead two AI reviewers on two different models (css/claude-opus-5-5 and muse-code/muse-ember-1.1) read every tile of three areas: the Ahuna box (784 tiles at 32 m per pixel), the ground within 300 km of Ahuna (3,262 tiles) and the Occator crater box (400 tiles). A tile counted only if both called it artificial-looking. These are AI models, not people.</p><p><b>Main results.</b> In the Ahuna box no tile was flagged by both reviewers; the 95% upper limit is 4.05 blocks of 512 m or longer and 6.08 of 256 m or longer at 30% contrast. Ahuna Mons is \"inconclusive\" as a pyramid, and ten other Ceres domes score the same way; the 19 km crater beside it is not an unusual match (233 of 401 control craters match as well, p = 0.582); the Occator \"square\" is not a geometric outlier. No lamp, heat, gamma-ray or radio source was found within the limits in the paper. 24 items passed a strongest-level automatic test (23 places warm on two dates and one change near Ahuna); post-hoc AI reviews explained 11 and probably explained the other 13 by lighting and viewing geometry. One Occator tile stays a candidate (Tier B) that no check could settle. \"No artificial object found\" holds only for the areas, sizes, powers and moments in the paper.</p><p><b>Files.</b></p><ul><li><code>ceres_search_paper.pdf</code>: the paper.</li><li><code>ceres_search_review.tar</code>: every review sheet (Ahuna box, Ahuna region, Occator, practice rounds, dry run), the blind keys that map sheet IDs to tiles and planted fakes, the merged labels, and the main-review batch replies and adjudications (agent session transcripts are not included).</li><li><code>ceres_search_dossiers.tar</code>: the main-run candidate dossiers (covering frames, cutouts, spectra, checks and <code>verdict.txt</code>), including the 24 Tier A items.</li><li><code>SHA256SUMS</code>.</li></ul><p><b>Credits and licence.</b> The images in the sheets and dossiers are derived from Dawn Framing Camera and VIR data and the DLR mosaics and terrain models in the NASA Planetary Data System (Dawn mission: NASA/JPL-Caltech/UCLA/MPS/DLR/IDA). The CC BY 4.0 licence covers this work's own products, not the underlying mission data. The code in the GitHub repository is under the Apache License 2.0.</p>",
+ "keywords": [
+  "Ceres",
+  "Dawn",
+  "Ahuna Mons",
+  "Occator",
+  "technosignatures",
+  "pre-registration",
+  "upper limits"
+ ],
+ "related_identifiers": [
+  {
+   "identifier": "https://github.com/abilliontokens/ceres-search",
+   "relation": "isSupplementTo",
+   "scheme": "url"
+  }
+ ],
+ "license": "cc-by-4.0",
+ "version": "1",
+ "publication_date": "2026-12-27"
+}

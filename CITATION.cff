@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+title: "A pre-registered search of NASA Dawn data for technology on Ceres, centred on Ahuna Mons"
+message: "Not peer reviewed. If you use the code, tables or archive, please cite this repository or the Zenodo record."
+type: software
+authors:
+  - family-names: Munson
+    given-names: Jimmy
+    affiliation: Independent Researcher
+    email: james@909s.click
+    alias: abilliontokens
+license: Apache-2.0
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25676752
+    description: Data archive on Zenodo, all versions
+version: "1"
+repository-code: "https://github.com/abilliontokens/ceres-search"
+date-released: "2026-12-27"
+keywords: [Ceres, Dawn, Ahuna Mons, Occator, technosignatures, pre-registration, upper limits]
