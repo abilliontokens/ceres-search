@@ -1,6 +1,6 @@
 # Is there anything built on Ceres? What NASA's Dawn data can and cannot show
 
-*Plain-language summary of `paper/main.pdf`, 27 December 2026. The comparison of Ahuna Mons with ten other domes on Ceres is still running; it does not change the result for Ahuna itself.*
+*Plain-language summary of `paper/main.pdf`, 27 December 2026.*
 
 <!--
 Sources of every number below (same as paper/main.typ):
@@ -36,8 +36,8 @@ Practice changed the plan. The computer search found only 3.8% of planted buildi
 
 - **Around Ahuna Mons, in the sharpest images.** In 784 tiles at 32 m per pixel, the two reviewers never both flagged a tile. Judging by the fakes they did find, the 95% upper limit is 4.05 block-shaped objects 512 m long or larger, and 6.08 of 256 m or larger, if real ones look like the fakes. Blocks of 128 m and flat pads under 256 m across were missed too often to say anything.
 - **Within 300 km of Ahuna.** The limits are much weaker there. One tile was flagged by both reviewers; a third AI model called it a crater.
-- **Occator crater.** One tile was flagged by both reviewers: a bright patch about 1 km across with straight sides. The third model called it artificial-looking. It stays a "maybe" (Tier B). All four sharp images of it have sunlight from the same direction, so the check that rules out a trick of light cannot be done. A first look suggests a small crater with straight walls or a flat-topped hill. No person has checked it yet.
-- **Is Ahuna Mons a pyramid? Inconclusive.** It fits a smooth dome better than any pyramid of 3 to 6 faces. But the ground around it is so rough that the test missed all 50 made-up sharp pyramids of its size, so it cannot rule a pyramid out either.
+- **Occator crater.** One tile was flagged by both reviewers: a bright patch about 1 km across with straight sides. The third model called it artificial-looking. It stays a "maybe" (Tier B). All four sharp images of it have sunlight from the same direction, so the check that rules out a trick of light cannot be done. A first look suggests a small crater with straight walls or a flat-topped hill; the author looked too and could not tell.
+- **Is Ahuna Mons a pyramid? Inconclusive.** It fits a smooth dome better than any pyramid of 3 to 6 faces. But the ground around it is so rough that the test missed all 50 made-up sharp pyramids of its size, so it cannot rule a pyramid out either. Ten other domes on Ceres, scaled to Ahuna's size, score the same way: none looks like a pyramid, and every one comes out inconclusive.
 - **Is the crater next to it an upside-down copy? No.** 233 of 401 other craters match Ahuna at least as well.
 - **Is the Occator "square" unusual? No.** Its edges show in only 2 images, both lit the same way, and all 198 random comparison spots did as well.
 - **Lights.** No light was seen twice in the same place. Night images sharp enough for that check cover little ground: in the 17% of the area around Ahuna that they do cover, the 95% upper limit is 4.93 steady lamps of 30 W or more. For the box around Ahuna itself and for Occator there is no lamp limit.

@@ -6,8 +6,8 @@
 //
 //  STATE (2026-12-27): practice sections written before the freeze; main results, limits,
 //  conclusions and abstract filled after it from the committed result files, each number
-//  with its source file in a comment. One open input: the C1 reference-dome fits
-//  (results/claims/domes.json, amendment A2), in the paragraph marked // DOMES-PENDING.
+//  with its source file in a comment. The C1 reference-dome fits (results/claims/domes.json,
+//  amendment A2) were added by the operator after the run ended.
 //
 // ----------------------------------------------------------------------------
 //  WHERE EVERY NUMBER IN THE TEXT COMES FROM
@@ -764,7 +764,7 @@ There is no structure limit anywhere else on Ceres: the detectors failed their g
 
 *The Occator candidate CT8ZTK stays at Tier B.* The feature the reviewers describe is a bright polygon about 1 km across in the top left of the tile, near 16.922°, 235.631°; the automatic feature pick landed elsewhere in the tile and does not count. The frozen structure checks looked for projected frames only in the `occator` projection set, which has none over this tile, so the tier reads "size not measured". The review sheets had also drawn second panels from the `occatorbox` set, and four of its frames cover the feature: FC21B0065225 (11 May 2016, 36 m/px), FC21B0082598 (17 August 2016, 35 m/px), FC21B0099469 (12 August 2018, 31 m/px) and FC21B0099924 (15 August 2018, 40 m/px, no data at the spot). This defect was found after the freeze; it is recorded as amendment A4 and not patched. It cannot change the outcome much. In all four frames the Sun stands at azimuth 101° to 106°, and Tier A needs two usable frames whose Sun azimuths differ by at least 20°, so Tier A is impossible with these frames and the most they allow is "B, lighting-limited".
 
-The candidate note records a first look at the mosaic and these frames: the same bright polygon, with straight sides and a lower centre, appears on all three dates. That would fit a small polygonal crater or a mesa, and the note says plainly that it is not a verdict. No person has looked at the candidate yet. To settle its tier, a person fills in its `verdict.txt` (§10): set the feature position by hand; label each usable frame artificial-looking or not; measure its size; measure the shadow height in each usable frame and check that the heights agree within 30%; run the seam check and, in any frame where the feature is not visible, the absence test; and compare it with the look-alike table, where a polygonal crater or a mesa would make it Tier C. The plan's steps for a strong candidate would add a search of every other frame that covers the spot, at any resolution, for a Sun direction at least 20° away, and a reviewer told to explain it away. Until then it is at most "an unexplained feature".
+The candidate note records a first look at the mosaic and these frames: the same bright polygon, with straight sides and a lower centre, appears on all three dates. That would fit a small polygonal crater or a mesa, and the note says plainly that it is not a verdict. On 27 December the author looked at the mosaic and the three frames and could not tell what it is, so `verdict.txt` stays empty and the candidate stays Tier B. To settle its tier, a person fills in its `verdict.txt` (§10): set the feature position by hand; label each usable frame artificial-looking or not; measure its size; measure the shadow height in each usable frame and check that the heights agree within 30%; run the seam check and, in any frame where the feature is not visible, the absence test; and compare it with the look-alike table, where a polygonal crater or a mesa would make it Tier C. The plan's steps for a strong candidate would add a search of every other frame that covers the spot, at any resolution, for a Sun direction at least 20° away, and a reviewer told to explain it away. Until then it is at most "an unexplained feature".
 
 == Change, glints and colour <sec:results-stacks>
 
@@ -971,8 +971,28 @@ Ceres was measured in 6 of the 16 radio rows (@tab:radio-results): the 4 VLASS s
 // results/claims/c1.json
 *C1, is Ahuna a pyramid: inconclusive.* On the DLR DTM the footprint covers 910.0 km² and the summit stands 4,828 m above the base plane. The smooth dome fits with a cross-validated RMS of 539.7 m. The best cone, with 6 faces, does worse, at 590.2 m: the gain is −0.0935, where a pyramid needs +0.20. The edge ratio is 1.043, where a pyramid needs 3. Neither criterion is met, so Ahuna is not pyramid-like. The rule then asks whether the test could have seen a pyramid on ground this rough. The rms about the base plane in the surrounding annulus is 188.2 m, 2.99 times the Haulani noise, and at that roughness none of 50 sharp synthetic pyramids matched to Ahuna's size, elongation and height was flagged. With the matched rate below 90%, the frozen verdict is "inconclusive", not "dome-like". The HAMO DTM gives the same picture (gain −0.127, edge ratio 1.028, roughness 173.8 m, 0 of 50 matched pyramids flagged), so the two DTMs agree. In plain words: Ahuna's shape fits a smooth dome better than any cone of 3 to 6 faces on both terrain models, but the test is blind to sharp pyramids on ground as rough as Ahuna's surroundings, so it cannot rule one out. Recomputed with the correct north-south cell size (amendment A2), the edge ratio becomes 1.034 on the DLR DTM and 1.037 on the HAMO DTM; no flag changes.
 
-// DOMES-PENDING
-*Reference domes: result pending.* The C1 fit of the 10 named domes on the HAMO DTM (`results/claims/domes.json`) is still running under amendment A2, and its result is not yet available. This paragraph will give each dome's fit and verdict when the run ends. The Ahuna verdict above does not depend on it.
+// results/claims/domes.json (amendment A2 run, HAMO DTM, seed 2)
+*Reference domes: all ten inconclusive, like Ahuna.* The same test on the ten named domes, on the HAMO DTM and rescaled to Ahuna's size, puts Ahuna squarely among them (@tab:domes). No dome meets either pyramid criterion. The cross-validated gain ranges from −0.13 to +0.17 (Ahuna on the DLR DTM: −0.094) and the edge ratio from 0.74 to 1.19 (Ahuna: 1.04). For Lughnasa Tholus and Yamor Mons the edge ratio came out undefined, which cannot flag a pyramid either. As at Ahuna, none of the 50 matched sharp pyramids was flagged at any dome, so the frozen rule cannot return "dome-like" for any of them. The footprints after rescaling are 627 to 1,135 km², the size at which the practice run on a Haulani feature also gave "inconclusive". Ahuna's shape scores like that of a natural Ceres dome, but this test cannot rule out a sharp pyramid at this size and roughness.
+
+#figure(
+  table(
+    columns: 6,
+    align: (left, right, right, right, right, left),
+    table.header[Dome][Footprint (km²)][CV gain][Edge ratio][Matched pyramids flagged][Verdict],
+    [Lughnasa Tholus], [989], [0.070], [—], [0/50], [inconclusive],
+    [Dalien Tholus], [959], [0.129], [0.96], [0/50], [inconclusive],
+    [Wangala Tholus], [1,135], [0.112], [1.19], [0/50], [inconclusive],
+    [Liberalia Mons], [898], [0.168], [0.98], [0/50], [inconclusive],
+    [Cosecha Tholus], [926], [0.009], [0.81], [0/50], [inconclusive],
+    [Kwanzaa Tholus], [909], [−0.120], [0.94], [0/50], [inconclusive],
+    [Aymuray Tholi], [627], [0.152], [0.74], [0/50], [inconclusive],
+    [Hosil Tholus], [1,065], [−0.026], [0.98], [0/50], [inconclusive],
+    [Mikeli Tholus], [990], [−0.130], [0.97], [0/50], [inconclusive],
+    [Yamor Mons], [762], [−0.017], [—], [0/50], [inconclusive],
+    [Ahuna (DLR)], [910], [−0.094], [1.04], [0/50], [inconclusive],
+  ),
+  caption: [C1 on the ten reference domes (HAMO DTM, rescaled by diameter / 20 km) and on Ahuna. A pyramid needs a gain ≥ 0.20 and an edge ratio ≥ 3. "—": ratio undefined (NaN in the result file).],
+) <tab:domes>
 
 // results/claims/c2.json; results/phase9/README.md (233 controls with S >= S_B)
 *C2, is Crater B an inverted copy of Ahuna: not unusual.* On the HAMO DTM, Crater B's inverted field correlates with Ahuna's at $S_B$ = 0.9096 under the best warp (rotation 285°, no mirror, scale 1.1). That sounds high, but most craters do as well: 233 of the 401 control craters reach $S >= S_B$, so $p$ = 0.582, and the control $S$ has a median of 0.918, a 95th percentile of 0.962 and a maximum of 0.973. Smoothed noise alone reaches 0.332 at the median and 0.687 at most. On the DLR DTM, $S_B$ = 0.9007. Ahuna's volume above its base is 4.53 times Crater B's cavity and larger than every control cavity (percentile 100); the D2 percentile of the tile nearest Ahuna's summit is 89.01 and that of Crater B's tile 50.39, among the 6,170 practice tiles. Crater B was chosen for looking like Ahuna, which would weaken a low $p$; a high $p$ is unaffected.
