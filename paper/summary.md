@@ -18,6 +18,8 @@ Sources of every number below (same as paper/main.typ):
   heat half (50.35%), 3.55, 1,360 m2 ... results/main/phase6_heat.json
   23 heat places, 0.84 by chance ....... results/main/candidates/global/summary.json
   change 8 vs 7.27, 1 Tier A ........... results/main/candidates/ahuna/summary.json
+  Tier A checks: 11/12/0, 21% vs 0.1% .. results/tierA/heat/items_verdict.csv, revisit_summary.json
+  change place, NE view, 7 of 8 ........ results/tierA/change/report.md, passing_items.csv
   gamma no limit; 188 of 200 ........... results/main/phase6_gamma.json
   radio 5,050-28,300 W, 7,510 W ........ results/radio_vlass_measured.csv, results/radio_ceres_catalogue.csv
 -->
@@ -41,8 +43,8 @@ Practice changed the plan. The computer search found only 3.8% of planted buildi
 - **Is the crater next to it an upside-down copy? No.** 233 of 401 other craters match Ahuna at least as well.
 - **Is the Occator "square" unusual? No.** Its edges show in only 2 images, both lit the same way, and all 198 random comparison spots did as well.
 - **Lights.** No light was seen twice in the same place. Night images sharp enough for that check cover little ground: in the 17% of the area around Ahuna that they do cover, the 95% upper limit is 4.93 steady lamps of 30 W or more. For the box around Ahuna itself and for Occator there is no lamp limit.
-- **Heat.** In the half of the Ahuna box seen on two dates, the 95% upper limit is 3.55 hot spots of 1,360 m² at 400 K (about 130 °C). Elsewhere on Ceres, 23 places looked warm on two dates, where chance alone would give 0.84. They have not been checked yet. Ground that holds heat longer than its surroundings is an obvious natural candidate, and until the checks are done the rules allow only the words "unexplained feature".
-- **Change.** One place in the Ahuna box passed every test for something that appeared or disappeared. The number of places passing those tests, 8, is about what practice ground gives (7.27), but this one must be checked like the warm places.
+- **Heat.** In the half of the Ahuna box seen on two dates, the 95% upper limit is 3.55 hot spots of 1,360 m² at 400 K (about 130 °C). Elsewhere on Ceres, 23 places looked warm on two dates, where chance alone would give 0.84. An AI reviewer told to explain them away found an ordinary cause for all of them: they are sunlit slopes that the terrain map wrongly shows as facing away from the Sun, so they look warmer than expected. They were flagged twice because the spacecraft saw them twice under the same lighting; when it saw such places at a lower Sun angle, the flag never came back. 11 are explained and 12 probably explained, because no image shows them under a lower Sun. Under the frozen rules they still count, so outside the Ahuna box there is no heat limit.
+- **Change.** One place in the Ahuna box passed every test for something that appeared or disappeared. A second AI reviewer found it is probably a trick of viewing angle: a small shadowed crater that looks darker only in the four images taken from the north-east, as do hundreds of other small craters in those images. A sharp later image taken from the south or east would settle it, and none exists.
 - **Radioactivity.** The search over all of Ceres could not find any of the planted sources, even the strongest, so it sets no limit. A test aimed only at the centre of Ahuna Mons would have caught a source of 0.236 counts per second, as measured from 385 km, in 188 of 200 tries, and found nothing.
 - **Radio.** Ceres was not detected in 4 snapshots by the VLA sky survey (2020 to 2025) or in 1 by the Australian ASKAP telescope (2023). That rules out a transmitter of more than 5.05 to 28.3 kW sending in all directions across the observed band at those moments (7.51 kW in the ASKAP snapshot). Ten more ASKAP snapshots need an archive account and give nothing.
 
@@ -51,7 +53,7 @@ Practice changed the plan. The computer search found only 3.8% of planted buildi
 - Something small, buried, roofed, the same colour as the ground, or switched off when Dawn looked would not be seen.
 - Away from these three areas the search puts no size limit on buildings at all.
 - Two AI models agreeing is not two people agreeing; both can miss the same thing.
-- The 24 places that passed a strongest-level test (23 warm, 1 changed) are unexplained only until they are checked, and natural causes are the default.
+- The 24 places that passed a strongest-level test (23 warm, 1 changed) were checked by AI reviewers, not people, and the checks were made after the fact. They found ordinary explanations, certain for 11 and probable for 13. The tests also taught us something: a second sighting only counts if it comes under different lighting and viewing angles.
 
 So "no artificial object found" holds only with these limits attached: for the areas, sizes, powers and moments listed above, and nowhere else.
 
