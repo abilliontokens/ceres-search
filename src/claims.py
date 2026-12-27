@@ -316,7 +316,7 @@ def extract_window(prod, lat, lon, half_km=23.0, summit_km=8.0, wrap=False):
 def analyse_product(prod, lat, lon, crater_b=None, diameter_km=AHUNA_D_KM, **kw):
     """C1 on a mountain in a DTM product. Larger or smaller mountains are scaled to Ahuna's size."""
     scale = diameter_km / AHUNA_D_KM
-    z, px, py, rc, (l0, s0) = extract_window(prod, lat, lon, 23.0 * scale, 8.0 * scale)
+    z, px, py, rc, (l0, s0) = extract_window(prod, lat, lon, 23.0 * scale, 8.0 * scale, wrap=True)
     cb_xy = None
     if crater_b is not None:
         bl, bs = prod.grid.to_pix(*crater_b)
