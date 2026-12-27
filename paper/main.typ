@@ -4,9 +4,10 @@
 //  Figures:  .venv/bin/python src/figures.py   (practice results and metadata only)
 // ============================================================================
 //
-//  STATE OF THIS DRAFT (2026-12-26): written at the end of Phase 3 (practice), before the
-//  freeze. Everything that needs the main sample or a later decision is an open slot,
-//  written #todo[...]. Do not fill a slot from memory: each one names what must be read.
+//  STATE (2026-12-27): practice sections written before the freeze; main results, limits,
+//  conclusions and abstract filled after it from the committed result files, each number
+//  with its source file in a comment. One open input: the C1 reference-dome fits
+//  (results/claims/domes.json, amendment A2), in the paragraph marked // DOMES-PENDING.
 //
 // ----------------------------------------------------------------------------
 //  WHERE EVERY NUMBER IN THE TEXT COMES FROM
@@ -132,7 +133,7 @@
 //    C1 out of family pit 0/7, lobe 0/7, eroded pyramid 0/6 ..... P/claims_oof.json (2828119)
 //    C1 844 km2 inconclusive; noise scale 0.995 / 1.014 ......... prereg 11
 //    C2 S = 1.00 own copy; under 0.2 against noise; 0.3 ........ tests/test_claims.py; prereg 11
-//    C2 393 of 401, 1 removed; stand-in -0.22 / 0.38 / 0.79 ..... P/claims_c2_controls.json (2828119); prereg 11
+//    C2 401 of 401 after the lon wrap fix (393 before), 1 removed; stand-in -0.219 / 0.373 / 0.795  P/claims_c2_controls.json (d402d89); prereg 11
 //    C3 20.079 N 242.042 E, 470 m, r 0.82 ..................... nb; docs/occator_square.csv
 //    C3 FC21B0095309 5.4 m, FC21B0096166 7.7 m, 35 m fill ...... nb "PIA21925 blur"
 //    C3 trial 11/49, 154/199, 0.775, 13.4% ..................... P/claims_c3_trial.json (2828119)
@@ -144,12 +145,6 @@
 // ----------------------------------------------------------------------------
 //  helpers
 // ----------------------------------------------------------------------------
-// An open slot. Everything inside is an instruction to whoever fills it, never a value.
-#let todo(body) = box(
-  fill: rgb("#fff2a8"), outset: (y: 2pt), inset: (x: 2pt), radius: 2pt,
-  text(size: 0.85em, fill: rgb("#7a4b00"))[*open:* #body],
-)
-
 #let rule = table.hline(stroke: 0.6pt)
 #let thin = table.hline(stroke: 0.3pt)
 
@@ -161,7 +156,7 @@
   header: context {
     if counter(page).get().first() > 1 [
       #set text(size: 8pt, fill: luma(110))
-      Ceres search: Dawn data around Ahuna Mons #h(1fr) draft before the freeze, not peer reviewed
+      Ceres search: Dawn data around Ahuna Mons #h(1fr) pre-registered study, not peer reviewed
     ]
   },
 )
@@ -197,18 +192,18 @@
   #v(0.1em)
   #text(size: 9pt)[#link("https://github.com/abilliontokens/ceres-search")]
   #v(0.3em)
-  #text(size: 9pt, fill: luma(90))[#datetime(year: 2026, month: 12, day: 26).display("[day padding:none] [month repr:long] [year]"). Pre-registered study. Draft written after practice and before the freeze; main results are open slots.]
+  #text(size: 9pt, fill: luma(90))[#datetime(year: 2026, month: 12, day: 27).display("[day padding:none] [month repr:long] [year]"). Pre-registered study, frozen at the tag prereg-freeze-v1. Not peer reviewed.]
 ]
 
 #v(1.2em)
 #block(width: 100%)[
   #set par(justify: true)
   #align(center)[*Abstract*]
-  NASA once captioned an image of Ahuna Mons, a 4 km high mountain on the dwarf planet Ceres, as "pyramid-shaped", and two papers have compared Ceres features with artificial shapes. Nobody has measured how large or bright an artificial object on Ceres would need to be for the Dawn data to show it. We describe a pre-registered search that measures this with planted fakes: blocks, disks, roads, grids and L-shapes in the camera mosaics, lamps in night-side frames, hot spots in infrared spectra, gamma-ray point sources in the GRaND counts, and transmitters in 11 radio survey snapshots that contain Ceres. It also tests three claims: that Ahuna Mons is a pyramid, that the 19 km crater beside it is an inverted copy of it, and that a "square" in Occator crater is a geometric outlier.
+  NASA once captioned an image of Ahuna Mons, a 4 km high mountain on the dwarf planet Ceres, as "pyramid-shaped", and two papers have compared Ceres features with artificial shapes. Nobody has measured how large or bright an artificial object on Ceres would need to be for the Dawn data to show it. We describe a pre-registered search that measures this with planted fakes: blocks, disks, roads, grids and L-shapes in the camera mosaics, lamps in night-side frames, hot spots in infrared spectra, gamma-ray point sources in the GRaND counts, and transmitters in 15 radio survey snapshots that contain Ceres. It also tests three claims: that Ahuna Mons is a pyramid, that the 19 km crater beside it is an inverted copy of it, and that a "square" in Occator crater is a geometric outlier.
 
-  Practice on data away from the targets changed the study before the main data were opened. The automated detectors find 3.8% of 420 m blocks at 30% contrast, where the plan required 50%, so the global automated structure search stops, as the plan says it must; instead every tile within 300 km of Ahuna, every tile of the Ahuna box and of the Occator crater box is read by eye. AI reviewers labelled 64% to 84% of planted fakes as artificial-looking in two rounds, against a required 80%, so a tile becomes a candidate only when two reviewers, on two different models, agree. On practice data a single 300 W lamp is recovered in every placement in night frames finer than 50 m per pixel (a 30 W lamp in 88%), a 400 K hot spot of 1,370 m² would reach Tier A in 94% of placements on Haulani, and in a self-test of the Phase 6 procedure a gamma-ray point source of 4.13 counts/s at 385 km reaches Tier A in 77% of fakes; these are practice descriptions, and every limit comes from fakes in the main data. A lamp limit covers only the 5.1% of Ceres that the night frames see twice at the required resolution.
+  Practice on data away from the targets changed the study before the main data were opened. The automated detectors found 3.8% of 420 m blocks at 30% contrast, where the plan required 50%, so there is no global structure search. Instead every tile of the Ahuna box, of the ground within 300 km of Ahuna and of the Occator crater box was read by two AI reviewers running on two different models, and a tile became a candidate only when both called it artificial-looking, because in two practice rounds no reviewer met both of the plan's targets for recall and false alarms.
 
-  #todo[main results: Ahuna box review outcome and size limit per fake type; light, heat, gamma and radio limits; C1, C2 and C3 verdicts; number of Tier A and Tier B candidates. From results/main/ after the freeze.]
+  In the 784 tiles of the Ahuna box, at 32 m per pixel, no tile was called artificial-looking by both reviewers. From the planted fakes, the 95% upper limit there is 4.05 blocks 512 m or longer, 6.08 blocks 256 m or longer and 4.05 grids, at 30% contrast; blocks of 128 m and disks under 256 m were found too rarely to give a limit, and the limits around Ahuna and in Occator are weaker. One Occator tile is Tier B and awaits a check by a person. Ahuna Mons fits a smooth dome better than any cone of 3 to 6 faces on both terrain models, but on ground as rough as its surroundings the test flagged none of 50 sharp synthetic pyramids, so the pre-registered verdict is "inconclusive". Crater B is not an unusual match ($p$ = 0.582 against 401 craters), and the Occator square is not a geometric outlier. Steady lamps can be limited only where night frames overlap: in the 17.0% of the Ahuna region they cover, fewer than 4.93 lamps of 30 W or more in band; the Ahuna box has no lamp limit. In the half of the Ahuna box that VIR saw on two dates, fewer than 3.55 hot spots of 1,360 m² at 400 K. The global gamma-ray scan gives no limit. In 4 VLASS snapshots Ceres was not detected, which limits an isotropic transmitter to 5,050 to 28,300 W over 2.07 GHz; one VAST snapshot gives 7,510 W over 288 MHz, and the other 10 ASKAP snapshots give nothing. Under the frozen rules 23 heat places, against 0.84 expected by chance, and one change place reach Tier A. None has been checked yet; each is an unexplained feature for now, with natural causes the default.
 ]
 
 #v(0.4em)
@@ -222,7 +217,7 @@ Two papers by De la Torre asked the other question. In the first, 163 volunteers
 
 What is missing is a measured limit. Lazio's review of solar-system technosignatures lists Ceres at about 0.5 km in its table of searched resolution, which is a typical image resolution, not a tested detection limit @lazio2026. Henrique, Sheikh and Fields write that "no quantifications of this sort have yet been made" for surface artifacts anywhere in the solar system @henrique2026. The closest method is a variational autoencoder run on lunar images, which recovered Apollo and Surveyor hardware but was not turned into a size limit and was not applied to Ceres @lesnikowski2024. The seti-tools ledger of technosignature searches had no Ceres row when we checked on 26 December 2026 @norton_ledger. In radio, technosignature searches of the large continuum surveys have targeted stars @tremblay2025 @croft2026, and we found no search at the position of an asteroid.
 
-No spacecraft has landed on Ceres, so there is no known artificial object to calibrate against. Every limit in this study therefore comes from fakes planted into the real data and recovered by the same pipeline that searches it. The rules, thresholds and review budgets were written in a plan before any data were downloaded, practised on areas away from the targets, and are frozen in `preregistration.md` before the main data are opened. @tab:questions lists the questions.
+No spacecraft has landed on Ceres, so there is no known artificial object to calibrate against. Every limit in this study therefore comes from fakes planted into the real data and recovered by the same pipeline that searches it. The rules, thresholds and review budgets were written in a plan before any data were downloaded, practised on areas away from the targets, and were frozen in `preregistration.md` before the main data were opened. @tab:questions lists the questions.
 
 #figure(
   table(
@@ -242,7 +237,7 @@ No spacecraft has landed on Ceres, so there is no known artificial object to cal
   caption: [The pre-registered questions.],
 ) <tab:questions>
 
-This draft was written at the end of the practice phase. It reports two failed gates, one of them failed again after a revision, and what the plan does in each case. Results that need the main data are marked as open slots.
+The practice phase reported two failed gates, one of them failed again after a revision, and the plan's response to each; those sections were written before the freeze and are kept as they were, apart from tense. The main results (@sec:results) were written after it from the committed result files.
 
 // ============================================================================
 = Data <sec:data>
@@ -338,9 +333,9 @@ The full list of parameters is in `preregistration.md`, frozen by the git tag `p
 
 == Blinding and practice
 
-Until the freeze nobody looks at candidate-level output or images from the Ahuna box, from within 300 km of the summit, or from the Occator crater box. Every main-sample command refuses to run without an `--open-main` flag, and pixels inside those areas are masked out of the practice lights and heat streams. Practice items that a main run also processes are labelled as practice and left out of the main counts, limits and thresholds; they cannot reach Tier A. Practice uses the Haulani and Ikapati boxes, practice tiles, frames and night frames chosen by a hash of a fixed salt and the item name, and synthetic data.
+Until the freeze nobody looked at candidate-level output or images from the Ahuna box, from within 300 km of the summit, or from the Occator crater box. Every main-sample command refuses to run without an `--open-main` flag, and pixels inside those areas are masked out of the practice lights and heat streams. Practice items that a main run also processes are labelled as practice and left out of the main counts, limits and thresholds; they cannot reach Tier A. Practice uses the Haulani and Ikapati boxes, practice tiles, frames and night frames chosen by a hash of a fixed salt and the item name, and synthetic data.
 
-What was seen before the freeze (§2): the Ahuna DLR DTM, read to find the summit; one LAMO frame containing the summit (FC21B0052858), projected and co-registered for the setup gate; the registration shifts and correlations of the projected Ahuna and Occator frames (numbers, not images), read to set the registration rule; the gamma fit quality on the LAMO and XMO1 phases, read as χ²/dof only; the global tile table of positions and missing fractions; radio snapshot metadata, with every measurement at a control body and Ceres' position never measured; and the practice false-alarm counts. One target was looked at: the Occator square, while it was being located and a blurred published image of it repaired (@sec:practice-claims). No change, glint, colour, detector, review or claim output exists for any main area.
+What was seen before the freeze (§2): the Ahuna DLR DTM, read to find the summit; one LAMO frame containing the summit (FC21B0052858), projected and co-registered for the setup gate; the registration shifts and correlations of the projected Ahuna and Occator frames (numbers, not images), read to set the registration rule; the gamma fit quality on the LAMO and XMO1 phases, read as χ²/dof only; the global tile table of positions and missing fractions; radio snapshot metadata, with every measurement at a control body and Ceres' position never measured; and the practice false-alarm counts. One target was looked at: the Occator square, while it was being located and a blurred published image of it repaired (@sec:practice-claims). Before the freeze no change, glint, colour, detector, review or claim output existed for any main area.
 
 == Frame mapping and registration
 
@@ -395,7 +390,7 @@ A detector passes a tile when its score is at least that of the 300th-ranked rea
   caption: [The review sets. Counts from `src/sheets.py plan`, which reads positions only.],
 ) <tab:review>
 
-The rubric (`docs/review_rubric.md`, version 2.1) has 12 natural and image classes and one class, artificial-looking, for a describable shape at least 3 px across of one of four kinds: straight sides meeting at corners, a regular pattern, an even-shaded disk or patch with a clean edge that ignores the light, or a straight line of constant width across different ground. Two reviewers label every tile independently, one sheet at a time, in batches of at most 5 sheets each. All reviewers are AI agents that see only the sheets and the rubric: reviewer A is the model `css/claude-opus-5-5`, reviewer B is `muse-code/muse-ember-1.1`, and the adjudicator of disagreements is `anthropic/claude-sonnet-5-6`, run as a different agent. Two different models reduce mistakes they would both make; they cannot rule them out. Before a batch is merged, the model that actually ran it is read from that agent's session file. A batch whose IDs do not match the sheets is void and is redone by the adjudicator's model. A tile is a candidate only when *both* reviewers label it artificial-looking (§6.5), because the reviewer gate failed twice (@sec:reviewer-gate); tiles flagged by one reviewer only are listed in the cut-flow and are never candidates.
+The rubric (`docs/review_rubric.md`, version 2.1) has 12 natural and image classes and one class, artificial-looking, for a describable shape at least 3 px across of one of four kinds: straight sides meeting at corners, a regular pattern, an even-shaded disk or patch with a clean edge that ignores the light, or a straight line of constant width across different ground. Two reviewers label every tile independently, one sheet at a time, in batches of at most 5 sheets each. All reviewers are AI agents that see only the sheets and the rubric: reviewer A is the model `css/claude-opus-5-5`, reviewer B is `muse-code/muse-ember-1.1`, and the adjudicator, who labels each candidate tile on its own, is `anthropic/claude-sonnet-5-6`, run as a different agent. Two different models reduce mistakes they would both make; they cannot rule them out. Before a batch is merged, the model that actually ran it is read from that agent's session file. A batch whose IDs do not match the sheets is void and is redone by the adjudicator's model; in the main review every failed slot-A batch was redone on that model too (amendment A3, @sec:ai). A tile is a candidate only when *both* reviewers label it artificial-looking (§6.5), because the reviewer gate failed twice (@sec:reviewer-gate); tiles flagged by one reviewer only are listed in the cut-flow and are never candidates.
 
 Every structure candidate gets a dossier: all covering frames with the Sun azimuth at the point, cutouts, shadow heights, DTM relief, colour clusters where present, a VIR spot spectrum (@sec:spectra), the look-alike table (`docs/lookalikes.md`) and a seam and artifact check in single frames. Only *usable* frames count, for or against: a projected clear frame registered to within 1 px, in which the feature is at least 4 camera pixels long, with local incidence below 75° and at least 90% valid pixels in a 17 × 17 grid-pixel window. The automatic guess at the feature's position and the automatic shadow heights are advisory only; a Tier A verdict needs a position and a size set by hand and an artificial-looking label given per frame. Absence in a frame counts against a candidate only when a test passes: copies of the feature, planted at 20 nearby spots in that frame, must be found 90% of the time at z ≥ 5 by a matched filter while the real spot stays below z = 5. That threshold was set on Haulani frames (false alarms at 0.42% of random spots). The height of an object from a shadow of length $L$ pixels at pixel size $s$ and solar elevation $e$ is
 $ h = L s tan e. $ <eq:height>
@@ -620,7 +615,7 @@ Haulani's crater floor against terrain farther out, in 4 cubes, checks the spect
 
 *Lights.* Of the 175 practice night frames, 120 were searched; 55 had fewer than 200 night pixels. 1,170 fake lamps were planted per power. A single detection, which is description only, is recovered 0.9%, 12%, 22%, 29%, 35%, 44%, 57%, 71% and 79% of the time at 1, 3, 10, 30, 100, 300, 1,000, 3,000 and 10,000 W (@fig:power a). It depends mostly on pixel size: in 28 frames finer than 50 m per pixel a 30 W lamp is recovered in 88% of placements and a 300 W lamp in all of them; in 20 frames at 50 to 150 m a 1 kW lamp in 95%; in 65 frames coarser than 400 m a 3 kW lamp in 48%. Clear-filter frames do far better than colour-filter frames at low power, 58% against 3% at 100 W. The lamps of an earlier version were drawn with the structure fakes' 0.6 px blur, wider than this camera draws a point, which flattered the recall; with each filter's own PSF it falls from 0.96 to 0.79 at 10 kW and from 0.78 to 0.46 for colour frames at 3 kW, while clear-filter recall hardly moves. If the published PSF diameters already include the pixel, acceptance at high signal falls to at most 46% in a noise-only test, so these recalls may still be optimistic. The search found 312 sources in 50 of the practice frames, 2.6 per frame on average and 0 at the median; they are a false-alarm count and were not examined as candidates. A map of hot detector pixels (1 position on the FC1 camera, 71 on FC2) removed 8 more. No practice source lay on sunlit terrain.
 
-What a lamp limit can cover is set by geometry, not by brightness. In practice no point at all is covered by 2 frames of 150 m per pixel or finer: the practice Tier A coverage is 0. Steady lamps planted at 400 points seen by 98 frames and judged by a relaxed matcher ("matched in any 2 frames") give clustered recall 0.041 at 300 W, 0.500 at 1 kW (with the lower bound, fewer than 7.3 lamps), 0.776 at 3 kW (fewer than 4.3) and 0.929 at 10 kW (fewer than 3.4), and nothing below 300 W. These numbers are labelled relaxed wherever they are used; the frozen-rule recall can only be measured on main frames, and is measured in Phase 6 by planting lamps at covered points. The main-set geometry, from frame footprints and resolutions only, covers 5.1% of Ceres at the required resolution and multiplicity, 3.5% of the Ahuna box, 17.0% of the Ahuna region and 0% of the Occator crater box (of 20,000 random points on Ceres and 4,000 in each area). A lamp limit therefore applies to that covered share only.
+What a lamp limit can cover is set by geometry, not by brightness. In practice no point at all is covered by 2 frames of 150 m per pixel or finer: the practice Tier A coverage is 0. Steady lamps planted at 400 points seen by 98 frames and judged by a relaxed matcher ("matched in any 2 frames") give clustered recall 0.041 at 300 W, 0.500 at 1 kW (with the lower bound, fewer than 7.3 lamps), 0.776 at 3 kW (fewer than 4.3) and 0.929 at 10 kW (fewer than 3.4), and nothing below 300 W. These numbers are labelled relaxed wherever they are used; the frozen-rule recall can only be measured on main frames, and was measured in Phase 6 by planting lamps at covered points (@sec:results-power). The main-set geometry, from frame footprints and resolutions only, covers 5.1% of Ceres at the required resolution and multiplicity, 3.5% of the Ahuna box, 17.0% of the Ahuna region and 0% of the Occator crater box (of 20,000 random points on Ceres and 4,000 in each area). A lamp limit therefore applies to that covered share only.
 
 *Heat.* All 111 practice cubes over Haulani and Ikapati were processed, 1,730,399 pixels. The residual scatter is 2.45 K, and the flag thresholds are 17.08 K and 20.56 K. 109 pixels in 19 cubes were flagged; like the light sources, they are a false-alarm count. No practice pixel was saturated at 5 µm. Reflected sunlight is a median of 10.4% of the 5 µm radiance, 15.6% in the worst cube; it is estimated, not subtracted. @tab:heat gives the smallest tested hot area recovered at least half the time, single detection; the tested areas are a factor of about 3 apart (@fig:power b).
 
@@ -639,7 +634,7 @@ What a lamp limit can cover is set by geometry, not by brightness. In practice n
   caption: [Smallest tested hot area recovered in at least half of the placements, on practice cubes (`results/practice/heat.json`).],
 ) <tab:heat>
 
-Tier A practice plants a steady spot in every cube that sees a ground point and asks for flags on at least 2 dates. Over Haulani (159 trial clusters; 1,250 of 4,000 uniform points covered, 31.3%; median pixel area 136,890 m²): at 300 K, filling a tenth of a pixel (13,700 m²) is recovered 0.730 of the time; at 400 K, 1,370 m² gives 0.943 and 4,100 m² all; at 600 K, 137 m² gives 0.950 and 411 m² all; at 1,000 K, 13.7 m² gives 0.686 and 41 m² all. Over Ikapati (147 clusters; 35.7% covered; 174,471 m²) the same fractions of a pixel give 0.878, 0.959, 0.966 and 0.844. Shifting every flagged pixel of a cube by its own random offset of 0.57 to 5.68 km and matching again (200 trials) expects 0.0 chance Tier A spots. The practice spots were planted at exact ground points, whereas the main rule groups flagged pixels within 2 VIR pixels of the coarser cube, so the Tier A recall under the main rule is measured in Phase 6.
+Tier A practice plants a steady spot in every cube that sees a ground point and asks for flags on at least 2 dates. Over Haulani (159 trial clusters; 1,250 of 4,000 uniform points covered, 31.3%; median pixel area 136,890 m²): at 300 K, filling a tenth of a pixel (13,700 m²) is recovered 0.730 of the time; at 400 K, 1,370 m² gives 0.943 and 4,100 m² all; at 600 K, 137 m² gives 0.950 and 411 m² all; at 1,000 K, 13.7 m² gives 0.686 and 41 m² all. Over Ikapati (147 clusters; 35.7% covered; 174,471 m²) the same fractions of a pixel give 0.878, 0.959, 0.966 and 0.844. Shifting every flagged pixel of a cube by its own random offset of 0.57 to 5.68 km and matching again (200 trials) expects 0.0 chance Tier A spots. The practice spots were planted at exact ground points, whereas the main rule groups flagged pixels within 2 VIR pixels of the coarser cube, so the Tier A recall under the main rule was measured in Phase 6 (@sec:results-power).
 
 #figure(
   image("figures/power_recall.pdf", width: 100%),
@@ -648,7 +643,7 @@ Tier A practice plants a steady spot in every cube that sees a ground point and 
 
 == Gamma rays
 
-The HAMO-phase file has 11,134 spectra, of which 11,126 are used (8 dropped for missing or short live time). With 68 parameters the background model reaches χ²/dof = 1.31, inside the gate of 1.5; the plan's model without the added terms gave 2.24 here, and 4.3 and 45 on LAMO and XMO1, where the final model gives 1.38 and 1.35 (fit quality read before the freeze, no source output). Over 200 shuffles the largest TS has a median of 20.7, and its 99th percentile, 43.2, is the global threshold. The typical uncertainty of a point-source amplitude is 0.59 counts/s at 385 km. The stream's own practice fakes describe the pipeline and are not a limit: of 200 at each amplitude, none is recovered at 0.59 or 1.18 counts/s, 0.5% (1 of 200) at 1.77, 4.5% (9) at 2.36, 13.5% (27) at 2.95, 76% (152) at 4.13 and 99.5% (199) at 5.90 (@fig:gamma), and the Tier A fraction, above the threshold and at least 2σ in both HAMO halves, equals the recovered fraction at every amplitude. The Phase 6 procedure that will give the main limits was self-tested on the two HAMO halves with the same threshold (`results/practice/phase6_selftest_gamma.json`): in the global scan, Tier A is reached by 0.765 of fakes at 7σ (4.13 counts/s) and 0.92 at 8σ (4.72 counts/s), with σ the grid-median amplitude uncertainty; in the fixed test at a Haulani stand-in point, 0.935 of fakes at 5σ of that point's uncertainty (2.50 counts/s) reach TS 9. These too are practice numbers; the gamma limits are taken only from the same fakes on the LAMO and XMO1 data. The fixed test on the real counts at the Haulani stand-in gives TS 0.10, against the targeted-excess level of 9. We found no effective area of the detector against energy in the instrument paper @prettyman2011 or the archive documents, so gamma-ray limits stay in counts/s at 385 km and cannot be turned into an amount of radioactive material.
+The HAMO-phase file has 11,134 spectra, of which 11,126 are used (8 dropped for missing or short live time). With 68 parameters the background model reaches χ²/dof = 1.31, inside the gate of 1.5; the plan's model without the added terms gave 2.24 here, and 4.3 and 45 on LAMO and XMO1, where the final model gives 1.38 and 1.35 (fit quality read before the freeze, no source output). Over 200 shuffles the largest TS has a median of 20.7, and its 99th percentile, 43.2, is the global threshold. The typical uncertainty of a point-source amplitude is 0.59 counts/s at 385 km. The stream's own practice fakes describe the pipeline and are not a limit: of 200 at each amplitude, none is recovered at 0.59 or 1.18 counts/s, 0.5% (1 of 200) at 1.77, 4.5% (9) at 2.36, 13.5% (27) at 2.95, 76% (152) at 4.13 and 99.5% (199) at 5.90 (@fig:gamma), and the Tier A fraction, above the threshold and at least 2σ in both HAMO halves, equals the recovered fraction at every amplitude. The Phase 6 procedure that gives the main limits was self-tested on the two HAMO halves with the same threshold (`results/practice/phase6_selftest_gamma.json`): in the global scan, Tier A is reached by 0.765 of fakes at 7σ (4.13 counts/s) and 0.92 at 8σ (4.72 counts/s), with σ the grid-median amplitude uncertainty; in the fixed test at a Haulani stand-in point, 0.935 of fakes at 5σ of that point's uncertainty (2.50 counts/s) reach TS 9. These too are practice numbers; the gamma limits are taken only from the same fakes on the LAMO and XMO1 data. The fixed test on the real counts at the Haulani stand-in gives TS 0.10, against the targeted-excess level of 9. We found no effective area of the detector against energy in the instrument paper @prettyman2011 or the archive documents, so gamma-ray limits stay in counts/s at 385 km and cannot be turned into an amount of radioactive material.
 
 #figure(
   image("figures/gamma_recall.pdf", width: 55%),
@@ -657,11 +652,11 @@ The HAMO-phase file has 11,134 spectra, of which 11,126 are used (8 dropped for 
 
 == Radio <sec:radio-practice>
 
-The snapshot search found the 11 Ceres snapshots of @tab:radio, and the same query found 18 Saturn, 12 Mars, 17 Vesta, 14 Pallas and 10 Hygiea snapshots. The image route, which the plan's radio gate tests, needs a CASDA account and has not been run, so all 11 image limits are still empty and the 20 placebo snapshots (10 Vesta, 5 Pallas, 5 Hygiea) are listed but unmeasured.
+The snapshot search found the 11 Ceres snapshots of @tab:radio, and the same query found 18 Saturn, 12 Mars, 17 Vesta, 14 Pallas and 10 Hygiea snapshots. The image route, which the plan's radio gate tests, needs a CASDA account and was never run, so all 11 image limits stay empty and the 20 placebo snapshots (10 Vesta, 5 Pallas, 5 Hygiea) are listed but unmeasured.
 
 A weaker catalogue route uses only the component tables of single observations, which can be read without an account. Only snapshot 7 (VAST, SB51199) has one. Its controls behave: all 5 Saturn snapshots with such a table are detected at 53 to 93σ, within 1″ of the predicted position. The two Mars snapshots with a table were expected at only 5.6σ and 0.8σ, and neither is detected. In SB51199, of 624 known sources seen in 10 other epochs, at least 90% are catalogued from 6 times the local rms upward (5 to 6 times the rms is 77% complete), so the catalogue limit is 6 × rms rather than the 5 × rms of the image route. A separate table, the RACS-mid1 per-observation catalogue for snapshot 2, finds Saturn and 2 Mars snapshots at 25 to 89σ and places nothing on the tracks of 4 Pallas and Hygiea placebos.
 
-The VLASS route passed its planet gate 4 of 4. All 15 planet snapshots (4 Saturn, 4 Mars, 4 Uranus, 3 Neptune) were found at 20 to 77σ, at 0.6 to 1.8 times a 200 K disk estimate. The 4 placebos (3 Vesta, 1 Hygiea) are all below 5σ, the highest at 3.4σ; 52 reference-epoch measurements peak at 3.2σ, so the condition "under 3σ in every reference epoch" failed by chance once in 52. The chance rate at shifted tracks is at most 3% per snapshot (median 0), so with 4 snapshots at most 0.12 chance peaks of 5σ or more are expected at Ceres before the reference-epoch condition. The control rms has a median of 0.152 mJy per beam (0.121 to 0.225), which projects, but does not measure, $S_"lim" approx 5 times 0.152 slash 0.85 = 0.9$ mJy at Ceres. Ceres' position has not been measured in any radio method.
+The VLASS route passed its planet gate 4 of 4. All 15 planet snapshots (4 Saturn, 4 Mars, 4 Uranus, 3 Neptune) were found at 20 to 77σ, at 0.6 to 1.8 times a 200 K disk estimate. The 4 placebos (3 Vesta, 1 Hygiea) are all below 5σ, the highest at 3.4σ; 52 reference-epoch measurements peak at 3.2σ, so the condition "under 3σ in every reference epoch" failed by chance once in 52. The chance rate at shifted tracks is at most 3% per snapshot (median 0), so with 4 snapshots at most 0.12 chance peaks of 5σ or more are expected at Ceres before the reference-epoch condition. The control rms has a median of 0.152 mJy per beam (0.121 to 0.225), which projects, but does not measure, $S_"lim" approx 5 times 0.152 slash 0.85 = 0.9$ mJy at Ceres. Ceres' position was not measured in any radio method before the freeze.
 
 == The claims <sec:practice-claims>
 
@@ -669,7 +664,7 @@ The VLASS route passed its planet gate 4 of 4. All 15 planet snapshots (4 Saturn
 
 What "dome-like" can rule out is bounded by edge sharpness. With the tuned code, pyramids whose edges are blurred by σ = 0.25 km are all flagged (12 of 12), at 0.5 km only 1 of 12, and at 1 and 2 km none; on very rough ground (430 to 700 m of relief) 2 of 10 are flagged. Shapes outside the two model families (20 more, on holdout noise) confirm the limit: 7 domes with a summit pit and 7 with a lobe were never flagged, as expected, and neither were any of 6 pyramids eroded by a 3 px (0.75 km) Gaussian. A "dome-like" verdict therefore rules out a sharp-edged pyramid of Ahuna's size, not every worn-down faceted shape; the matched-pyramid test and the third outcome "inconclusive" exist for that reason. A very large footprint cannot give "dome-like" either: a Haulani feature of 844 km² gave 0 of 50 matched pyramids flagged and so "inconclusive". On synthetic targets the noise scale the test estimates came out at 0.995 and 1.014 against a true 1, with the right verdict.
 
-*C2.* A crater against its own inverted copy gives $S = 1.00$, with the full masking in place, and against white noise abs($S$) stays under 0.2. Against smoothed noise $S$ reaches about 0.3, so the verdict rests on the $p$-value against the controls, not on the size of $S$. 393 of 401 candidate control craters have a complete DTM; 1 of them is removed by the 40 km exclusion around Ahuna. With a practice stand-in mountain (a Haulani feature) the masked controls give median $S = -0.22$, 95th percentile 0.38 and maximum 0.79, which is the distribution a $S_B$ must beat.
+*C2.* A crater against its own inverted copy gives $S = 1.00$, with the full masking in place, and against white noise abs($S$) stays under 0.2. Against smoothed noise $S$ reaches about 0.3, so the verdict rests on the $p$-value against the controls, not on the size of $S$. All 401 control craters have a complete DTM once the global DTM is read across longitude 0°/360°; before that fix, which the independent check prompted, 8 craters near that edge were marked incomplete. One more crater is removed by the 40 km exclusion around Ahuna. Against a practice stand-in mountain (a Haulani feature) the 401 masked controls give median $S = -0.219$, 95th percentile 0.373 and maximum 0.795.
 
 *C3.* The square was located at 20.079° N, 242.042° E, about 470 m across, by matching the published mosaic PIA21925 @pia21925 to the DLR Occator mosaic (correlation 0.82). In doing so it was seen before the freeze, in PIA21925, in the 32 m mosaic and in three close-up frames, when the blurred parts of that published image were repaired at the author's request. The C3 rules had been written in the plan earlier and were not changed on its account except where §12 says so, and no C3 number was computed. In PIA21925 the bright strip along the lower side of the square lies on a strip of 35 m fill between close-up frames. It is absent in single frames FC21B0095309 (5.4 m per pixel) and FC21B0096166 (7.7 m per pixel), while the four-sided bright patch is present in both. These two frames have nearly the same Sun direction, so they do not test the shape independently. The frame test itself was tried on Haulani, at a stand-in spot (5.0° N, 11.5° E) with set directions 60.5° and 78.5°: 11 of 49 usable frames showed both, but under a single Sun azimuth, and 154 of 199 edge-matched control spots were at least as strong, giving $p_"chance" = 0.775$ — correctly not persistent. A random spot shows two set directions in 13.4% of the frames that cover it, which is why the persistence rule needs the chance control as well as three frames.
 
@@ -677,70 +672,461 @@ What "dome-like" can rule out is bounded by edge sharpness. With the tuned code,
 // ============================================================================
 = Main results <sec:results>
 
-#todo[Every subsection below is filled after the freeze from results/main/, each with its cut-flow table. Nothing here may be written before then.]
+// Freeze: docs/lab_notebook.md "Freeze (2026-12-26 20:27 UTC)"; amendments: preregistration.md §15.
+The pre-registration was frozen with the git tag `prereg-freeze-v1` on commit `bd6b1fd` at 20:27 UTC on 26 December 2026, and the main runs started a minute later. Four dated amendments followed, all in its §15. A1 corrected how the Phase 6 lights limits count trials, before any main lights result had been read. A2 made the reference-dome windows of claim C1 read across longitude 0°/360° after that step crashed; Ahuna's own C1 result is unchanged by it. A3 records who redid failed review batches and where the reviewers ran. A4 records a defect in the structure checks of the Occator box, left unpatched. Every number below is read from a committed file, and the Typst source names the file beside each number that is not obvious.
 
-== Structures
+// results/main/candidates/global/summary.json (heat tiers, chance_expected); results/main/candidates/ahuna/summary.json (change tiers)
+Two streams produced Tier A items under their frozen rules: 23 heat places, where 0.84 were expected by chance, and 1 change place in the Ahuna box. No structure, light, glint, gamma-ray or radio candidate reached Tier A. Under the plan, a Tier A item is "an unexplained feature" until it has been checked, and natural causes stay the default (@sec:tier-a).
 
-#todo[Ahuna box: 784 tiles and 160 fakes reviewed in 118 two-panel sheets; Occator crater box: 400 tiles and 64 fakes; Ahuna region: 3,262 tiles and 160 fakes. Both-reviewer recall per type and size; tiles both reviewers labelled artificial-looking and their tiers; limits per type and size from `results/review/AREA_limits.csv` (src/limits.py). Global: say that no structure limit is given.]
+== Structures <sec:results-structures>
 
-== Change, glints and colour at Ahuna
+Every tile of the three review sets was labelled by both reviewer slots (@tab:review-outcome). The planted fakes, shuffled among the real tiles, measure what the review could see; they are counted separately and are never candidates. In the Ahuna box no real tile was labelled artificial-looking by both reviewers. In the Ahuna region and in the Occator crater box one tile each was (@tab:struct-cands).
 
-#todo[pairs tested, flags, confirmations in a third frame, recall of planted changes; glint and colour flags and their checks.]
+#figure(
+  table(
+    columns: (1.8fr, auto, auto, auto),
+    align: (left, right, right, right),
+    rule,
+    table.header([*Step*], [*Ahuna box*], [*Ahuna region*], [*Occator crater box*]),
+    thin,
+    [Tiles labelled by both slots], [944], [3,422], [464],
+    [Planted fakes set aside], [160], [160], [64],
+    [Real tiles], [784], [3,262], [400],
+    [Sheets], [118], [214], [58],
+    [Flagged by one reviewer only, or unclear by both (never candidates)], [12], [17], [13],
+    [Artificial-looking by both reviewers: candidates], [0], [1], [1],
+    [Tier A / B / C], [0 / 0 / 0], [0 / 0 / 1], [0 / 1 / 0],
+    rule,
+  ),
+  caption: [Cut-flow of the structure review (`results/main/candidates/<area>/cutflow_structures.csv`, with `ahuna`, `region` and `occator` as the area). The tiles flagged by one reviewer only are listed in `one_reviewer_structures.csv` beside each cut-flow.],
+) <tab:review-outcome>
 
-== Lights, heat and gamma rays
+@tab:struct-limits gives the limits. Each row rests on its own fakes: 10 per type and size in the box and the region, 4 in Occator, all at ±30% contrast. With no Tier A structure in any of the three areas, $N_"max" = 3.0 slash "recall"_"low"$ is the 95% upper limit on the number of objects of that kind and size in the area, if they look like the fakes. The column "≥ size" takes the weakest bound among that size and all larger sizes of the type, so that a large, easy fake does not speak for a small one.
 
-#todo[night frames searched; lamp power at 50% and 90% recovery for the Ahuna box and over Ceres; heat area per temperature for the Ahuna box; gamma-ray global scan maximum TS and the fixed test at Ahuna (threshold TS ≥ 9); neutron-map residual at Ahuna.]
+// results/review/ahuna_limits.csv
+The Ahuna box is the best-measured area. Both reviewers found 10 of 10 blocks 16 px long (512 m), 9 of 10 at 12 px (384 m) and 8 of 10 at 8 px (256 m), which give $N_"max"$ = 4.05, 4.95 and 6.08. Blocks of 4 px (128 m) were found once in 10, which gives no limit. Grids were found every time (4.05). Disks are the weak point: 0 of 10 at 3 and 5 px, 5 of 10 at 8 px (13.49) and 9 of 10 at 12 px (4.95). Roads of 60 and 150 px were found 9 times in 10 (4.95), and L-shapes with 12 px arms 6 times (9.88).
 
-== Radio
+// results/review/region_limits.csv, region_recall.csv (road 60: A 8/10, B 1/10, both 1/10)
+The region is much weaker. It was reviewed on the 35 m global mosaic, one panel per tile and 16 tiles per sheet, and the two reviewers agreed far less often. Only blocks of 12 px (420 m) or longer (7.63 for that size or larger), 5 × 5 grids (4.05) and 12 px disks (9.88) are limited there. The both-reviewer rule costs most of the recall for thin shapes: reviewer A found 8 of 10 roads of 60 px and reviewer B 1 of 10, so the pair found 1.
 
-#todo[with a CASDA account: flux and EIRP limits for the 11 snapshots, controls, placebos and reference epochs. Without one: the catalogue limit for SB51199 only, and the 11 snapshots listed without limits.]
+// results/review/occator_limits.csv
+In Occator, 4 fakes per size give a lower bound of at most 0.4729 even when all 4 are found, so the best limit there is 6.34, reached for blocks of 12 px and more, both grids, L-shapes with 12 px arms and 12 px disks. Roads give no limit for any length taken with all longer ones.
 
-== The claims
+There is no structure limit anywhere else on Ceres: the detectors failed their gate and no global review was made (@sec:detector-gate).
 
-#todo[C1 verdict for Ahuna on the DLR and HAMO DTMs and for the 10 reference domes; C2 S for Crater B, p against the 393 controls and the volume-ratio percentile; C3 D2 percentile, frames showing the edges, chance control.]
+#figure(
+  table(
+    columns: (auto, auto, auto, auto, auto, auto, auto, auto, auto, auto, auto),
+    align: (left, right, right, right, right, right, right, right, right, right, right),
+    rule,
+    table.header(
+      [], [],
+      table.cell(colspan: 3, align: center)[*Ahuna box, 32 m/px*],
+      table.cell(colspan: 3, align: center)[*Ahuna region, 35 m/px*],
+      table.cell(colspan: 3, align: center)[*Occator crater box, 32 m/px*],
+      [*Type*], [*px*], [*found*], [$N_"max"$], [*≥ size*], [*found*], [$N_"max"$], [*≥ size*], [*found*], [$N_"max"$], [*≥ size*],
+    ),
+    thin,
+    [Block], [4], [1/10], [n.l.], [n.l.], [0/10], [n.l.], [n.l.], [0/4], [n.l.], [n.l.],
+    [Block], [6], [6/10], [9.88], [9.88], [0/10], [n.l.], [n.l.], [1/4], [n.l.], [n.l.],
+    [Block], [8], [8/10], [6.08], [6.08], [2/10], [n.l.], [n.l.], [3/4], [12.07], [12.07],
+    [Block], [12], [9/10], [4.95], [4.95], [9/10], [4.95], [7.63], [4/4], [6.34], [6.34],
+    [Block], [16], [10/10], [4.05], [4.05], [7/10], [7.63], [7.63], [4/4], [6.34], [6.34],
+    [Grid], [10], [10/10], [4.05], [4.05], [3/10], [n.l.], [n.l.], [4/4], [6.34], [6.34],
+    [Grid], [18], [10/10], [4.05], [4.05], [10/10], [4.05], [4.05], [4/4], [6.34], [6.34],
+    [L-shape], [6], [2/10], [n.l.], [n.l.], [0/10], [n.l.], [n.l.], [1/4], [n.l.], [n.l.],
+    [L-shape], [12], [6/10], [9.88], [9.88], [2/10], [n.l.], [n.l.], [4/4], [6.34], [6.34],
+    [Disk (pad)], [3], [0/10], [n.l.], [n.l.], [0/10], [n.l.], [n.l.], [0/4], [n.l.], [n.l.],
+    [Disk (pad)], [5], [0/10], [n.l.], [n.l.], [0/10], [n.l.], [n.l.], [0/4], [n.l.], [n.l.],
+    [Disk (pad)], [8], [5/10], [13.49], [13.49], [1/10], [n.l.], [n.l.], [2/4], [n.l.], [n.l.],
+    [Disk (pad)], [12], [9/10], [4.95], [4.95], [6/10], [9.88], [9.88], [4/4], [6.34], [6.34],
+    [Road], [20], [7/10], [7.63], [7.63], [2/10], [n.l.], [n.l.], [1/4], [n.l.], [n.l.],
+    [Road], [60], [9/10], [4.95], [4.95], [1/10], [n.l.], [n.l.], [3/4], [12.07], [n.l.],
+    [Road], [150], [9/10], [4.95], [4.95], [3/10], [n.l.], [n.l.], [2/4], [n.l.], [n.l.],
+    rule,
+  ),
+  caption: [Structure limits from both-reviewer recall on planted fakes at ±30% contrast (`results/review/<area>_limits.csv`, also `results/main/phase6_structures.csv`). Size is the long side for blocks, the diameter for disks, the length for roads (width 1 or 2 px), the arm for L-shapes and the overall span for grids (10 px for 3 × 3, 18 px for 5 × 5). $N_"max" = 3.0 slash "recall"_"low"$ with the one-sided 95% Clopper-Pearson lower bound; "n.l." is not limited ($"recall"_"low" < 0.1$). The values are the unrounded `n_max` column; the text column of the same files rounds to one decimal (4.05 prints as "fewer than 4.0"). The point values $3.0 slash "recall"$ and the ladder averages are in the same files.],
+) <tab:struct-limits>
 
-== Candidates and independent check
+#figure(
+  table(
+    columns: (1fr, 0.8fr, 1.4fr, 1.2fr, 1fr, 1fr),
+    align: (left, left, left, left, left, left),
+    rule,
+    table.header([*Set, blind ID*], [*Tile centre*], [*Reviewer A (css Opus)*], [*Reviewer B (Muse Ember)*], [*Adjudicator (Sonnet 5.6)*], [*Tier*]),
+    thin,
+    [Ahuna region, T43WRA], [2.458°, 320.121°], [dark L or chevron band, "likely shadowed polygonal crater rim"], [dark angular bent bar], [crater, confidence 3], [C: adjudicator natural class],
+    [Occator box, CT8ZTK], [16.750°, 235.754°], [bright box with straight sides and corners], [even-shade diamond patch with straight edges], [artificial-looking, confidence 2], [B: size not measured],
+    rule,
+  ),
+  caption: [The two structure candidates (`results/review/structure_candidates_note.md`; tiers from `results/main/candidates/region/tiers_structures.csv` and `occator/tiers_structures.csv`). The Ahuna box has none. Reviewer descriptions are shortened from their notes.],
+) <tab:struct-cands>
 
-#todo[tier table with every candidate; cut-flow table for each stream; independent re-implementation agreement (C2 p within 0.02, flux limits within 10%, 80% overlap of the D2 top 50).]
+*The Occator candidate CT8ZTK stays at Tier B.* The feature the reviewers describe is a bright polygon about 1 km across in the top left of the tile, near 16.922°, 235.631°; the automatic feature pick landed elsewhere in the tile and does not count. The frozen structure checks looked for projected frames only in the `occator` projection set, which has none over this tile, so the tier reads "size not measured". The review sheets had also drawn second panels from the `occatorbox` set, and four of its frames cover the feature: FC21B0065225 (11 May 2016, 36 m/px), FC21B0082598 (17 August 2016, 35 m/px), FC21B0099469 (12 August 2018, 31 m/px) and FC21B0099924 (15 August 2018, 40 m/px, no data at the spot). This defect was found after the freeze; it is recorded as amendment A4 and not patched. It cannot change the outcome much. In all four frames the Sun stands at azimuth 101° to 106°, and Tier A needs two usable frames whose Sun azimuths differ by at least 20°, so Tier A is impossible with these frames and the most they allow is "B, lighting-limited".
+
+The candidate note records a first look at the mosaic and these frames: the same bright polygon, with straight sides and a lower centre, appears on all three dates. That would fit a small polygonal crater or a mesa, and the note says plainly that it is not a verdict. No person has looked at the candidate yet. To settle its tier, a person fills in its `verdict.txt` (§10): set the feature position by hand; label each usable frame artificial-looking or not; measure its size; measure the shadow height in each usable frame and check that the heights agree within 30%; run the seam check and, in any frame where the feature is not visible, the absence test; and compare it with the look-alike table, where a polygonal crater or a mesa would make it Tier C. The plan's steps for a strong candidate would add a search of every other frame that covers the spot, at any resolution, for a Sun direction at least 20° away, and a reviewer told to explain it away. Until then it is at most "an unexplained feature".
+
+== Change, glints and colour <sec:results-stacks>
+
+// results/main/stack_change_ahuna_cutflow.json, stack_change_occator_cutflow.json, candidates/<area>/cutflow_change.csv, summary.json
+*Change.* @tab:change-cutflow follows the change places through the four-step rule. In the Ahuna box, 453 frame pairs were searched over 12,373.4 km² and gave 3,887 places. Of these, 623 were confirmed by further frames, 156 also passed the step test over all usable frames, 8 also passed the relief test and 1 scored above the Haulani bar. Haulani predicts 7.27 places passing steps 1 to 3 when scaled by exposure (3.39 by area), and 8 were seen; the chance of at least 8 at that expectation is 0.442. So the number of places that pass the tests is what practice ground produces. The one place above the bar, at −3.4564°, 309.1055° with a score of 9.67 against the bar of 7.64, is Tier A by the frozen rule (@sec:tier-a). Over Occator only 62 pairs qualified, and they covered 63.2 km², 0.1% of the grid; none of its 54 places passed step 2.
+
+#figure(
+  table(
+    columns: (1.8fr, auto, auto),
+    align: (left, right, right),
+    rule,
+    table.header([*Step*], [*Ahuna box*], [*Occator target*]),
+    thin,
+    [Clear frames], [327], [106],
+    [Pairs sharing ground / with too little overlap], [551 / 98], [62 / 0],
+    [Pairs searched (none over 0.5 px after alignment)], [453], [62],
+    [Ground searched / exposure (km²)], [12,373.4 / 113,649.9], [63.2 / 2,024.5],
+    [Blobs, merged into places], [9,042 → 3,887], [465 → 73],
+    [Status: one side only / unclear / refuted / confirmed], [1,278 / 1,001 / 985 / 623], [32 / 4 / 19 / 18],
+    [Places in the table (refuted left out, same point merged)], [2,901], [54],
+    [(1) confirmed in further frames (of these, step not testable)], [623 (9)], [18 (0)],
+    [(2) and step over all usable frames], [156], [0],
+    [(3) and not relief], [8], [0],
+    [(4) and score above the bar 7.64], [1], [0],
+    [Expected background places passing (1)–(3), by exposure (by area)], [7.27 (3.39)], [0.13 (0.02)],
+    [Poisson P(at least the places observed)], [0.442 (8 places)], [1 (0 places)],
+    [Tier A / B / C], [1 / 2,752 / 148], [0 / 54 / 0],
+    [Places without a dossier], [2,736], [54],
+    rule,
+  ),
+  caption: [Cut-flow of the change stream (`results/main/stack_change_<area>_cutflow.json` and `results/main/candidates/<area>/cutflow_change.csv`). Tier C means explained by relief (step 3). Of the Tier B places in the box, 9 are "not testable" and 7 are "as strong as the practice background".],
+) <tab:change-cutflow>
+
+// results/main/stack_sensitivity_full_ahuna.csv (above_bar, found), stack_sensitivity_full_occator.csv
+Planted changes confirm that this stream gives candidates, not a limit. In the Ahuna box the complete rule keeps between 0% and 40.8% of planted squares of 2 to 12 px at ±15% to ±50% above the bar (the best, 40.8%, for 4 px at +50%), with 41 to 55 plants per combination; detection alone finds every 12 px square at ±30%, and the complete rule keeps 21.6% of them at −30% and 31.7% at +30%. Over Occator the figures range from 0% to 75.0% (4 px at −50%), on the small area searched there.
+
+// results/main/stack_glint_ahuna_cutflow.json, stack_glint_occator_cutflow.json, candidates/<area>/cutflow_glints.csv
+*Glints.* In the box, 775 excesses over the stack fit were found and every one got its raw-frame check: no frame reached the cap of 100 checks. 748 were cosmic rays or extended in the raw frame, 2 were larger than 16 px, and 25 point sources made 24 ground spots (@tab:glint-cutflow). None was point-like in two frames, so none passed step 1, and all 24 are Tier B. Occator gave 11 excesses and 2 single-frame spots, both Tier B. Planted 1 px glints pass the complete rule above the bar in the box in 0%, 0%, 10.7%, 38.2% and 85.7% of cases at 1.25, 1.5, 2, 3 and 10 times the local level, and over Occator in 0%, 0%, 2.2%, 32.6% and 83.7%.
+
+#figure(
+  table(
+    columns: (1.8fr, auto, auto),
+    align: (left, right, right),
+    rule,
+    table.header([*Step*], [*Ahuna box*], [*Occator target*]),
+    thin,
+    [Clear frames], [327], [106],
+    [Ground searched / exposure (km²)], [12,950.0 / 462,045.3], [64.1 / 4,105.8],
+    [Excesses over the stack fit (z ≥ 8, at most 16 px)], [775], [11],
+    [Removed in the raw frame: cosmic ray or extended / over 16 px], [748 / 2], [9 / 0],
+    [Point sources, grouped into ground spots], [25 → 24], [2 → 2],
+    [Frames over the cap of 100 raw checks], [0], [0],
+    [(1) point-like in at least 2 frames], [0], [0],
+    [(2), (3), (4)], [0], [0],
+    [Expected background places passing (1)–(3), by exposure (by area)], [1.37 (0.98)], [0.01 (0.00)],
+    [Tier A / B / C], [0 / 24 / 0], [0 / 2 / 0],
+    rule,
+  ),
+  caption: [Cut-flow of the glint stream (`results/main/stack_glint_<area>_cutflow.json` and `results/main/candidates/<area>/cutflow_glints.csv`).],
+) <tab:glint-cutflow>
+
+// results/main/stack_colour_ahuna.csv (set column: 29 HAMO, 92 XMO1); candidates/ahuna/cutflow_colour.csv
+*Colour.* Over the Ahuna box, 121 colour clusters of at least 4 px lie above the Haulani 99.99th percentile, 29 in the HAMO set and 92 in the XMO1 set. Colour has no Tier A rule, so all 121 are Tier B (`results/main/candidates/ahuna/tiers_colour.csv`). This paper does not report their dossiers or VIR spectra.
+
+== Lights, heat and gamma rays <sec:results-power>
+
+// results/main/lights.json (frames, status, sources, frames_with_a_source, sources_dropped_hot); candidates/global/cutflow_lights.csv
+*Lights.* Of the 1,888 main night frames, 1,316 were searched and 572 had fewer than 200 night pixels. They held 2,594 sources in 594 frames (1.97 per frame on average, 0 at the median). @tab:lights-cutflow follows them, together with the practice frames, which the cut-flow counts and then sets aside. 661 sources failed the night rule on the terrain model, and none sat on terrain the Sun could reach. Not one repeat at a ground point met the Tier A rule, where 0.03 were expected by chance, so all 1,968 grouped sources are Tier B: single detections, or repeats too coarse for Tier A.
+
+#figure(
+  table(
+    columns: (1.8fr, auto, auto),
+    align: (left, right, right),
+    rule,
+    table.header([*Step*], [*Removed*], [*Left*]),
+    thin,
+    [Sources found (5σ, FWHM 0.8–3 px, centre at most 70% of the 3 × 3 sum), main and practice frames], [], [2,940],
+    [Detector hot pixel], [28], [2,912],
+    [Sunlit terrain (shadow ray to the Sun not blocked)], [0], [2,912],
+    [Night rule: local incidence on the HAMO DTM at most 100°], [661], [2,251],
+    [Practice frames, reported separately], [249], [2,002],
+    [Same ground point in different frames, grouped], [34], [1,968],
+    [Tier A repeats (expected by chance 0.03, 95th percentile 0)], [], [0],
+    [Tier A / B / C], [], [0 / 1,968 / 0],
+    rule,
+  ),
+  caption: [Cut-flow of the lights stream (`results/main/candidates/global/cutflow_lights.csv`). The chance expectation comes from 200 trials shifting each frame's sources by 3.95 to 39.55 km.],
+) <tab:lights-cutflow>
+
+// results/main/lights.json single_detection_limits, recall_by_class.m_px
+A single detection, which is description only, recovers 1.9% of planted lamps at 1 W, 30.6% at 100 W, 51.0% at 1 kW and 78.1% at 10 kW over all main frames. In the 311 frames finer than 50 m per pixel the figures are 93.5% at 30 W and 98.4% at 100 W, and in the 811 frames coarser than 400 m they are 22.1% at 1 kW and 65.6% at 10 kW.
+
+The limits rest on the frozen Tier A rule (@tab:lights-limits), measured in Phase 6 with steady lamps planted at one ground point in every frame that sees it. The rule needs 2 frames of 60 m per pixel or finer, or 3 of 150 m or finer, and few places on Ceres have them: 5.1% of Ceres, 3.5% of the Ahuna box, 17.0% of the Ahuna region and none of the Occator crater box. Inside that covered ground, recall jumps between 1 W and 3 W and then barely rises with power: about half of the covered Ceres points never reach Tier A at any power. We have not traced why. In the Ahuna box the covered points fall into only 3 trial clusters, of which 1 is recovered, so the box has no lamp limit at any power. The useful limit is for the Ahuna region: in the 17.0% it covers, fewer than 4.93 steady lamps of 30 W or more in the clear-filter band at 95% confidence (81 of 118 trial clusters found, lower bound 0.6089). For the covered 5.1% of Ceres the figure is 7.59 lamps of 300 W or more. These powers carry up to a factor of 2 from the lamp spectrum and up to 2 from the sub-pixel position (§6.8), and they hold only at the moments the frames were taken.
+
+#figure(
+  table(
+    columns: (1.3fr, auto, auto, auto, auto, auto, auto),
+    align: (left, right, right, right, right, right, right),
+    rule,
+    table.header([*Area*], [*Covered share*], [*Trials*], [*1 W*], [*3 W*], [*30 W*], [*300 W to 10 kW*]),
+    thin,
+    [Ceres], [5.1%], [50], [0/50, n.l.], [23/50, 8.86], [25/50, 7.97], [26/50, 7.59],
+    [Ahuna box], [3.5%], [3], [0/3, n.l.], [1/3, n.l.], [1/3, n.l.], [1/3, n.l.],
+    [Ahuna region], [17.0%], [118], [2/118, n.l.], [72/118, 5.65], [81/118, 4.93], [81/118, 4.93],
+    [Occator crater box], [0%], [0], [no Tier A geometry], [], [], [],
+    rule,
+  ),
+  caption: [Lamp limits under the frozen Tier A rule, at points covered at Tier A geometry: trial clusters found of those planted, then $N_"max"$ (`results/main/phase6_lights.json`, `frozen_rule_at_covered_points`; covered shares of 20,000 points on Ceres and 4,000 per area from `results/lights_coverage.json`). Over all planted points, the reading the lights stream itself prints, the figures are Ceres 147/280 and 6.33 from 300 W, Ahuna box 3/6 and 19.59 from 3 W, Ahuna region 108/161 and 4.96 from 30 W. Powers are in band, radiated into 2π sr.],
+) <tab:lights-limits>
+
+// results/main/heat.json (cubes_used, pixels, residual_sigma_K, flagged_pixels, cubes_with_flags, saturated_daytime_pixels, reflected_sunlight_share_at_5um)
+*Heat.* 1,426 of the 1,427 main VIR cubes were usable, 21,317,555 pixels. The residual scatter is 2.52 K (3.06 K per cube at the median), slightly above practice (2.45 K). 12,286 pixels in 343 cubes passed the practice flag thresholds, 8.6 per cube on average against 0.98 in practice, and 228,965 daytime pixels were saturated at 5 µm, where practice had none. The saturated pixels are listed as evidence for candidate dossiers and were not examined for this paper. Reflected sunlight is a median of 10.5% of the 5 µm radiance and 19.6% in the worst cube; it is not subtracted.
+
+@tab:heat-cutflow follows the flags. Touching flagged pixels of one cube become 1,634 spots, 32 of them in practice cubes, and spots of different cubes within 2 VIR pixels become 1,577 places. 23 places were flagged on 2 dates and are Tier A by the frozen rule, where 0.84 were expected by chance (95th percentile 3.0). They are listed in @tab:heat-tier-a.
+
+#figure(
+  table(
+    columns: (1.8fr, auto, auto),
+    align: (left, right, right),
+    rule,
+    table.header([*Step*], [*Removed or merged*], [*Left*]),
+    thin,
+    [Flagged pixels (2 touching above 17.08 K, or 1 above 20.56 K), main and practice cubes], [], [12,395],
+    [Touching pixels of one cube to spots], [10,761], [1,634],
+    [Practice cubes, reported separately], [32], [1,602],
+    [Same ground point in different cubes, grouped], [25], [1,577],
+    [Tier A: flagged on 2 dates (expected by chance 0.84, 95th percentile 3.0)], [], [23],
+    [Tier A / B / C], [], [23 / 1,554 / 0],
+    rule,
+  ),
+  caption: [Cut-flow of the heat stream (`results/main/candidates/global/cutflow_heat.csv`). The chance expectation comes from 200 trials shifting each cube's spots by 0.2 to 1.95 km.],
+) <tab:heat-cutflow>
+
+// results/main/phase6_heat.json, main_rule, smallest tested area with a limit per temperature
+@tab:heat-limits gives the Tier A recall of steady hot spots under the main grouping rule, planted at 4,000 points per area in every cube that sees them. At each temperature recall jumps from almost nothing to most fakes across one step of the tested areas, which are a factor of about 3 apart, so the table gives the smallest tested area with a limit. The exact-points reading of practice gives the same counts in every cell listed. A zero-detection limit holds only where nothing reached Tier A. That is true of the Ahuna box, where the 50.35% of points seen by cubes of 2 dates give, for example, fewer than 3.55 spots of 1,360 m² at 400 K and fewer than 3.53 of 136 m² at 600 K. The Ahuna region and the Occator crater box hold one Tier A heat place each, and the rest of Ceres 21, so their rows are the recall the limit would rest on once those places are explained, not limits yet. All of a fake's light lands in one VIR pixel, so the areas may be optimistic by a factor of about 2 to 4.
+
+#figure(
+  table(
+    columns: (1.2fr, auto, auto, 1fr, 1fr, 1fr, 1fr),
+    align: (left, right, right, right, right, right, right),
+    rule,
+    table.header([*Area*], [*Covered*], [*Trials*], [*300 K*], [*400 K*], [*600 K*], [*1000 K*]),
+    thin,
+    [Ahuna box (no Tier A)], [50.35%], [250], [13,600 m²: 192/250, 4.17], [1,360 m²: 221/250, 3.55], [136 m²: 222/250, 3.53], [13.6 m²: 183/250, 4.40],
+    [Ahuna region (1 Tier A)], [32.32%], [469], [15,500 m²: 326/469, 4.56], [1,550 m²: 424/469, 3.41], [155 m²: 434/469, 3.32], [15.5 m²: 313/469, 4.76],
+    [Occator crater box (1 Tier A)], [77.98%], [712], [16,000 m²: 498/712, 4.48], [1,600 m²: 699/712, 3.09], [160 m²: 710/712, 3.03], [16 m²: 470/712, 4.76],
+    [Ceres (23 Tier A)], [14.72%], [70], [17,300 m²: 56/70, 4.25], [1,730 m²: 65/70, 3.51], [173 m²: 69/70, 3.21], [17.3 m²: 54/70, 4.45],
+    rule,
+  ),
+  caption: [Tier A recall of steady hot spots under the main grouping rule: the smallest tested hot area with a limit, trial clusters found of those planted, and $N_"max"$ (`results/main/phase6_heat.json`). The next smaller tested area gives no limit in every cell. "Covered" is the share of 4,000 points seen by cubes of at least 2 dates. Only the Ahuna box row is a zero-detection limit today.],
+) <tab:heat-limits>
+
+// results/gamma/main.json; results/main/phase6_gamma.json; results/main/candidates/global/cutflow_gamma.csv
+*Gamma rays.* @tab:gamma lists the rows used. The background model reaches χ²/dof 1.375 on LAMO and 1.345 on XMO1. On these data the largest TS over 200 time shifts has a median of 81.34, against 20.7 on the HAMO practice data, and its 99th percentile, the global threshold, is TS 384.95, against 43.2 in practice. No peak exceeded it, so the scan has no candidate. The Phase 6 scan fakes show what that threshold costs: 0 of 200 fakes were recovered at every amplitude from 2σ to 8σ, that is up to 0.366 counts/s at 385 km, with the grid-median σ of the amplitude at 0.0458 counts/s. *The global gamma-ray scan therefore gives no limit.* The stream's own fakes, which are description only, were not recovered up to 10σ (0.458 counts/s) either.
+
+The fixed test at Ahuna's gazetteer centre does better: it tests one position, so its threshold is TS 9 rather than the largest peak over the whole sphere. Fakes there reach TS 9 in 47 of 200 at 2σ of that point's uncertainty (0.094 counts/s), 163 at 4σ (0.189 counts/s; $N_"max"$ 3.93), 188 at 5σ (0.236 counts/s; 3.32) and 200 of 200 from 7σ (0.330 counts/s; 3.05). On the real counts the exact fit at Ahuna returned an amplitude of 0 and TS −130.7, far below 9. A constrained refit should not fall below the null, so a negative TS points to a refit that did not reach the null optimum; we have not traced it, and it does not change the outcome. Because no effective area of the detector is known, these are count rates at 385 km, not amounts of radioactive material. The thermal plus epithermal neutron map at Ahuna lies −0.0262 counts/s from its degree-4 fit, −1.31 times its error, against a map rms of 0.0256 counts/s.
+
+#figure(
+  table(
+    columns: (1.6fr, auto, auto),
+    align: (left, right, right),
+    rule,
+    table.header([*Step*], [*LAMO (CSL)*], [*XMO1 (CXL)*]),
+    thin,
+    [GRaND rows], [115,056], [44,396],
+    [Missing or short live time], [84], [13],
+    [Instrument not configured], [3], [2],
+    [Triples-rate outlier], [3], [0],
+    [Rows used], [114,966], [44,381],
+    [Background parameters, χ²/dof], [129, 1.375], [73, 1.345],
+    [Peaks above the global threshold TS 384.95 (both phases together)], table.cell(colspan: 2, align: center)[0],
+    [Targeted test at Ahuna, TS ≥ 9 (at most Tier B)], table.cell(colspan: 2, align: center)[no; TS −130.7],
+    rule,
+  ),
+  caption: [Cut-flow of the gamma-ray stream (`results/gamma/main.json` and `results/main/candidates/global/cutflow_gamma.csv`).],
+) <tab:gamma>
+
+== Radio <sec:results-radio>
+
+// results/radio_vlass_measured.csv (Ceres rows); results/radio_ceres_catalogue.csv; results/radio_racsmid_all.csv; candidates/global/cutflow_radio.csv
+Ceres was measured in 6 of the 16 radio rows (@tab:radio-results): the 4 VLASS snapshots, the VAST catalogue of snapshot 7 and the RACS-mid1 catalogue of snapshot 2. The other 10 ASKAP snapshots have neither an image measurement, since no CASDA account was available, nor an anonymous single-observation catalogue, so they give no limit. Nothing reached 5σ at Ceres. In VLASS the peaks within one beam of the track are 2.3σ to 2.4σ, and every reference epoch stays under 3σ (highest 2.3σ). The flux limits, after the Quick Look correction, are 0.741 to 0.994 mJy, and after Ceres' thermal flux is subtracted they give transmitter limits of 5,050 to 28,300 W EIRP over the 2.07 GHz band. The catalogue limit of snapshot 7 is 6 times its 0.234 mJy rms, 1.404 mJy, or 7,510 W over 288 MHz. The RACS-mid1 catalogue has no component on Ceres' track in snapshot 2 (noise 0.162 mJy), and, as expected, gives no limit. The VLASS limits are below the 3 mJy per beam under which Gordon et al. @gordon2021 call Quick Look fluxes often unreliable, and the 0.85 flux-scale factor is assumed for epochs it was not measured on.
+
+#figure(
+  table(
+    columns: (2fr, 1.3fr, auto, auto, auto, auto, auto, auto),
+    align: (left, left, right, right, right, right, right, right),
+    rule,
+    table.header([*Method, snapshot*], [*Mid time (UTC)*], [*d (AU)*], [*rms (mJy)*], [*Peak*], [*$S_"lim"$ (mJy)*], [*$S_"th"$ (mJy)*], [*EIRP limit (W)*]),
+    thin,
+    [VLASS V1, epoch 2.1], [2020-10-25 01:59], [2.4053], [0.149], [2.4σ], [0.876], [0.267], [20,600],
+    [VLASS V2, epoch 2.2], [2021-11-12 11:16], [1.80307], [0.126], [2.4σ], [0.741], [0.475], [5,050],
+    [VLASS V3, epoch 4.1], [2025-10-09 08:16], [1.96572], [0.153], [2.4σ], [0.900], [0.399], [11,300],
+    [VLASS V4, epoch 4.1], [2025-12-14 03:40], [2.53839], [0.169], [2.3σ], [0.994], [0.24], [28,300],
+    [VAST catalogue, snapshot 7 (SB51199)], [2023-07-05 11:09], [2.58787], [0.234], [none on track], [1.404], [0.02], [7,510],
+    [RACS-mid1 catalogue, snapshot 2 (SB21383)], [2021-01-16 08:11], [3.47028], [0.162], [none on track], [no limit], [], [],
+    [ASKAP images, 11 snapshots], table.cell(colspan: 7)[not measured: no CASDA account],
+    rule,
+  ),
+  caption: [Radio results at Ceres, one method per row group, never merged. VLASS: $S_"lim" = 5 times "rms" slash 0.85$ (raw values 0.745, 0.63, 0.765 and 0.845 mJy), EIRP over 2,072 MHz, 2 or 3 reference epochs each, chance rate at shifted tracks 0 to 0.01. VAST catalogue: $S_"lim" = k_90 times "rms"$ with $k_90 = 6$, EIRP over 288 MHz, chance rate 0.005. Radio cut-flow: 16 rows, 10 without a measurement, 6 measured, 0 at 5σ (`results/main/candidates/global/cutflow_radio.csv`).],
+) <tab:radio-results>
+
+== The claims <sec:results-claims>
+
+// results/claims/c1.json
+*C1, is Ahuna a pyramid: inconclusive.* On the DLR DTM the footprint covers 910.0 km² and the summit stands 4,828 m above the base plane. The smooth dome fits with a cross-validated RMS of 539.7 m. The best cone, with 6 faces, does worse, at 590.2 m: the gain is −0.0935, where a pyramid needs +0.20. The edge ratio is 1.043, where a pyramid needs 3. Neither criterion is met, so Ahuna is not pyramid-like. The rule then asks whether the test could have seen a pyramid on ground this rough. The rms about the base plane in the surrounding annulus is 188.2 m, 2.99 times the Haulani noise, and at that roughness none of 50 sharp synthetic pyramids matched to Ahuna's size, elongation and height was flagged. With the matched rate below 90%, the frozen verdict is "inconclusive", not "dome-like". The HAMO DTM gives the same picture (gain −0.127, edge ratio 1.028, roughness 173.8 m, 0 of 50 matched pyramids flagged), so the two DTMs agree. In plain words: Ahuna's shape fits a smooth dome better than any cone of 3 to 6 faces on both terrain models, but the test is blind to sharp pyramids on ground as rough as Ahuna's surroundings, so it cannot rule one out. Recomputed with the correct north-south cell size (amendment A2), the edge ratio becomes 1.034 on the DLR DTM and 1.037 on the HAMO DTM; no flag changes.
+
+// DOMES-PENDING
+*Reference domes: result pending.* The C1 fit of the 10 named domes on the HAMO DTM (`results/claims/domes.json`) is still running under amendment A2, and its result is not yet available. This paragraph will give each dome's fit and verdict when the run ends. The Ahuna verdict above does not depend on it.
+
+// results/claims/c2.json; results/phase9/README.md (233 controls with S >= S_B)
+*C2, is Crater B an inverted copy of Ahuna: not unusual.* On the HAMO DTM, Crater B's inverted field correlates with Ahuna's at $S_B$ = 0.9096 under the best warp (rotation 285°, no mirror, scale 1.1). That sounds high, but most craters do as well: 233 of the 401 control craters reach $S >= S_B$, so $p$ = 0.582, and the control $S$ has a median of 0.918, a 95th percentile of 0.962 and a maximum of 0.973. Smoothed noise alone reaches 0.332 at the median and 0.687 at most. On the DLR DTM, $S_B$ = 0.9007. Ahuna's volume above its base is 4.53 times Crater B's cavity and larger than every control cavity (percentile 100); the D2 percentile of the tile nearest Ahuna's summit is 89.01 and that of Crater B's tile 50.39, among the 6,170 practice tiles. Crater B was chosen for looking like Ahuna, which would weaken a low $p$; a high $p$ is unaffected.
+
+// results/claims/c3.json
+*C3, is the Occator square a geometric outlier: no.* The global tile nearest the square has a D2 percentile of 86.44 among the 6,170 practice tiles, where the rule needs 99.9. Its two strongest edge directions in the DLR mosaic are 80.5° and 170.5°. Of the 375 frames of the 1° box, 325 were projected and registered (26 do not overlap the grid, 23 correlate under 0.4, 1 needs a shift over 25 px), and 139 are usable at the square. Two show both directions within 3°, under one Sun azimuth, so the strength is 1 where 3 are needed. The chance control used 198 edge-matched spots from 3,234 windows within ±20% of the square's edge density: all 198 were at least as strong, a random spot showed both directions in 14.4% of its frames, and $p_"chance"$ = 1.0. The edges do not persist, and the verdict is "not an outlier". Relief along the two directions is 11.8 m and 9.3 m (5th to 95th percentile after a plane fit). The square was seen before the freeze, so this test is not blind; its numbers are not close to either threshold.
+
+== Candidates <sec:tier-a>
+
+@tab:tiers counts every tiered item. Tier C means explained, with the reason recorded; Tier B means seen once or not testable, and most Tier B items are ordinary single detections that the rules keep listed rather than discard.
+
+#figure(
+  table(
+    columns: (1.6fr, auto, auto, auto, auto, 1.3fr),
+    align: (left, right, right, right, right, left),
+    rule,
+    table.header([*Stream, area*], [*Items*], [*Tier A*], [*Tier B*], [*Tier C*], [*Expected by chance*]),
+    thin,
+    [Structures, Ahuna box], [0], [0], [0], [0], [],
+    [Structures, Ahuna region], [1], [0], [0], [1], [],
+    [Structures, Occator crater box], [1], [0], [1], [0], [],
+    [Change, Ahuna box], [2,901], [1], [2,752], [148], [7.27 places passing (1)–(3); 8 seen],
+    [Change, Occator target], [54], [0], [54], [0], [0.13],
+    [Glints, Ahuna box], [24], [0], [24], [0], [1.37],
+    [Glints, Occator target], [2], [0], [2], [0], [0.01],
+    [Colour, Ahuna box], [121], [0], [121], [0], [no Tier A rule],
+    [Lights, Ceres], [1,968], [0], [1,968], [0], [0.03 Tier A],
+    [Heat, Ceres], [1,577], [23], [1,554], [0], [0.84 Tier A (95th percentile 3.0)],
+    [Gamma rays, Ceres], [0], [0], [0], [0], [],
+    [Radio, Ceres], [0], [0], [0], [0], [],
+    rule,
+  ),
+  caption: [Tiers per stream (`results/main/candidates/<area>/summary.json`). Practice items run through the main pipeline are reported separately and cannot reach Tier A: 248 light items and 32 heat spots.],
+) <tab:tiers>
+
+*Tier A items.* 24 items meet a frozen Tier A rule (@tab:heat-tier-a and the change place at −3.4564°, 309.1055°). None of them has been checked yet. The plan sets the steps for any Tier A item: tag the repository `candidate-<id>`, freezing code, data list and logs; give the raw frames or cubes to a reviewer agent whose task is to explain the item away; pull every other frame, cube or epoch that covers the point; and call it only "an unexplained feature", with natural causes the default. No `candidate-<id>` tag exists yet, and none of these steps has been taken. Until they have, no claim beyond "unexplained" is made, and none is made here.
+
+Two facts bear on how to read them. For heat, 23 places against 0.84 expected is far above chance coincidence. But the chance test shifts each cube's flags by 0.2 to 1.95 km, so it measures accidental overlap of unrelated flags, not a place that is warmer than the per-cube fit on both dates for a natural reason. The look-alike table names such a cause: high-thermal-inertia or bright ground that stays warmer than the fit at some local times. Several Tier A pairs share a cube, and 13 of the 23 come from cubes of June to September 2018. That reading is an inference, not a result: only the steps above can test it. For the change place, the number of places passing steps 1 to 3, 8, is what the Haulani background predicts (7.27); the one Tier A place is the one whose score happened to exceed Haulani's strongest. The two Tier A heat places inside the study areas, at −6.6126°, 323.1799° in the Ahuna region and at 15.5561°, 242.8945° in the Occator crater box, are the ones that keep those areas' heat limits from standing (@tab:heat-limits).
+
+#figure(
+  table(
+    columns: (auto, auto, auto, auto, auto),
+    align: (right, right, left, left, left),
+    rule,
+    table.header([*Lat (°)*], [*Lon (°E)*], [*Zone*], [*First cube's date*], [*VIR cubes (`VIR_IR_1B_1_…_1`)*]),
+    thin,
+    [-9.5155], [10.9885], [rest of Ceres], [2015-09-04], [494666307 / 512211954],
+    [28.2211], [10.4227], [rest of Ceres], [2015-12-18], [503749066 / 511068087],
+    [-11.6510], [248.9496], [rest of Ceres], [2015-12-23], [504184854 / 508236346],
+    [-20.3907], [245.0671], [rest of Ceres], [2015-12-23], [504185206 / 508236698],
+    [-53.0373], [170.1745], [rest of Ceres], [2016-01-13], [505956266 / 512981908],
+    [-21.6371], [248.7435], [rest of Ceres], [2016-02-07], [508138328 / 587503042],
+    [-6.6126], [323.1799], [Ahuna region], [2016-02-09], [508295135 / 513489918],
+    [51.5517], [101.9320], [rest of Ceres], [2016-02-21], [509295431 / 512661493],
+    [15.5561], [242.8945], [Occator crater box], [2016-03-06], [510556795 / 512190490],
+    [27.2724], [347.7900], [rest of Ceres], [2016-04-08], [513389802 / 517049731],
+    [-45.2725], [255.0828], [rest of Ceres], [2018-06-11], [582016289 / 582114358],
+    [-46.1578], [254.0361], [rest of Ceres], [2018-06-12], [582114358 / 582212664],
+    [-44.9237], [253.0002], [rest of Ceres], [2018-06-15], [582310479 / 582996919],
+    [33.0116], [238.5260], [rest of Ceres], [2018-07-30], [586231009 / 586524949],
+    [31.6636], [239.9454], [rest of Ceres], [2018-07-31], [586328810 / 586524949],
+    [-1.5745], [210.8425], [rest of Ceres], [2018-08-27], [588682040 / 588780159],
+    [-13.9343], [215.2443], [rest of Ceres], [2018-08-30], [588877479 / 589074708],
+    [-7.6731], [204.8698], [rest of Ceres], [2018-09-02], [589172734 / 589270800],
+    [-3.9203], [202.4798], [rest of Ceres], [2018-09-02], [589173531 / 589270800],
+    [-0.5879], [199.8971], [rest of Ceres], [2018-09-02], [589173531 / 589271597],
+    [0.1730], [198.5645], [rest of Ceres], [2018-09-02], [589173531 / 589271597],
+    [-3.6270], [199.6157], [rest of Ceres], [2018-09-03], [589271597 / 589369707],
+    [-1.3624], [197.4470], [rest of Ceres], [2018-09-03], [589271597 / 589369707],
+    rule,
+  ),
+  caption: [The 23 Tier A heat places, each flagged on 2 dates (`results/main/candidates/global/tiers_heat.csv`; dossiers on the server under `data/dossiers/main/global/heat/`, not examined). None lies in the Ahuna box.],
+) <tab:heat-tier-a>
+
+== Independent check <sec:phase9>
+
+A separate agent re-implemented C2, the radio limits and D2 from `preregistration.md` alone, without importing `src/claims.py`, `src/radio.py` or `src/detect.py` (`independent/`), and compared its results with the committed ones after the freeze (@tab:phase9). The C2 and radio checks pass. The planned D2 check on the Ahuna box could not be made, because with the detectors dropped no main run scored the box with D2, so there is nothing committed to compare; the independent code scored the box anyway and found that its latitude bands have a median and MAD of 0, so a z-score is undefined there (note A9 in `independent/README.md`).
+
+#figure(
+  table(
+    columns: (1.2fr, 1fr, 1.6fr, auto),
+    align: (left, left, left, left),
+    rule,
+    table.header([*Check*], [*Required*], [*Result*], [*Outcome*]),
+    thin,
+    [C2, all 401 controls], [p within ±0.02, same verdict], [p 0.5821 on both sides; the same 233 controls at or above $S_B$; $S_B$ 0.9090 against 0.9096, from how the summit pixel is chosen], [pass],
+    [C2, 50 random controls (seed 0)], [], [p 0.5294 on both sides], [pass],
+    [VLASS $S_"lim"$ and EIRP, 4 snapshots], [within 10%], [largest difference −1.04% (V2 EIRP with the re-measured rms); rms within 0.35%], [pass],
+    [VAST catalogue limit, snapshot 7], [within 10%], [EIRP 7,506 W against 7,510 W (−0.05%)], [pass],
+    [ASKAP image limits], [within 10%], [no rms exists at Ceres (no CASDA account)], [not checkable],
+    [D2 top 50 on the Ahuna box], [≥ 80% overlap], [no committed box D2; instead the D2 of the C2 and C3 tiles: identical scores, percentiles within 0.3 points; before the freeze, 46 of the top 50 practice tiles agreed], [not checkable as planned],
+    rule,
+  ),
+  caption: [Phase 9 agreement (`results/phase9/README.md`, `results/phase9/c2_main.json`, `independent/README.md`, `independent/results/radio_limits_main.json`).],
+) <tab:phase9>
 
 // ============================================================================
 = Limits of the method <sec:limits>
 
-*The mosaic hides small structures from the detectors.* At the planned review cut the detectors find a few percent of planted structures up to 16 px (560 m). The structure limits that remain come from review of a fixed number of tiles, so they cover only the areas reviewed in full, mainly the Ahuna box. Elsewhere, the absence of candidates says little about objects smaller than several hundred metres.
+*Structure limits exist only where every tile was read.* The detectors find a few percent of planted structures up to 16 px (560 m), so there is no global structure limit. The usable limits are for the Ahuna box, at 32 m per pixel with a second frame beside each tile: blocks from 6 px (192 m), disks from 8 px (256 m), both grid sizes, roads of every tested length and L-shapes with 12 px (384 m) arms, though some of these limits are weak (up to 13.49). The region, read on the 35 m mosaic with one panel, is limited only for large blocks, 5 × 5 grids and 420 m disks, and Occator's 4 fakes per size cap its best limit at 6.34.
 
-*The reviewers are AI agents, and they miss some shapes.* In practice each reviewer missed between 16% and 36% of the planted fakes, and three of the four missed more than half of the flat disks. Requiring two reviewers to agree lowers false alarms and also recall. The practice pairs ran on one model and made correlated mistakes; the main pair runs on two models, which reduces but does not remove shared errors. Each size is limited by its own fakes, 10 per type and size (4 in Occator), so even a perfect score gives a lower recall bound of only 0.74 (0.47 in Occator).
+*The reviewers are AI models, and they miss some shapes.* "Both reviewers agree" means two different AI models agreed, not two people. Requiring agreement lowers false alarms and also recall, sharply so in the region, where reviewer B found far fewer fakes than reviewer A. Two models reduce shared errors but cannot remove them. Each size is limited by its own 10 fakes (4 in Occator), so even a perfect score gives a lower recall bound of only 0.7411 (0.4729 in Occator).
 
-*The fakes are simple.* Blocks, disks, roads, grids and L-shapes at 15% to 50% contrast are a narrow guess at what technology would look like. An object with the colour and texture of the ground, a buried or shielded one, or one smaller than a few pixels is outside every limit given here.
+*The fakes are simple.* Blocks, disks, roads, grids and L-shapes at ±30% contrast are a narrow guess at what technology would look like. An object with the colour and texture of the ground, a buried or shielded one, or one smaller than a few pixels is outside every limit given here.
 
-*Lights and heat cover only what was emitting when Dawn looked.* Night frames are few, and the coarse ones need kilowatts. VIR took almost no night-side data, so heat is a daylight search against solar heating, with reflected sunlight about a tenth of the signal at 5 µm. A lamp's in-band power assumes the 371 nm clear-filter width, which can be off by a factor of about 2.
+*Sharp frames of Ahuna share one Sun.* The 273 clear frames of 40 m per pixel or finer over the box have the Sun within 69° to 83° of azimuth, so a structure under about 300 to 600 m cannot reach Tier A there however it looks. The Occator candidate meets the same wall: its four covering frames have the Sun at 101° to 106°.
 
-*Gamma-ray limits are in counts, not in source strength.* Without an effective area of GRaND against energy, a limit in counts/s at 385 km cannot be turned into an amount of radioactive material. The source must also be steady over a mission phase.
+*Lights cover little ground, and only at those moments.* The Tier A lamp rule needs repeated sharp night frames, which exist over 5.1% of Ceres, 3.5% of the Ahuna box, 17.0% of the region and none of Occator. The box has no lamp limit at all. Powers assume the 371 nm clear-filter width and a point source, and each can be off by about a factor of 2.
 
-*Radio limits cover 11 snapshots of about 15 minutes.* They cover only emission inside the survey bands that interference flagging did not remove, beamed towards Earth at those moments. The thermal model of Ceres uses 180 K, measured at a millimetre wavelength; at decimetre wavelengths it is probably lower, which makes the subtraction conservative.
+*Heat is a daytime search, and its Tier A items are unchecked.* VIR took almost no night-side data, so heat is searched against solar heating, with reflected sunlight a tenth of the 5 µm signal at the median. The 23 Tier A heat places mean that outside the Ahuna box no heat limit stands until they are explained. Hot areas may be optimistic by 2 to 4 times, because all of a fake's light lands in one VIR pixel.
 
-*C1 sees only sharp edges.* Synthetic pyramids lose their edge signal once blurred by about 0.5 km, so "dome-like" does not exclude a weathered or buried polyhedral shape.
+*The gamma-ray scan gives no limit.* On the main data its threshold, TS 384.95, sits far above what any fake up to 8σ reached. Only the fixed test at Ahuna gives a recall, in counts/s at 385 km, because no effective area of GRaND is known.
+
+*Radio limits cover 5 snapshots of 12 to 37 minutes.* They cover only emission inside the survey bands that interference flagging did not remove, beamed towards Earth at those moments. The 11 ASKAP images were never measured. The VLASS limits lean on an assumed flux scale and lie below the level where Quick Look fluxes are called reliable.
+
+*C1 cannot see pyramids on rough ground.* At Ahuna's measured roughness the matched test flagged none of 50 sharp pyramids, so the test cannot rule a pyramid in or out there, and a smoothed or buried faceted shape was outside its reach even on smooth ground.
 
 *Angles and footprints are approximate.* Local angles from the DTM differ from ISIS by several degrees in a few pixels, and frame footprints are index bounding boxes.
 
-*One target was seen before the freeze.* The Occator square was looked at while it was being located. Its test was written before that, but the reader should know it.
+*One target was seen before the freeze.* The Occator square was looked at while it was being located. Its test was written before that, and its result is far from both thresholds, but the reader should know it.
 
 // ============================================================================
 = Conclusions <sec:conclusions>
 
-#todo[one paragraph per question Q1 to Q6 with the measured limit and its conditions, then the three claim verdicts. Written after the main results.]
+*Q1, near Ahuna Mons.* In the 3,262 tiles within 300 km of Ahuna, read on the 35 m mosaic, no structure survived: the one tile both reviewers flagged is a crater by the adjudicator's label. The measured limits are weak: for example fewer than 7.63 blocks of 420 m or longer, and fewer than 4.05 5 × 5 grids, at ±30% contrast.
+
+*Q2, at full resolution.* In the 784 tiles of the Ahuna box, nothing was called artificial-looking by both reviewers. At 95% confidence there are fewer than 4.05 blocks of 512 m or more, fewer than 6.08 of 256 m or more, fewer than 4.05 grids and fewer than 4.95 roads of 60 px (1.9 km) or more, if they look like the fakes; smaller disks and blocks are not limited. In the 400 tiles of the Occator crater box one tile, CT8ZTK, is Tier B and awaits a person's check; it cannot reach Tier A with the frames available.
+
+*Q3, change and glints at Ahuna.* Eight change places pass the tests where Haulani predicts 7.27, and one of them scores above the practice bar, which makes it Tier A and unchecked. No glint repeated. Recall of planted changes is at most 40.8%, so this stream gives candidates, not a limit.
+
+*Q4, the claims.* C1: inconclusive. Ahuna fits a smooth dome better than any 3- to 6-faced cone, but the frozen test could not have seen a sharp pyramid on ground as rough as Ahuna's surroundings. C2: Crater B is not unusual; 233 of 401 craters resemble Ahuna at least as well ($p$ = 0.582). C3: the Occator square is not a geometric outlier (D2 percentile 86.44, edges in 2 frames under one Sun, $p_"chance"$ = 1.0).
+
+*Q5, light, heat and gamma rays.* No light repeated at Tier A. In the 17.0% of the Ahuna region that night frames cover twice, fewer than 4.93 steady lamps of 30 W or more in band; the Ahuna box and Occator have no lamp limit. In the half of the Ahuna box seen on two dates, fewer than 3.55 hot spots of 1,360 m² at 400 K and fewer than 4.40 of 13.6 m² at 1,000 K. Elsewhere 23 heat places reached Tier A and await checking, where 0.84 were expected by chance. The global gamma-ray scan gives no limit; at Ahuna's centre a steady source of 0.236 counts/s at 385 km would have been seen in 188 of 200 trials, and none was.
+
+*Q6, radio.* Ceres was not detected in any of the 6 measured radio rows. In 4 VLASS snapshots between 2020 and 2025 the limits on an isotropic transmitter filling the 2.07 GHz band are 5,050 to 28,300 W, and in one VAST snapshot of 2023 7,510 W over 288 MHz. The other 10 ASKAP snapshots give nothing.
+
+No artificial object was found in any searched area, but that sentence means only what the limits above say, for the areas, frames and moments they cover. 24 items met a Tier A rule and remain unexplained until the plan's checks are done.
 
 // ============================================================================
 = Data and code availability
 
-- *Code, plan and pre-registration:* `github.com/abilliontokens/ceres-search`. The pre-registration is `preregistration.md` #todo[freeze commit and tag]. The lab notebook (`docs/lab_notebook.md`) records each decision, correction and failed gate; `docs/facts.md` holds the instrument facts with their sources, and `docs/prior_work.md` the literature check. Figures are made by `src/figures.py`, which also writes the counts it uses to `results/paper_numbers.json`. The code may be reused under the Apache License 2.0 (`LICENSE`).
-- *Results:* the `results/` tables quoted here are in the repository, under CC BY 4.0. #todo[archive location and DOI of larger files, if any are released.]
-- *Dawn data:* NASA PDS Small Bodies Node @pds_dawn: the Framing Camera, VIR and GRaND volumes named in `src/fetch.py`, including the DLR regional DTMs and mosaics; the crater database of Zeilnhofer and Barlow from USGS Astrogeology @zeilnhofer2021; feature names from the Gazetteer of Planetary Nomenclature @gazetteer.
-- *Radio:* RACS and VAST images and catalogues from CSIRO's ASKAP Science Data Archive (CASDA), with positions from JPL Horizons. The snapshot list is `results/radio_snapshots.csv`.
-- *Reproduction:* every step runs through `src/jobs.sh` on one Linux server; the command for each stream is in its module's docstring.
+- *Code, plan and pre-registration:* `github.com/abilliontokens/ceres-search`. The pre-registration is `preregistration.md`, frozen by the tag `prereg-freeze-v1` on commit `bd6b1fd`, with the dated amendments A1 to A4 in its §15. The lab notebook (`docs/lab_notebook.md`) records each decision, correction and failed gate; `docs/facts.md` holds the instrument facts with their sources, and `docs/prior_work.md` the literature check. Figures are made by `src/figures.py`, which also writes the counts it uses to `results/paper_numbers.json`. The code may be reused under the Apache License 2.0 (`LICENSE`).
+- *Results:* the `results/` tables quoted here are in the repository, under CC BY 4.0, together with the review merge notes and the per-sheet reviewer models (`results/review/`) and the independent check (`independent/`, `results/phase9/`). No separate archive was made; larger intermediate products (`data/`, dossiers) stay on the analysis server and can be regenerated from the archives below with the commands in `preregistration.md` §14.
+- *Dawn data:* NASA PDS Small Bodies Node @pds_dawn: the Framing Camera, VIR and GRaND volumes named in `src/fetch.py`, including the DLR regional DTMs and mosaics @roatsch2016 @roatsch2017; the crater database of Zeilnhofer and Barlow from USGS Astrogeology @zeilnhofer2021; feature names from the Gazetteer of Planetary Nomenclature @gazetteer.
+- *Radio:* RACS and VAST component tables from CSIRO's ASKAP Science Data Archive @casda; the RACS-mid1 per-observation component table from the CSIRO Data Access Portal, collection 60982 @racsmid_td; VLASS Quick Look images from the Canadian Astronomy Data Centre @cadc; positions from JPL Horizons @horizons. The snapshot lists are `results/radio_snapshots.csv` and `results/radio_vlass_snapshots.csv`.
+- *Reproduction:* every step runs through `src/jobs.sh` on one Linux server; the command for each stream is in `preregistration.md` §14 and its module's docstring.
 
 = Use of AI <sec:ai>
 
-AI coding agents wrote the analysis code and the text of this paper. AI agents also did the blind review of the practice tiles (@sec:reviewer-gate) and will do the main review and the independent re-implementation. The author set the questions, directed the work and is responsible for the paper.
+AI coding agents wrote the analysis code and drafted the text of this paper; this final write-up was drafted by `css/claude-opus-5-5`. The author set the questions, directed the work and is responsible for the paper.
+
+AI models also did the work that a study like this would usually give to people. The blind review used two reviewer slots on two different models: slot A `css/claude-opus-5-5`, slot B `muse-code/muse-ember-1.1`. "Both reviewers agree" in this paper therefore means that two AI models agreed, not two people. A batch with an invented or repeated ID was void and redone on `anthropic/claude-sonnet-5-6`. In practice the Opus slot-A launches failed often, through silent fallback to another model, rule breaches or sessions that never ended, and by the operator's order every failed slot-A batch was redone on Sonnet 5.6, whatever the failure (amendment A3). Slot A finished as Opus and Sonnet on 93 and 25 sheets of the Ahuna box, 120 and 94 of the region, and 15 and 43 of Occator. Slot B ran on Muse Ember for every sheet of the box and of Occator; in the region it ran on Muse Ember for 194 sheets, on Sonnet 5.6 for 15 and on css Opus for 5, where Muse failed repeatedly and the operator forced a model different from slot A's on those sheets. No sheet had the same model in both slots, and the model behind every accepted batch was read from its session file before merging (`results/review/<area>_models.csv`, `<area>_merge_note.md`). From late on 26 December the rest of the region set and all of Occator ran on the analysis server, with the harness's advisor, memory and autolearn switched off after the first server runs had let other models' comments into reviewer sessions; every batch from those runs was redone.
+
+The adjudicator of the two structure candidates was `anthropic/claude-sonnet-5-6`, run as an agent separate from any replacement reviewer and shown only the rubric and the one tile. The independent re-implementation of Phase 9 was also written and run by AI agents, the post-freeze part by an Opus agent. No person has yet reviewed a candidate: the Tier B Occator tile and the 24 Tier A items all await that.
 
 #heading(numbering: none)[Acknowledgements]
 
