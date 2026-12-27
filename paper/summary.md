@@ -1,80 +1,58 @@
 # Is there anything built on Ceres? What NASA's Dawn data can and cannot show
 
-*Plain-language summary. Draft of 26 December 2026, written before the main data were opened. Places marked **[open: ...]** are filled only after the main search has run; nothing in them may be guessed.*
+*Plain-language summary of `paper/main.pdf`, 27 December 2026. The comparison of Ahuna Mons with ten other domes on Ceres is still running; it does not change the result for Ahuna itself.*
 
 <!--
 Sources of every number below (same as paper/main.typ):
   6 June 2015, "pyramid-shaped" ........ NASA Photojournal PIA19574
   4 km high, 21 x 13 km ................ docs/prior_work.md (Ruesch et al. 2016)
-  115 by 113 km ........................ plan, Study areas
-  19 km crater ......................... plan, Study areas (Zeilnhofer and Barlow database)
-  35 m per pixel ....................... plan, Phase 2
-  11 ASKAP snapshots, 2019 to 2026, 12 to 15 minutes  results/radio_snapshots.csv
-  4 VLASS snapshots, 29 to 37 minutes . results/radio_vlass_snapshots.csv
-  1 W to 10 kW ......................... src/lights.py POWERS
-  300 to 1000 K ........................ src/vir_heat.py HOT_K
-  393 other craters .................... results/practice/claims_c2_controls.json n_valid
-  792 frames ........................... results/paper_numbers.json, docs/lab_notebook.md
-  420 m, 3.8%, 50% ..................... results/paper_numbers.json detector_gate_recall_12px_block_30pct (0.0375)
-  64% to 84%, 80% ...................... results/paper_numbers.json reviewers; docs/lab_notebook.md
-  15/16 blocks, 3/16 disks ............. results/paper_numbers.json reviewers.round2_both
-  144 invented rows .................... docs/lab_notebook.md
-  30 W 88%, 300 W 100%, 50 m ........... results/practice/lights.json recall_by_class.m_px "<50"
-  5.1% of Ceres, 3.5% of the Ahuna box . results/lights_coverage.json main
-  400 K, 1,370 m2, 94% ................. results/practice/heat.json tier_a (Haulani, 0.943)
-  eroded pyramids 0 of 6 ............... results/practice/claims_oof.json
-  97 of 100 pyramids, 0 of 100 domes ... results/practice/claims_validation.json
-  VLASS planet gate 4 of 4 ............. results/radio_vlass_measured.csv; preregistration.md 6.11
-  32 to 35 m per pixel ................. plan, Phase 2 (DLR 32 m, LAMO 35 m)
+  115 by 113 km, 300 km ................ plan, Study areas
+  784 / 3,262 / 400 tiles .............. results/main/candidates/{ahuna,region,occator}/cutflow_structures.csv
+  32 / 35 m per pixel .................. preregistration.md section 3
+  4.05 (512 m), 6.08 (256 m), pads ..... results/review/ahuna_limits.csv (n_max)
+  T43WRA crater, CT8ZTK, 101-106 deg ... results/review/structure_candidates_note.md
+  C1 0 of 50, inconclusive ............. results/claims/c1.json
+  C2 233 of 401, p 0.582 ............... results/claims/c2.json, results/phase9/README.md
+  C3 2 frames, 198 spots, p 1.0 ........ results/claims/c3.json
+  lamps 17.0%, 4.93, 30 W .............. results/lights_coverage.json, results/main/phase6_lights.json
+  heat half (50.35%), 3.55, 1,360 m2 ... results/main/phase6_heat.json
+  23 heat places, 0.84 by chance ....... results/main/candidates/global/summary.json
+  change 8 vs 7.27, 1 Tier A ........... results/main/candidates/ahuna/summary.json
+  gamma no limit; 188 of 200 ........... results/main/phase6_gamma.json
+  radio 5,050-28,300 W, 7,510 W ........ results/radio_vlass_measured.csv, results/radio_ceres_catalogue.csv
 -->
 
 ## The question
 
-In June 2015 NASA described a mountain on the dwarf planet Ceres as "pyramid-shaped". The mountain, Ahuna Mons, is about 4 km high and about 21 by 13 km across, and planetary scientists explain it as an ice volcano. Two papers have since compared features on Ceres with artificial shapes: a "square" in the bright spots of Occator crater, and the claim that a 19 km crater next to Ahuna Mons looks like an upside-down copy of the mountain.
+In June 2015 NASA described a mountain on the dwarf planet Ceres as "pyramid-shaped". The mountain, Ahuna Mons, is about 4 km high and 21 by 13 km across, and planetary scientists explain it as an ice volcano. Two papers have since compared features on Ceres with artificial shapes. Nobody had measured how big or bright something built on Ceres would have to be before NASA's Dawn spacecraft could have seen it. That is what this study measured.
 
-Nobody had measured how big or bright something built on Ceres would have to be before NASA's Dawn spacecraft could have seen it. That is what this study measures.
+## How it worked
 
-## How it works
+Nothing artificial is known to be on Ceres, so there is nothing real to test a search on. Instead we planted fake objects into the real data and counted how many the search found again: blocks, pads, roads, grids and L-shapes in the camera images; lamps on the night side; hot spots in infrared data; radioactive point sources in gamma-ray counts. Every rule was written down and frozen before the main data were opened.
 
-Nothing artificial is known to be on Ceres' surface, so there is nothing real to test the search on. Instead we plant fake objects into the real data and count how many the search finds again:
-
-- **Buildings and roads.** Blocks, flat disks, roads, grids and L-shapes are drawn into Dawn's camera images, which show Ceres at 32 to 35 m per pixel. Two AI reviewers, running on different AI models, look at every image tile around Ahuna Mons and in Occator crater without knowing which ones hold a fake.
-- **Lights at night.** Fake lamps of 1 W to 10 kW are added to pictures of Ceres' night side.
-- **Heat.** Fake hot spots at 300 to 1000 K (about 30 to 730 °C) are added to infrared measurements.
-- **Radioactivity.** Fake point sources are added to Dawn's gamma-ray counts.
-- **Radio.** Eleven short snapshots by an Australian radio telescope (ASKAP) and four by a US one (the VLA's sky survey, VLASS) happened to include Ceres between 2019 and 2026. They can show whether Ceres was transmitting at those moments.
-
-All the rules were written down before the data were opened, then practised on parts of Ceres far from the targets. The main target, a box of about 115 by 113 km around Ahuna Mons, stays unopened until the rules are frozen. It is covered by 792 close-up camera frames.
-
-## What practice already showed
-
-Practice changed the study, and the failures are part of the result.
-
-- **The computer search does not work on Ceres' craters.** It found only 3.8% of planted 420 m blocks; the plan required 50%. Ceres is so covered in craters that one more square shape barely stands out. As the plan says, the automated search of the whole of Ceres stops here. Instead every image tile within 300 km of Ahuna Mons and in Occator crater is looked at by eye, so that part goes ahead.
-- **The AI reviewers miss some shapes.** In two rounds they marked between 64% and 84% of the fakes as artificial-looking; the plan required 80%. They catch blocks and grids well (both reviewers agreed on 15 of 16 blocks) but often miss flat disks (3 of 16). From now on, a tile counts as a candidate only if two reviewers agree. One reviewer made up 144 answers for pages it had not looked at; its work was thrown away and the checks were tightened.
-- **Lights and heat are easier, where the data reach.** In the sharpest night pictures (finer than 50 m per pixel) a lamp giving out 30 W of light was found 88% of the time, and a 300 W lamp every time. But a light counts only when it is seen twice at the same place, and night pictures sharp enough for that cover only about 5% of Ceres and 3.5% of the box around Ahuna Mons. A hot patch of 1,370 m² at 400 K (about 130 °C), seen in infrared data from two dates, was found 94% of the time.
-- **The pyramid test sees only sharp edges.** It flagged 97 of 100 made-up sharp pyramids of Ahuna's size and none of 100 smooth domes, but none of 6 pyramids with worn-down edges. So "dome-like" would rule out a sharp pyramid, not a weathered one.
-- **Radio images need a login.** The US radio survey passed its check on planets (Saturn and Mars found every time); the Australian images still need an archive account, so those 11 snapshots may end up without limits.
-- **One target was seen early.** The Occator "square" was looked at while locating it, before the rules were frozen. Its test had been written down earlier and was not changed.
+Practice changed the plan. The computer search found only 3.8% of planted buildings among Ceres' craters, so instead two AI reviewers, running on two different AI models, looked at every image tile in three areas: a box of about 115 by 113 km around Ahuna Mons, the ground within 300 km of it, and Occator crater. A tile counted only if both models called it artificial-looking. These reviewers are AI models, not people.
 
 ## What we found
 
-**[open: main result in one or two sentences; written after the main search.]**
-
-- **Around Ahuna Mons:** **[open: whether any tile was marked artificial-looking by both reviewers, and the smallest building size the search would have caught.]**
-- **Is Ahuna Mons a pyramid?** **[open: verdict of test C1: pyramid-like, dome-like or inconclusive.]**
-- **Is the crater next to it an upside-down copy?** **[open: verdict of test C2 and how unusual the match is among 393 other craters.]**
-- **Is the Occator square unusual?** **[open: verdict of test C3.]**
-- **Lights, heat and radioactivity:** **[open: smallest lamp, hot spot and gamma-ray source the search would have caught at Ahuna Mons.]**
-- **Radio:** **[open: transmitter power limits for the 11 snapshots, or "not measured" if image access is not available.]**
+- **Around Ahuna Mons, in the sharpest images.** In 784 tiles at 32 m per pixel, the two reviewers never both flagged a tile. Judging by the fakes they did find, the 95% upper limit is 4.05 block-shaped objects 512 m long or larger, and 6.08 of 256 m or larger, if real ones look like the fakes. Blocks of 128 m and flat pads under 256 m across were missed too often to say anything.
+- **Within 300 km of Ahuna.** The limits are much weaker there. One tile was flagged by both reviewers; a third AI model called it a crater.
+- **Occator crater.** One tile was flagged by both reviewers: a bright patch about 1 km across with straight sides. The third model called it artificial-looking. It stays a "maybe" (Tier B). All four sharp images of it have sunlight from the same direction, so the check that rules out a trick of light cannot be done. A first look suggests a small crater with straight walls or a flat-topped hill. No person has checked it yet.
+- **Is Ahuna Mons a pyramid? Inconclusive.** It fits a smooth dome better than any pyramid of 3 to 6 faces. But the ground around it is so rough that the test missed all 50 made-up sharp pyramids of its size, so it cannot rule a pyramid out either.
+- **Is the crater next to it an upside-down copy? No.** 233 of 401 other craters match Ahuna at least as well.
+- **Is the Occator "square" unusual? No.** Its edges show in only 2 images, both lit the same way, and all 198 random comparison spots did as well.
+- **Lights.** No light was seen twice in the same place. Night images sharp enough for that check cover little ground: in the 17% of the area around Ahuna that they do cover, the 95% upper limit is 4.93 steady lamps of 30 W or more. For the box around Ahuna itself and for Occator there is no lamp limit.
+- **Heat.** In the half of the Ahuna box seen on two dates, the 95% upper limit is 3.55 hot spots of 1,360 m² at 400 K (about 130 °C). Elsewhere on Ceres, 23 places looked warm on two dates, where chance alone would give 0.84. They have not been checked yet. Ground that holds heat longer than its surroundings is an obvious natural candidate, and until the checks are done the rules allow only the words "unexplained feature".
+- **Change.** One place in the Ahuna box passed every test for something that appeared or disappeared. The number of places passing those tests, 8, is about what practice ground gives (7.27), but this one must be checked like the warm places.
+- **Radioactivity.** The search over all of Ceres could not find any of the planted sources, even the strongest, so it sets no limit. A test aimed only at the centre of Ahuna Mons would have caught a source of 0.236 counts per second, as measured from 385 km, in 188 of 200 tries, and found nothing.
+- **Radio.** Ceres was not detected in 4 snapshots by the VLA sky survey (2020 to 2025) or in 1 by the Australian ASKAP telescope (2023). That rules out a transmitter of more than 5.05 to 28.3 kW sending in all directions across the observed band at those moments (7.51 kW in the ASKAP snapshot). Ten more ASKAP snapshots need an archive account and give nothing.
 
 ## What this cannot tell you
 
-- Something small, buried, shielded, the same colour as the ground, or switched off when Dawn looked would not be seen.
-- Away from Ahuna Mons the search cannot put a size limit on buildings, because the computer search failed its test.
-- The radio snapshots last 12 to 37 minutes each. A transmitter that was off, or not pointed at Earth, at those moments would not show.
-- A null result means "nothing above these limits", not "nothing there".
+- Something small, buried, roofed, the same colour as the ground, or switched off when Dawn looked would not be seen.
+- Away from these three areas the search puts no size limit on buildings at all.
+- Two AI models agreeing is not two people agreeing; both can miss the same thing.
+- The 24 places that passed a strongest-level test (23 warm, 1 changed) are unexplained only until they are checked, and natural causes are the default.
 
-**[open: one closing sentence on what the limits mean, written after the main search.]**
+So "no artificial object found" holds only with these limits attached: for the areas, sizes, powers and moments listed above, and nowhere else.
 
 *Full paper: `paper/main.pdf`. Code, rules and lab notebook: github.com/abilliontokens/ceres-search.*
