@@ -1,0 +1,49 @@
+fake_type,long_side_px,reviewer,found,planted,recall,recall_low95,n_max,n_max_point,text
+block,4,A,6,10,0.6,0.3035,9.88,5.0,fewer than 9.9
+block,4,B,1,10,0.1,0.0051,,30.0,not limited
+block,4,both,1,10,0.1,0.0051,,30.0,not limited
+block,6,A,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+block,6,B,6,10,0.6,0.3035,9.88,5.0,fewer than 9.9
+block,6,both,6,10,0.6,0.3035,9.88,5.0,fewer than 9.9
+block,8,A,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+block,8,B,8,10,0.8,0.4931,6.08,3.75,fewer than 6.1
+block,8,both,8,10,0.8,0.4931,6.08,3.75,fewer than 6.1
+block,12,A,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+block,12,B,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0
+block,12,both,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0
+block,16,A,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+block,16,B,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+block,16,both,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+grid,10,A,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+grid,10,B,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+grid,10,both,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+grid,18,A,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+grid,18,B,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+grid,18,both,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+lshape,6,A,6,10,0.6,0.3035,9.88,5.0,fewer than 9.9
+lshape,6,B,3,10,0.3,0.0873,,10.0,not limited
+lshape,6,both,2,10,0.2,0.0368,,15.0,not limited
+lshape,12,A,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0
+lshape,12,B,6,10,0.6,0.3035,9.88,5.0,fewer than 9.9
+lshape,12,both,6,10,0.6,0.3035,9.88,5.0,fewer than 9.9
+pad,3,A,1,10,0.1,0.0051,,30.0,not limited
+pad,3,B,0,10,0.0,0.0,,,not limited
+pad,3,both,0,10,0.0,0.0,,,not limited
+pad,5,A,2,10,0.2,0.0368,,15.0,not limited
+pad,5,B,0,10,0.0,0.0,,,not limited
+pad,5,both,0,10,0.0,0.0,,,not limited
+pad,8,A,7,10,0.7,0.3934,7.63,4.29,fewer than 7.6
+pad,8,B,5,10,0.5,0.2224,13.49,6.0,fewer than 13.5
+pad,8,both,5,10,0.5,0.2224,13.49,6.0,fewer than 13.5
+pad,12,A,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+pad,12,B,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0
+pad,12,both,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0
+road,20,A,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0
+road,20,B,7,10,0.7,0.3934,7.63,4.29,fewer than 7.6
+road,20,both,7,10,0.7,0.3934,7.63,4.29,fewer than 7.6
+road,60,A,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0
+road,60,B,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+road,60,both,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0
+road,150,A,10,10,1.0,0.7411,4.05,3.0,fewer than 4.0
+road,150,B,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0
+road,150,both,9,10,0.9,0.6058,4.95,3.33,fewer than 5.0

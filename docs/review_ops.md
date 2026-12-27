@@ -166,6 +166,37 @@ Run the sets one at a time (Ahuna box first). Everything below is after the free
    `data/review_ops/ahuna/models.csv` is the record of which model labelled which sheet;
    copy it beside the merge output when the results are committed.
 
+## Running the reviewers on the server (used from 2026-12-26 23:40)
+
+The PC ran out of memory during the region set (another job) and could not start agents, so
+the rest of the region set and the whole Occator set ran on the server. Same contract text,
+same models and image budgets; the checker and the board are unchanged.
+
+- **omp:** a private omp 19.8.14 in `~/omp-ceres/bin/omp` (the system `/usr/local/bin/omp`
+  is left alone), agent dir `~/omp-ceres/agent` with the PC's `config.yml` and `models.yml`
+  (the image budgets) and the PC's credentials (`omp auth export | omp auth import -`).
+- **Nothing but the contract reaches a reviewer:** `~/omp-ceres/review-overlay.yml` turns off
+  the advisor, memory, autolearn, TTSR, hindsight and goal. A top-level `omp -p` run otherwise
+  gets the advisor, which injects other models' comments into the session. PC subagents never
+  get it. The first server runs (23:40-23:52) had it on. Every batch from them either failed
+  its check or is listed in `data/review_ops/<set>/rejected.txt` and was redone.
+- **One wave:** `bash ops/server_review.sh data/review_ops/<set>/<wave>.json [parallel]` gives
+  each batch the wave's contract and task on stdin to `omp -p` on its slot's model (`task` →
+  css Opus, `sonic` → Muse Ember, both with read and write; `reviewer` → Sonnet 5.6, read
+  only). It runs from `ops/pcroot`, where `C:/ET_Study/ceres-search` is a symlink to the
+  clone, so the task's PC paths resolve and the checker's path matching (rubric, batch folder)
+  works as for PC runs. It keeps the session as `sessions/<agent>.jsonl`.
+- **A whole set:** `bash ops/review_cycle.sh <set> [rounds]` loops board → redo → launch →
+  run → `save-reply` until the board prints its merge line. Slot A redos run on Sonnet 5.6 by
+  operator order; slot B redos run on their own model (a void one on the replacement model).
+  It skips CSV rebuilds for batches in `rejected.txt`. When the same batch kept failing on
+  Muse, the operator forced a model that differs from the other slot's model for those
+  sheets (`redo --model`); the merge notes in `results/review/` list these cases.
+- **Rejecting a batch:** move its folder to `batches_rejected/` and add a `batch reason` line
+  to `rejected.txt`. The board then reads it as `incomplete`, and `redo` picks it up.
+- **Board crash on a CSV:** an unquoted comma in a class or note breaks the board's CSV
+  reader. Reject that batch the same way.
+
 ## What the session check proves, and what it cannot
 
 `python src/review_ops.py check-session <file>.jsonl --expect <model>` reads one session

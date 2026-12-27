@@ -1,0 +1,17 @@
+fake_type,size,found,planted,recall,recall_low95,n_max,n_max_point,text,this_size_or_larger,ladder_average
+block,4,0,4,0.0,0.0,,,not limited,not limited,fewer than 7.6
+block,6,1,4,0.25,0.0127,,12.0,not limited,not limited,fewer than 5.8
+block,8,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1,fewer than 12.1,fewer than 4.5
+block,12,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 4.4
+block,16,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3
+grid,10,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 4.4
+grid,18,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3
+lshape,6,1,4,0.25,0.0127,,12.0,not limited,not limited,fewer than 10.4
+lshape,12,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3
+pad,3,0,4,0.0,0.0,,,not limited,not limited,fewer than 16.9
+pad,5,0,4,0.0,0.0,,,not limited,not limited,fewer than 12.2
+pad,8,2,4,0.5,0.0976,,6.0,not limited,not limited,fewer than 7.5
+pad,12,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3,fewer than 6.3,fewer than 6.3
+road,20,1,4,0.25,0.0127,,12.0,not limited,not limited,fewer than 12.2
+road,60,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1,not limited,fewer than 10.4
+road,150,2,4,0.5,0.0976,,6.0,not limited,not limited,not limited

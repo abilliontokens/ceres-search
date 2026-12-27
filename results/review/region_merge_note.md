@@ -1,0 +1,6 @@
+# Ahuna region review merge (2026-12-27)
+
+- 214 sheets of 16 tiles, both slots, merged with the board's merge line unchanged (no repeated batches).
+- Slot A named css/claude-opus-5-5, slot B muse-code/muse-ember-1.1. Redos: slot A on anthropic/claude-sonnet-5-6 (operator order: failed Opus reviewers are redone on Sonnet 5.6); slot B on its own model, void B batches on Sonnet by the review_ops rule. Sheets 196-200 (B040) were finally done on Sonnet after 8 failed Muse runs; sheets 061-065 (B013) on css Opus (r13) after Muse and Opus runs kept rewriting a CSV (frozen checker: rule_breach). No sheet has the same model in both slots (board check). Per-sheet models: region_models.csv.
+- Where the reviewers ran: launches up to 23:33 ran as omp subagents on the PC. From 23:40 the PC was out of memory (another job), and the rest ran on the server with a private omp 19.8.14 (ops/server_review.sh, ops/review_cycle.sh), using the same contract text, the same paths through a symlink, and the same models.yml image budgets.
+- The first server runs (23:40-23:52) had the omp advisor switched on, and it injected other models' comments into the reviewer sessions. Every batch from those runs failed its check or was rejected (data/review_ops/region/rejected.txt: region-A023-r2) and was redone with the advisor, memory and autolearn off (~/omp-ceres/review-overlay.yml).

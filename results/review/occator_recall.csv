@@ -1,0 +1,49 @@
+fake_type,long_side_px,reviewer,found,planted,recall,recall_low95,n_max,n_max_point,text
+block,4,A,1,4,0.25,0.0127,,12.0,not limited
+block,4,B,0,4,0.0,0.0,,,not limited
+block,4,both,0,4,0.0,0.0,,,not limited
+block,6,A,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1
+block,6,B,1,4,0.25,0.0127,,12.0,not limited
+block,6,both,1,4,0.25,0.0127,,12.0,not limited
+block,8,A,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1
+block,8,B,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1
+block,8,both,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1
+block,12,A,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+block,12,B,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+block,12,both,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+block,16,A,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+block,16,B,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+block,16,both,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+grid,10,A,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+grid,10,B,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+grid,10,both,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+grid,18,A,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+grid,18,B,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+grid,18,both,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+lshape,6,A,1,4,0.25,0.0127,,12.0,not limited
+lshape,6,B,1,4,0.25,0.0127,,12.0,not limited
+lshape,6,both,1,4,0.25,0.0127,,12.0,not limited
+lshape,12,A,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+lshape,12,B,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+lshape,12,both,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+pad,3,A,0,4,0.0,0.0,,,not limited
+pad,3,B,0,4,0.0,0.0,,,not limited
+pad,3,both,0,4,0.0,0.0,,,not limited
+pad,5,A,0,4,0.0,0.0,,,not limited
+pad,5,B,0,4,0.0,0.0,,,not limited
+pad,5,both,0,4,0.0,0.0,,,not limited
+pad,8,A,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1
+pad,8,B,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1
+pad,8,both,2,4,0.5,0.0976,,6.0,not limited
+pad,12,A,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+pad,12,B,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+pad,12,both,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+road,20,A,1,4,0.25,0.0127,,12.0,not limited
+road,20,B,1,4,0.25,0.0127,,12.0,not limited
+road,20,both,1,4,0.25,0.0127,,12.0,not limited
+road,60,A,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+road,60,B,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1
+road,60,both,3,4,0.75,0.2486,12.07,4.0,fewer than 12.1
+road,150,A,4,4,1.0,0.4729,6.34,3.0,fewer than 6.3
+road,150,B,2,4,0.5,0.0976,,6.0,not limited
+road,150,both,2,4,0.5,0.0976,,6.0,not limited
